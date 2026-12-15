@@ -36,6 +36,9 @@ jobs:
       - name: Frontend unit tests
         run: npm test
 
+      - name: Updater manifest tests
+        run: python3 scripts/updater_manifest_test.py
+
       # The build script runs tsc before vite build.
       - name: Frontend type check and build
         run: npm run build

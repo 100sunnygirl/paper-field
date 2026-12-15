@@ -123,7 +123,7 @@ jobs:
             exit 1
           fi
           cp -a "${installers[@]}" "$stage"/
-          updaters=("${{ matrix.updater-dir }}"/*.sig "${{ matrix.updater-dir }}"/*.app.tar.gz "${{ matrix.updater-dir }}"/*.nsis.zip)
+          updaters=("${{ matrix.updater-dir }}"/*.sig "${{ matrix.updater-dir }}"/*.app.tar.gz)
           if (( ${#updaters[@]} )); then
             cp -a "${updaters[@]}" "$stage"/
           fi
@@ -146,6 +146,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download built release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -178,46 +182,17 @@ jobs:
             exit 1
           fi
 
+          python3 scripts/updater_manifest.py release-assets "$RELEASE_TAG" "$RELEASE_REPO"
+
           python3 - << 'PY'
-          import datetime, json, os, pathlib, urllib.parse
+          import json, pathlib
           root = pathlib.Path("release-assets")
-          tag = os.environ["RELEASE_TAG"]
-          version = tag[1:] if tag.startswith("v") else tag
-          repo = os.environ["RELEASE_REPO"]
-          platforms = {}
-
-          def add(platform, archive, signature_path):
-              signature = signature_path.read_text(encoding="utf-8").strip()
-              url = (
-                  f"https://github.com/{repo}/releases/download/"
-                  f"{urllib.parse.quote(tag)}/{urllib.parse.quote(archive.name)}"
-              )
-              platforms[platform] = {"signature": signature, "url": url}
-
-          for archive in root.glob("*.app.tar.gz"):
-              sig = pathlib.Path(str(archive) + ".sig")
-              if sig.is_file():
-                  for platform in ("darwin-aarch64", "darwin-x86_64"):
-                      add(platform, archive, sig)
-          for archive in root.glob("*.nsis.zip"):
-              sig = pathlib.Path(str(archive) + ".sig")
-              if sig.is_file():
-                  add("windows-x86_64", archive, sig)
-          if platforms:
-              latest = {
-                  "version": version,
-                  "notes": f"Paper Field {tag}",
-                  "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                  "platforms": platforms,
-              }
-              (root / "latest.json").write_text(json.dumps(latest, indent=2) + "\n", encoding="utf-8")
+          updater = (root / "latest.json").is_file()
 
           apple = False
-          updater = bool(platforms)
           for meta in root.glob("meta-*.json"):
               data = json.loads(meta.read_text(encoding="utf-8"))
               apple = apple or bool(data.get("appleSigned"))
-              updater = updater or bool(data.get("updaterSigned"))
               meta.unlink()
 
           if apple:
@@ -231,7 +206,7 @@ jobs:
                   "The app is not notarized; if Gatekeeper blocks it, right-click the app and choose **Open**, "
                   'or run `xattr -dr com.apple.quarantine "/Applications/Paper Field.app"`.'
               )
-          if updater and (root / "latest.json").is_file():
+          if updater:
               updates = (
                   "- Updates: `latest.json` is attached. In the app, open 设置 and choose **检查更新**. "
                   "The installed app must have been built with the matching updater public key."
@@ -257,7 +232,7 @@ jobs:
 
           cd release-assets
           # nullglob drops updater artifacts when this release was built unsigned.
-          hash_files=( *-setup.exe *.dmg *.app.tar.gz *.nsis.zip *.sig )
+          hash_files=( *-setup.exe *.dmg *.app.tar.gz *.sig )
           if [ -f latest.json ]; then
             hash_files+=( latest.json )
           fi
@@ -273,3 +248,18 @@ jobs:
           body_path: release-body.md
           files: release-assets/*
           overwrite_files: true
+
+      - name: Verify the published update
+        if: hashFiles('release-assets/latest.json') != ''
+        shell: bash
+        env:
+          DOWNLOADS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir published
+          cd published
+          fetch() { curl -fsSL --retry 5 --retry-all-errors -O "$1"; }
+          fetch "$DOWNLOADS/latest.json"
+          fetch "$DOWNLOADS/SHA256SUMS.txt"
+          jq -r '.platforms[].url' latest.json | sort -u | while read -r url; do fetch "$url"; done
+          sha256sum --check --ignore-missing SHA256SUMS.txt
