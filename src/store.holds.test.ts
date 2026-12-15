@@ -4,6 +4,9 @@ import type { SqlEngine } from "./lib/engine";
 import { repo } from "./lib/repo";
 import { useField } from "./store";
 
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
 const holder = vi.hoisted(() => ({ engine: null as SqlEngine | null }));
 vi.mock("./lib/engine", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./lib/engine")>()),
@@ -31,6 +34,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   handle.close();
+  vi.unstubAllGlobals();
 });
 
 describe("reading holds on the store", () => {
@@ -74,5 +78,57 @@ describe("reading holds on the store", () => {
     const paper = (await repo.getPaper(paperId))!;
     expect(paper.readingStatus).toBe("reading");
     expect(paper.readAt).toBeNull();
+  });
+
+  it("undoes a batch mark-read but keeps papers the reader changed afterwards", async () => {
+    const firstReadAt = "2024-01-01T00:00:00.000Z";
+    const add = async (title: string) => (await repo.createPaper({ domainId, title })).id;
+    const [reading, alreadyRead, changedLater] = [await add("在读"), await add("已读"), await add("之后又改")];
+    await repo.setReadingStatus(reading, "reading");
+    await repo.setReadingStatus(alreadyRead, "read", firstReadAt);
+    useField.setState({ checkedPaperIds: [paperId, reading, alreadyRead, changedLater] });
+
+    await useField.getState().setCheckedReadingStatus("read");
+    const undo = useField.getState().flash!.action!;
+    expect(undo.label).toBe("撤销");
+    await repo.setReadingStatus(changedLater, "reading");
+    undo.run();
+    await vi.waitFor(() => expect(useField.getState().flash?.text).toBe("已撤销 2 篇论文的阅读状态。"));
+
+    const state = async (id: string) => {
+      const paper = (await repo.getPaper(id))!;
+      return [paper.readingStatus, paper.readAt];
+    };
+    expect(await state(paperId)).toEqual(["unread", null]);
+    expect(await state(reading)).toEqual(["reading", null]);
+    expect(await state(alreadyRead)).toEqual(["read", firstReadAt]);
+    expect((await state(changedLater))[0]).toBe("reading");
+  });
+
+  it("offers no batch undo when nothing changed", async () => {
+    await repo.setReadingStatus(paperId, "read");
+    useField.setState({ checkedPaperIds: [paperId] });
+    await useField.getState().setCheckedReadingStatus("read");
+    expect(useField.getState().flash?.action).toBeUndefined();
+  });
+
+  it("shows venue and year on both sides of the restore preview", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    await repo.updatePaper(paperId, { title: "LLaVA", venue: "NeurIPS", year: 2023 });
+    invoke.mockImplementation(async (command: string) =>
+      command === "restore_library_backup"
+        ? { papers: 2 }
+        : [
+            { id: paperId, title: "LLaVA", titleZh: null, year: "2024", venue: "CVPR" },
+            { id: "only-backup", title: "CLIP", titleZh: null, year: "2021", venue: null },
+          ],
+    );
+    await useField.getState().restoreLibrary();
+    const preview = useField.getState().restorePreview;
+    if (preview.phase !== "previewed") throw new Error("no preview");
+    expect(preview.diff.onlyBackup.rows.map((row) => row.label)).toEqual(["CLIP · 2021"]);
+    expect(preview.diff.both.rows).toMatchObject([
+      { label: "LLaVA · NeurIPS · 2023", backupLabel: "LLaVA · CVPR · 2024", renamed: true },
+    ]);
   });
 });

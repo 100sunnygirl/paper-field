@@ -77,6 +77,15 @@ export function libraryLabel(title: string, titleZh: string | null | undefined):
   return en || "未命名论文";
 }
 
+export function restoreRowLabel(row: {
+  title: string;
+  titleZh?: string | null;
+  venue?: string | null;
+  year?: string | number | null;
+}): string {
+  return [libraryLabel(row.title, row.titleZh), row.venue?.trim(), row.year].filter(Boolean).join(" · ");
+}
+
 export function noteWriteNeeded(stored: string, submitted: string): boolean {
   return stored !== submitted;
 }
