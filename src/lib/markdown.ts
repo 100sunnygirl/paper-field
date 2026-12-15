@@ -112,9 +112,10 @@ export function renderMarkdown(source: string): string {
   // Hooks are global on the DOMPurify instance; scope this one to this call and
   // remove exactly this function so other hooks of the same kind survive.
   DOMPurify.addHook("beforeSanitizeAttributes", markUnloadableImg);
-  let fragment: DocumentFragment;
+  let fragment: DocumentFragment | null;
   try {
     fragment = DOMPurify.sanitize(html, PURIFY_CONFIG);
+    if (!fragment) return "";
     replaceImages(fragment);
   } finally {
     DOMPurify.removeHook("beforeSanitizeAttributes", markUnloadableImg);
