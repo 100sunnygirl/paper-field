@@ -1117,6 +1117,8 @@ pub struct StagedTitle {
     pub id: String,
     pub title: String,
     pub title_zh: Option<String>,
+    pub year: Option<String>,
+    pub venue: Option<String>,
 }
 
 pub async fn read_staged_titles(db: &Path) -> Result<Vec<StagedTitle>, String> {
@@ -1128,7 +1130,7 @@ pub async fn read_staged_titles(db: &Path) -> Result<Vec<StagedTitle>, String> {
         .connect_with(options)
         .await
         .map_err(|e| format!("无法打开暂存文库：{e}"))?;
-    let result = sqlx::query("SELECT id, title, title_zh FROM papers WHERE id != '' ORDER BY id")
+    let result = sqlx::query("SELECT id, title, title_zh, CAST(year AS TEXT) AS year, venue FROM papers WHERE id != '' ORDER BY id")
         .fetch_all(&pool)
         .await
         .map_err(|e| format!("无法读取暂存文库标题：{e}"));
@@ -1140,6 +1142,8 @@ pub async fn read_staged_titles(db: &Path) -> Result<Vec<StagedTitle>, String> {
             id: row.try_get("id").map_err(|e| e.to_string())?,
             title: row.try_get("title").map_err(|e| e.to_string())?,
             title_zh: row.try_get("title_zh").ok().flatten(),
+            year: row.try_get("year").ok().flatten(),
+            venue: row.try_get("venue").ok().flatten(),
         });
     }
     Ok(out)
@@ -1170,11 +1174,11 @@ mod tests {
         rt.block_on(async {
             let opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
             let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
-            sqlx::query("CREATE TABLE papers (id TEXT, title TEXT, title_zh TEXT)")
+            sqlx::query("CREATE TABLE papers (id TEXT, title TEXT, title_zh TEXT, year INTEGER, venue TEXT)")
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::query("INSERT INTO papers (id, title, title_zh) VALUES ('b', 'Keep', '保留'), ('a', 'File.pdf', NULL), ('', 'skip', NULL)")
+            sqlx::query("INSERT INTO papers (id, title, title_zh, year, venue) VALUES ('b', 'Keep', '保留', 2021, 'ICML'), ('a', 'File.pdf', NULL, NULL, NULL), ('', 'skip', NULL, NULL, NULL)")
                 .execute(&pool)
                 .await
                 .unwrap();
@@ -1183,7 +1187,9 @@ mod tests {
             assert_eq!(rows.len(), 2);
             assert_eq!(rows[0].id, "a");
             assert_eq!(rows[0].title, "File.pdf");
+            assert_eq!((rows[0].year.as_deref(), rows[0].venue.as_deref()), (None, None));
             assert_eq!(rows[1].title_zh.as_deref(), Some("保留"));
+            assert_eq!((rows[1].year.as_deref(), rows[1].venue.as_deref()), (Some("2021"), Some("ICML")));
         });
         let _ = std::fs::remove_file(&path);
     }
