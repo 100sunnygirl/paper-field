@@ -61,6 +61,10 @@ export interface Domain {
   name: string;
   code: string;
   summary: string | null;
+  /** 关键问题 / 研究意图：进入领域时作为一句话提示显示（可选）。 */
+  keyQuestion?: string | null;
+  /** 领域强调色（accent id，见 lib/domainExtras）：进度条 / 短码 / 领域条同色归组（可选）。 */
+  accent?: string | null;
   sortOrder: number;
   createdAt: string;
 }
@@ -140,6 +144,10 @@ export interface PaperListItem extends Paper {
   authorCount: number;
   domainName: string;
   domainCode: string;
+  /** 最近一次修改笔记的时间（列表 SQL 附带；归档「最近改笔记」排序用）。 */
+  notesRevisedAt?: string | null;
+  /** 已写内容（非空）的笔记块数（归档查询附带；「笔记未写满」筛选用，0–5）。 */
+  notesFilled?: number;
 }
 
 export interface PaperDetail extends Paper {
@@ -183,6 +191,21 @@ export interface FieldStats {
   openSource: number;
   queued: number;
   running: number;
+}
+
+/** 领域级论文概览：快捷切换下拉、领域行计数与活跃度提示共用一份聚合。 */
+export interface DomainCensus {
+  domainId: string;
+  total: number;
+  unread: number;
+  reading: number;
+  read: number;
+  /** 领域内最近一次标记已读的时间（ISO）；没有已读论文为 null。 */
+  lastReadAt: string | null;
+  /** 领域内最近一次论文更新（入库 / 解析 / 笔记等）时间。 */
+  lastActivityAt: string | null;
+  /** 最近 7 天内新增的论文数。 */
+  weekCount: number;
 }
 
 /** 单个 LLM 提供商的公共视图：密钥永不回显，只返回 hasKey。 */
@@ -279,6 +302,24 @@ export const FIELD_SOURCE_LABELS: Record<FieldSource, string> = {
   file: "文件名",
 };
 
+/** 著录字段的中文名（确认对话框逐项勾选、字段 diff 等共用）。 */
+export const META_FIELD_LABELS: Record<MetaField, string> = {
+  title: "英文标题",
+  titleZh: "中文标题",
+  abstract: "摘要",
+  year: "年份",
+  venue: "会议 / 期刊",
+  doi: "DOI",
+  arxivId: "arXiv",
+  pdfUrl: "公开 PDF 链接",
+  codeUrl: "代码仓库",
+  codeOpenSource: "开源状态",
+  projectPage: "项目主页",
+  tags: "标签",
+  labs: "实验室",
+  authors: "作者",
+};
+
 export const OPEN_SOURCE_LABELS: Record<OpenSource, string> = {
   open: "开源",
   closed: "闭源",
@@ -289,7 +330,7 @@ export const OPEN_SOURCE_LABELS: Record<OpenSource, string> = {
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
   prepareMeta: "补全论文信息",
   draftNotes: "起草阅读笔记",
-  refreshLinks: "刷新链接",
+  refreshLinks: "重新查询文献库",
   mineruParse: "MinerU 解析",
 };
 

@@ -30,12 +30,28 @@ import {
   forgetPapers,
   markPauseAfterCurrent,
   resumeMineru,
-  stopBatch,
+  stopBatchUnsubmitted,
+  stopBatchWithIds,
 } from "./lib/mineruRun";
 import { getActivity, reorderBatch } from "./lib/activity";
+import {
+  diffMeta,
+  diffNotes,
+  dismissAiWrite,
+  findAiWrite,
+  metaValueText,
+  planMetaPreview,
+  pushNoteVersion,
+  recordAiWrite,
+  snapshotMeta,
+  snapshotNotes,
+  type MetaPreview,
+  type MetaSnapshot,
+} from "./lib/aiAudit";
 import { cancelJob as cancelTrackedJob, jobDoneStep, runTracked } from "./lib/jobs";
 import { pickProviderFromHealths, providerLabel, summarizeHealths } from "./lib/mineruPlan";
 import { backupLibrary, writeLastBackup } from "./lib/backup";
+import { saveReparseSnapshot } from "./lib/reparse";
 import { resetEngine } from "./lib/engine";
 import {
   adoptProse,
@@ -46,7 +62,6 @@ import {
   RESTORE_TITLE_CAP,
   stageFieldsInPatch,
   stageProseFrom,
-  type NotePermit,
   type PartitionedTitles,
   type ReadingUndo,
   type StageProse,
@@ -55,11 +70,28 @@ import { DEFAULT_BIBLIO, loadBiblioSettings, saveBiblioSettings, type BiblioSave
 import { filledFrom, lookupPaper, type LookupResult, verifyReachable } from "./lib/lookup";
 import { normalizeArxivId, normalizeDoi, safeHttpUrl, withDefaultScheme } from "./lib/urls";
 import { DRAFT_NOTES_SYSTEM, PREPARE_META_SYSTEM, draftNotesUserPrompt, normalizeMeta, normalizeNotes, prepareMetaUserPrompt } from "./lib/prompts";
+import {
+  listImportFailures,
+  recordImportFailures,
+  removeImportFailure as dropImportFailure,
+  resolveImportFailures,
+  type ImportFailureEntry,
+} from "./lib/importFailures";
 import { redactSecrets } from "./lib/redact";
 import { noteReadingStatus } from "./lib/readingSince";
+import { recordDomainVisit } from "./lib/domainRecent";
+import { domainSpotOf, saveDomainSpot } from "./lib/domainSpot";
+import { hasStructuredQuery, parseSearchQuery } from "./lib/searchQuery";
 import { repo } from "./lib/repo";
 import { cancelChat, completeChat, hasUsableProvider, loadSettings, readLlmSettings, saveSettings, type LlmSaveInput } from "./lib/settings";
+import { loadAutoBackfill } from "./lib/aiPrefs";
 import { log } from "./lib/logger";
+import {
+  DELETE_UNDO_TOAST_MS,
+  saveDeleteUndo,
+  takeDeleteUndo,
+  type DeleteUndoEntry,
+} from "./lib/deleteUndo";
 import { dismissAll, notify, type ToastAction } from "./toasts";
 import type {
   AppMode,
@@ -68,12 +100,14 @@ import type {
   JobType,
   LlmJob,
   LlmSettings,
+  MetaField,
   NoteKind,
   OpenSource,
   PaperDetail,
   PaperListItem,
+  PreparedMeta,
 } from "./lib/types";
-import { NOTE_DISPLAY_ORDER, NOTE_KINDS, NOTE_LABELS } from "./lib/types";
+import { NOTE_DISPLAY_ORDER, NOTE_KINDS, NOTE_LABELS, META_FIELD_LABELS } from "./lib/types";
 import { extractJson, isTauri } from "./lib/util";
 
 
@@ -81,12 +115,110 @@ interface Flash {
   tone: "ok" | "warn" | "error";
   text: string;
   action?: ToastAction;
+  /** 本条通知的停留时长（毫秒）；缺省按 tone。限时撤销（删除/移动）用短窗口。 */
+  durationMs?: number;
 }
 
 /** 数据导出的可选范围。 */
 export type ExportScope = "current" | "all" | "read" | "checked" | "paper";
 
-/** 导出格式：按领域分文件夹的 Markdown / 单文件合并版 / BibTeX。 */
+/** 归档列表的排序口径（开源状态筛选沿用 archiveFilter，走 SQL）。 */
+export type ArchiveSort = "recent-read" | "oldest-read" | "notes-recent" | "year" | "title";
+
+/** 归档的客户端视图状态：领域 / 年份 / 笔记完整度筛选 + 排序 + 是否按领域分组。 */
+export interface ArchiveView {
+  /** null = 全部领域。 */
+  domainId: string | null;
+  /** null = 全部年份。 */
+  year: number | null;
+  /** 只看「五块笔记未写满」的已读论文（回头补笔记）。 */
+  notesIncomplete: boolean;
+  /** 搜索范围扩展：同时搜「我的笔记」内容。 */
+  searchNotes: boolean;
+  /** 搜索范围扩展：同时搜 MinerU 解析全文。 */
+  searchFulltext: boolean;
+  sort: ArchiveSort;
+  groupByDomain: boolean;
+}
+
+export const DEFAULT_ARCHIVE_VIEW: ArchiveView = {
+  domainId: null,
+  year: null,
+  notesIncomplete: false,
+  searchNotes: false,
+  searchFulltext: false,
+  sort: "recent-read",
+  groupByDomain: false,
+};
+
+/** 入库页按解析进度的分组口径（「已解析待读」含无 PDF 的手动条目）。 */
+export type IntakeStage = "error" | "parsing" | "queued" | "pending" | "ready";
+export type IntakeStageFilter = IntakeStage | "all";
+
+/** 入库页的客户端组合筛选：领域 + 入库日期 + 解析源（批次 id 未落库，诚实不做）。 */
+export interface IntakeView {
+  /** null = 全部领域。 */
+  domainId: string | null;
+  period: "all" | "today" | "week" | "month";
+  /** "" = 全部解析源；值为 mineruProvider 原值（local/ssh/api）。 */
+  provider: string;
+}
+
+export const DEFAULT_INTAKE_VIEW: IntakeView = { domainId: null, period: "all", provider: "" };
+
+/** 归档视图偏好（记住上次筛选）的本机存储：开源档 + 客户端视图一起记，坏数据整包丢弃。 */
+const ARCHIVE_PREFS_KEY = "paper-field.archive-view";
+const ARCHIVE_SORT_VALUES: ReadonlySet<string> = new Set([
+  "recent-read",
+  "oldest-read",
+  "notes-recent",
+  "year",
+  "title",
+]);
+const OPEN_SOURCE_VALUES: ReadonlySet<string> = new Set(["all", "open", "closed", "request", "unknown"]);
+
+interface ArchivePrefs {
+  openSource: OpenSource | "all";
+  view: ArchiveView;
+}
+
+function loadArchivePrefs(): ArchivePrefs | null {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(ARCHIVE_PREFS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { openSource?: unknown; view?: Record<string, unknown> };
+    if (!parsed || typeof parsed !== "object" || !parsed.view) return null;
+    const openSource =
+      typeof parsed.openSource === "string" && OPEN_SOURCE_VALUES.has(parsed.openSource)
+        ? (parsed.openSource as OpenSource | "all")
+        : "all";
+    const v = parsed.view;
+    const view: ArchiveView = {
+      domainId: typeof v.domainId === "string" && v.domainId ? v.domainId : null,
+      year: typeof v.year === "number" ? v.year : null,
+      notesIncomplete: v.notesIncomplete === true,
+      searchNotes: v.searchNotes === true,
+      searchFulltext: v.searchFulltext === true,
+      sort: typeof v.sort === "string" && ARCHIVE_SORT_VALUES.has(v.sort) ? (v.sort as ArchiveSort) : "recent-read",
+      groupByDomain: v.groupByDomain === true,
+    };
+    return { openSource, view };
+  } catch {
+    return null;
+  }
+}
+
+function saveArchivePrefs(state: FieldState): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(
+      ARCHIVE_PREFS_KEY,
+      JSON.stringify({ openSource: state.archiveFilter, view: state.archiveView } satisfies ArchivePrefs),
+    );
+  } catch {
+    // 存不下（隐私模式等）：本次会话内筛选仍有效，只是不再被记住。
+  }
+}/** 导出格式：按领域分文件夹的 Markdown / 单文件合并版 / BibTeX。 */
 export type ExportFormat = "folders" | "merged" | "bibtex";
 
 /** 一次导出的完整计划：范围 + 格式 + 内容选择。 */
@@ -117,10 +249,48 @@ interface FieldState {
   paper: PaperDetail | null;
   archive: PaperListItem[];
   intake: PaperListItem[];
+  /**
+   * 导入失败清单（localStorage 持久化，见 lib/importFailures.ts）：toast 上的重试
+   * 入口随通知消失，这份清单让失败文件长期留在 INTAKE 页可逐条重试或放弃。
+   */
+  importFailures: ImportFailureEntry[];
+  /**
+   * 最近一次批量导入的小结卡（多文件或含失败时记录；单篇成功不打扰）：
+   * 成功 / 跳过（重复）/ 失败清单与原因，常驻到用户关闭——大批量导入后不必翻日志。
+   */
+  importSummary: (ImportOutcome & { at: number }) | null;
+  dismissImportSummary: () => void;
+  /** 逐条移除一个失败文件（用户明确放弃；不再走导入）。 */
+  removeImportFailure: (path: string) => void;
+  /** INTAKE「仅重试失败文件」：按原目标领域分组重跑（全部或指定路径）。 */
+  retryImportFailures: (paths?: string[]) => Promise<void>;
+  /**
+   * 导入目标领域（导入对话框与 INTAKE 页头部共享；null = 跟随当前选中领域）。
+   * 从 INTAKE 发起导入时当前选中领域不可见，这一份显式目标让「导入到哪」始终可读可改。
+   * 用户在阅读页切换领域时清空，目标重新跟随选中。
+   */
+  importTargetDomainId: string | null;
+  setImportTargetDomainId: (id: string | null) => void;
   jobs: LlmJob[];
   stats: FieldStats;
   search: string;
+  /**
+   * 搜索残留可见化：切换领域时搜索词没有清空（沿用是特性），这里记一笔
+   * 「这个词是在别的领域输入的」，列表顶部据此显示残留横幅；用户再次输入即清除。
+   */
+  searchCarried: boolean;
   archiveFilter: OpenSource | "all";
+  /** 归档客户端视图（领域/年份筛选、排序、分组）；与 archiveFilter 分开存放。 */
+  archiveView: ArchiveView;
+  setArchiveView: (patch: Partial<ArchiveView>) => void;
+  /** 入库页的解析进度筛选（chips；失败默认置顶展示）。 */
+  intakeStage: IntakeStageFilter;
+  setIntakeStage: (value: IntakeStageFilter) => void;
+  /** 入库页的组合筛选（领域/日期/解析源）。 */
+  intakeView: IntakeView;
+  setIntakeView: (patch: Partial<IntakeView>) => void;
+  /** 启动时恢复本机记住的上次归档筛选（init 内调用；domains 可选用于剔除已删除的领域）。 */
+  applySavedArchiveView: (domains?: Domain[]) => void;
   settings: LlmSettings;
   mineru: MineruSettingsV2;
   biblio: BiblioStatus;
@@ -128,26 +298,46 @@ interface FieldState {
   settingsLoadError: { mineru: string | null; biblio: string | null; llm: string | null; secrets: string | null };
   /** Quiet lookup hints for one paper. The dossier shows them only when that paper is open. */
   lookupHint: { paperId: string; notices: LookupResult["notices"] } | null;
+  /** 最近一次文献库查询的结果（落空时资料栏给「补充标识符再查」内联入口）。 */
+  lookupOutcome: { paperId: string; at: number; found: boolean } | null;
   mineruHealth: ProviderHealth[];
   effectiveProvider: MineruProviderKind | null;
+  /** 是否正在探测解析源（启动 / 手动重探的窗口期）：状态条显示「正在检测」而非「未配置」。 */
+  mineruProbing: boolean;
+  /** 最近一次探测完成的时刻（epoch 毫秒）；null = 本次启动还没有探测结果。 */
+  mineruProbedAt: number | null;
   dialog:
     | "paper"
     | "domain"
     | "confirm-notes"
     | "confirm-meta"
+    | "ai-diff"
+    | "ai-preview"
+    | "ai-note-preview"
     | "edit-domain"
     | "move-paper"
     | "delete-paper"
     | "delete-checked"
+    | "move-checked"
+    | "tag-checked"
+    | "merge-domain"
+    | "compare-notes"
+    | "export-checked"
+    | "confirm-retry"
     | "pick-domain"
     | "edit-paper"
+    | "confirm-reparse"
     | "restore-diff"
     | null;
   /** 对话框打开时锁定的目标论文：之后选中怎么变，对话框都只作用于它。 */
   dialogPaperId: string | null;
-  /** delete-checked 打开时冻结的勾选集。 */
+  /** delete-checked / compare-notes / export-checked 打开时冻结的勾选集。 */
   dialogPaperIds: string[];
   pendingDraftJob: string | null;
+  /** 干跑（先预览不写入）得到的补全预览：确认后才按同一载荷写库。 */
+  metaPreview: MetaPreview | null;
+  /** 干跑得到的笔记起草预览：逐块勾选采纳后才写库。 */
+  notePreview: import("./lib/aiAudit").NotePreview | null;
   /** 正在编辑、尚未保存的笔记草稿，按论文分开存：切换论文不丢，切回来还在。 */
   drafts: Record<string, Partial<Record<NoteKind, string>>>;
   stageHold: { paperId: string; prose: StageProse } | null;
@@ -166,6 +356,12 @@ interface FieldState {
    * 领域进度条与状态条已读计数据此做一次轻量 +1 动画（prefers-reduced-motion 下静态）。
    */
   readPulse: number;
+  /** 刚恢复了哪个领域上次的搜索词（列表栏据此显示「已恢复…清空」提示行）。 */
+  restoredSearchFor: string | null;
+  clearRestoredSearchHint: () => void;
+  /** 待恢复的列表滚动位置（FieldView 应用后清空）。 */
+  restoreListTop: { domainId: string; top: number } | null;
+  clearRestoreListTop: () => void;
   /** 打开作业面板并高亮指定作业卡（入库页作业行入口）。 */
   highlightJob: (jobId: string) => void;
   /**
@@ -197,25 +393,73 @@ interface FieldState {
   setArchiveFilter: (value: OpenSource | "all") => Promise<void>;
   /** reselect：当前选中不在新列表里时改选第一篇（切换模式等用户导航）；平时只在论文被删时回落。 */
   refresh: (options?: { reselect?: boolean }) => Promise<void>;
-  /** target：论文对话框的目标论文（缺省为当前论文）；delete-checked 为冻结的勾选集。 */
+  /**
+   * target：论文对话框的目标论文（缺省为当前论文）；delete-checked / move-checked /
+   * tag-checked 为打开时冻结的勾选集（确认期间后台刷新改动勾选也不影响）。
+   */
   openDialog: (dialog: FieldState["dialog"], target?: string | string[]) => void;
   closeDialog: () => void;
-  createDomain: (input: { name: string; code: string; summary?: string }) => Promise<void>;
-  updateDomain: (input: { name: string; code: string; summary?: string }) => Promise<void>;
+  createDomain: (input: { name: string; code: string; summary?: string; keyQuestion?: string | null; accent?: string | null }) => Promise<void>;
+  updateDomain: (input: { name: string; code: string; summary?: string; keyQuestion?: string | null; accent?: string | null }) => Promise<void>;
+  /** 领域手动排序：把新顺序（id 数组）写回 sort_order 并同步 store 里的领域列表。 */
+  applyDomainOrder: (orderedIds: string[]) => Promise<void>;
   deleteDomain: () => Promise<void>;
+  /** 迁移后删除：把该领域全部论文移入目标领域，再删除空的旧领域。 */
+  migrateDomainThenDelete: (toDomainId: string) => Promise<void>;
+  /** 领域合并预览：两边论文数与同名条目。 */
+  previewDomainMerge: (fromDomainId: string, intoDomainId: string) => Promise<{
+    fromName: string;
+    intoName: string;
+    fromCount: number;
+    intoCount: number;
+    duplicates: Array<{ title: string }>;
+  } | null>;
+  /** 合并执行：from 全部论文（含笔记/解析/作者）迁入 into，然后删除 from。 */
+  mergeDomains: (fromDomainId: string, intoDomainId: string) => Promise<void>;
+  /** 领域回收站：30 天内删除的领域快照列表（设置页展示与恢复）。 */
+  listTrashedDomains: () => Promise<Array<{ id: string; name: string; code: string; deletedAt: string; papers: number; daysLeft: number }>>;
+  /** 领域回收站恢复：整域论文/笔记/作者/解析全文一并找回。 */
+  restoreTrashedDomain: (id: string) => Promise<void>;
+  /** 领域回收站彻底删除：快照不可再恢复。 */
+  purgeTrashedDomain: (id: string) => Promise<void>;
   importPdfs: (
     paths: string[],
     onProgress?: (done: number, total: number, current: string) => void,
     /** 导入到哪个领域；缺省为发起时选中的领域（重试时由闭包带上原领域）。 */
     domainId?: string,
-  ) => Promise<void>;
+    /** 导入模式（只入库 / 入库并解析 / 解析后补全）；缺省为既有流程（解析后补全）。 */
+    options?: { mode?: ImportMode },
+  ) => Promise<ImportOutcome>;
+  /**
+   * 逐文件目标导入：导入预览里逐文件/按文件夹指定领域的执行端（跨领域收集不用先统一
+   * 导入再逐篇移动）；每个条目带自己的目标领域，单篇失败不中断，失败按原领域记账。
+   */
+  importPdfsPerFile: (
+    entries: ImportFileEntry[],
+    onProgress?: (done: number, total: number, current: string) => void,
+    options?: { mode?: ImportMode },
+  ) => Promise<ImportOutcome>;
   createManualPaper: (input: {
     title: string;
     arxivId?: string;
     doi?: string;
     pdfPath?: string;
   }) => Promise<void>;
+  /**
+   * 空领域引导的快速建档：粘贴 arXiv 链接 / DOI 直接建档（标识符入列，标题留给文献库
+   * 补全），输入普通文字则按标题建档。之后与手动建档同链路：查文献库、可再关联 PDF。
+   */
+  createQuickEntry: (raw: string) => Promise<void>;
+  /**
+   * 为已有条目补充本地 PDF（导入预览的重复候选分支）：复制进文库后挂到该论文；
+   * 该论文已有关联 PDF 时不替换，只提示。挂上后若解析源可用则直接排队解析。
+   */
+  attachPdfToPaper: (paperId: string, path: string) => Promise<void>;
   retryMineru: (paperId: string) => Promise<void>;
+  /** 「确认重新解析」放行：直接走取消旧轮 → 重置 → 强制重提（不再二次确认）。 */
+  confirmReparse: () => Promise<void>;
+  /** retryMineru 的实际提交段：探测可用源后取消旧轮、重置状态、按回退顺序重提。 */
+  submitMineruRetry: (paperId: string, overrides?: { provider?: "local" | "ssh" | "api"; pageRange?: string }) => Promise<void>;
   /** INTAKE 页批量重试：把全部解析失败（error）论文重新提交给 MinerU。 */
   retryFailedMineru: () => Promise<void>;
   /** 作业面板批量重试：把指定论文重新提交给 MinerU（一次事务重置、一个批次入链）。 */
@@ -244,13 +488,29 @@ interface FieldState {
    * 精确写回撤销前库里的已读时间戳（含 null），不重新起算。
    */
   setReadingStatus: (status: "unread" | "reading" | "read", paperId?: string, restoreReadAt?: string | null) => Promise<void>;
-  movePaper: (domainId: string, paperId?: string) => Promise<void>;
+  movePaper: (domainId: string, paperId?: string, options?: { follow?: boolean }) => Promise<void>;
+  /** 「撤销移回」的落点：移回原领域并带着用户回去（不再二次提供撤销）。 */
+  movePaperBack: (originDomainId: string, paperId: string) => Promise<void>;
+  /** 为已有论文关联 / 替换本机 PDF（编辑对话框与拖入正文舞台共用）。 */
+  attachPaperPdf: (paperId: string, path: string) => Promise<void>;
+  /** 移动对话框内就地新建领域并把目标论文移入：一次完成「建领域 + 移动」。 */
+  createDomainAndMove: (name: string, paperId?: string) => Promise<void>;
   deletePaper: (paperId?: string) => Promise<void>;
+  /** 撤销最近一次删除（论文 / 批量 / 领域）：限时缓冲里的快照原样回插；窗口已过则提示。 */
+  undoDelete: () => Promise<void>;
   setBatchMode: (on: boolean) => void;
   toggleCheckedPaper: (id: string) => void;
   setCheckedPaperIds: (ids: string[]) => void;
   /** 删除 delete-checked 对话框打开时冻结的那批论文。 */
   deleteCheckedPapers: () => Promise<void>;
+  /** 批量移动：把 move-checked 对话框打开时冻结的那批移入指定领域。 */
+  moveCheckedPapers: (domainId: string) => Promise<void>;
+  /** 批量标记阅读状态（只有用户入口调用；与单篇 setReadingStatus 同一写库路径）。 */
+  setCheckedReadingStatus: (status: "unread" | "reading" | "read") => Promise<void>;
+  /** 批量添加标签（作用于 tag-checked 冻结的那批；与单篇编辑同口径记 user 来源）。 */
+  addTagsToChecked: (tags: string[]) => Promise<void>;
+  /** 批量移除标签（作用于 tag-checked 冻结的那批）。 */
+  removeTagsFromChecked: (tags: string[]) => Promise<void>;
   setJobsOpen: (open: boolean) => void;
   /** 作业面板「移出队列」：该篇轮到时直接跳过（不提交 MinerU），解析状态保持不变。 */
   dequeueMineruPaper: (batchId: number, paperId: string) => void;
@@ -258,6 +518,8 @@ interface FieldState {
   openPaperFulltext: (paperId: string) => Promise<void>;
   /** 作业面板「停止批次」：取消正在解析的一篇，并把本批其余排队论文移出队列。 */
   stopMineruBatch: (batchId: number) => Promise<void>;
+  /** 作业面板「仅停止未提交」：只移出排队论文，正在处理的一篇照常收尾。 */
+  stopMineruBatchUnsubmitted: (batchId: number) => Promise<void>;
   /** 作业面板「当前篇完成后暂停」：当前篇正常收尾，剩余论文写为暂停（可「继续本批」恢复）。 */
   pauseBatchAfterCurrent: (batchId: number) => void;
   /**
@@ -269,15 +531,39 @@ interface FieldState {
   reorderQueue: (batchId: number, paperId: string, to: "top" | "up" | "down") => void;
   /** 作业面板「清空其余」：保留下一篇，其余排队论文移出本批。 */
   clearQueueRest: (batchId: number) => Promise<void>;
-  runPrepareMeta: (paperId?: string, overwrite?: boolean, quiet?: boolean, options?: { llm?: boolean }) => Promise<void>;
+  /** 字段级覆盖白名单（确认对话框逐项勾选的手动字段）；只收窄整批 overwrite，不放宽。 */
+  runPrepareMeta: (
+    paperId?: string,
+    overwrite?: boolean,
+    quiet?: boolean,
+    options?: { llm?: boolean; allowFields?: MetaField[]; dryRun?: boolean },
+  ) => Promise<void>;
   runRefreshLinks: (paperId?: string) => Promise<void>;
-  runDraftNotes: (paperId?: string, permit?: NotePermit) => Promise<void>;
-  createDomainAndMove: (name: string) => Promise<void>;
+  runDraftNotes: (
+    paperId?: string,
+    overwrite?: boolean,
+    options?: { kinds?: NoteKind[]; dryRun?: boolean; includeFulltext?: boolean; styleNote?: string; contextNote?: string },
+  ) => Promise<void>;
   claimFileTitle: (paperId: string) => Promise<void>;
   undoMarkRead: (gen: number) => Promise<void>;
   confirmRestore: () => Promise<void>;
   cancelRestore: () => Promise<void>;
   cancelJob: (jobId: string, options?: { silent?: boolean }) => Promise<void>;
+  /**
+   * 撤销一次 AI 写入（快照还原）：AI 写入之后用户又改过的字段 / 笔记块保留不动，
+   * 只还原仍是 AI 结果的那些，并在通知里说明跳过了哪些。
+   */
+  undoAiWrite: (recordId: number) => Promise<void>;
+  /** 把某块笔记恢复到会话内记录的某个历史版本（作为手动保存落库）。 */
+  restoreNoteVersion: (paperId: string, kind: NoteKind, content: string) => Promise<void>;
+  /** 确认干跑预览：按预览载荷写库（meta_rev 条件更新，期间的手改仍受保护）。 */
+  applyMetaPreview: () => Promise<void>;
+  /** 放弃干跑预览（不写库）。 */
+  dismissMetaPreview: () => void;
+  /** 逐块采纳笔记草稿预览：只写勾选的块（rev 条件更新，期间的手改仍受保护）。 */
+  applyNotePreview: (kinds: NoteKind[]) => Promise<void>;
+  /** 放弃笔记草稿预览（不写库）。 */
+  dismissNotePreview: () => void;
   /**
    * deferBackfill：测试连接 / 拉模型等“只查不启动”的保存暂不排自动补全，
    * 由用户在测试通过后点「启用自动补全」显式启动（startMetaBackfill）。
@@ -287,6 +573,8 @@ interface FieldState {
   saveMineruSettings: (input: MineruSaveInput, options?: { deferJobs?: boolean }) => Promise<void>;
   saveBiblioSettings: (input: BiblioSaveInput) => Promise<void>;
   probeMineru: () => Promise<ProviderHealth[]>;
+  /** 设置页测试成功后的「用一篇 PDF 试解析」：取最早一篇待解析论文单独提交。 */
+  tryParseOnePaper: () => Promise<void>;
   /** 显式启动被暂存的自动补全；返回待补全篇数（读不到为 null）。 */
   startMetaBackfill: () => Promise<number | null>;
   /** 显式续跑被暂存的解析；返回待解析篇数（读不到为 null）。 */
@@ -322,9 +610,30 @@ export function importFailureList(failed: Array<{ name: string; message: string 
   return rest > 0 ? `${shown} 等，另有 ${rest} 篇` : shown;
 }
 
+/** 一次导入要落库的文件与它的目标领域（导入预览可逐文件指定）。 */
+export interface ImportFileEntry {
+  path: string;
+  domainId: string;
+}
+
+/** 一次导入（单领域或逐文件多领域）的逐文件结果。 */
+export interface ImportOutcome {
+  created: number;
+  skipped: number;
+  failed: Array<{ name: string; path: string; domainId: string; message: string }>;
+}
+
+/** 导入模式：只入库 / 入库并解析（不自动补全）/ 解析后补全（既有默认流程）。 */
+export type ImportMode = "library" | "parse" | "parse-meta";
+
 const prepareInflight = new Set<string>();
 const refreshInflight = new Set<string>();
 const draftInflight = new Set<string>();
+const noteWriteInflight = new Set<string>();
+
+function noteWriteKey(paperId: string, kind: NoteKind): string {
+  return `${paperId}::${kind}`;
+}
 let readingUndoGen = 0;
 let createMoveFlight: Promise<void> | null = null;
 
@@ -334,6 +643,9 @@ let refreshSeq = 0;
 let selectionEpoch = 0;
 
 const DRAFTS_KEY = "paper-field.note-drafts";
+
+/** 移动论文「撤销移回」通知的停留窗口（与删除撤销同一节奏）。 */
+const MOVE_UNDO_TOAST_MS = 10_000;
 
 /** 草稿同步存一份到 localStorage：窗口意外重载也能找回。读写失败（隐私模式等）静默忽略。 */
 function loadDrafts(): Record<string, Partial<Record<NoteKind, string>>> {
@@ -354,6 +666,24 @@ function persistDrafts(drafts: Record<string, Partial<Record<NoteKind, string>>>
   } catch {
     // 存不下也不影响编辑：草稿仍在内存里。
   }
+}
+
+/**
+ * 删除前的撤销快照（可选调用）：repo 缺这个方法（旧测试替身）或快照失败时返回
+ * null——删除照常执行，只是这条不可反悔，主流程不被拖垮。
+ */
+async function snapshotForUndo(capture: () => Promise<DeleteUndoEntry> | undefined): Promise<DeleteUndoEntry | null> {
+  try {
+    return (await capture()) ?? null;
+  } catch (err) {
+    log.error("store", "删除撤销快照失败（删除继续，本次不可撤销）", err);
+    return null;
+  }
+}
+
+/** 删除通知上「撤销删除」的公共按钮（10 秒窗口，见 DELETE_UNDO_TOAST_MS）。 */
+function undoDeleteAction(): ToastAction {
+  return { label: "撤销删除", run: () => void useField.getState().undoDelete() };
 }
 
 /** 这篇论文有没有尚未保存的笔记草稿。 */
@@ -404,21 +734,33 @@ export const useField = create<FieldState>((set, get) => ({
   paper: null,
   archive: [],
   intake: [],
+  importTargetDomainId: null,
+  importFailures: listImportFailures(),
+  importSummary: null,
   jobs: [],
   stats: { read: 0, total: 0, openSource: 0, queued: 0, running: 0 },
   search: "",
+  searchCarried: false,
   archiveFilter: "all",
+  archiveView: DEFAULT_ARCHIVE_VIEW,
+  intakeStage: "all",
+  intakeView: DEFAULT_INTAKE_VIEW,
   settings: { version: 2, providers: [], usage: {} },
   mineru: DEFAULT_MINERU,
   biblio: DEFAULT_BIBLIO,
   settingsLoadError: { mineru: null, biblio: null, llm: null, secrets: null },
   lookupHint: null,
+  lookupOutcome: null,
   mineruHealth: [],
   effectiveProvider: null,
+  mineruProbing: false,
+  mineruProbedAt: null,
   dialog: null,
   dialogPaperId: null,
   dialogPaperIds: [],
   pendingDraftJob: null,
+  metaPreview: null,
+  notePreview: null,
   drafts: loadDrafts(),
   stageHold: null,
   pendingReadingUndo: null,
@@ -428,6 +770,8 @@ export const useField = create<FieldState>((set, get) => ({
   jobsPinned: false,
   highlightJobId: null,
   readPulse: 0,
+  restoredSearchFor: null,
+  restoreListTop: null,
   systemFocus: null,
   settingsLeaveGuard: null,
   pendingMode: null,
@@ -440,7 +784,11 @@ export const useField = create<FieldState>((set, get) => ({
   // 否则会出现「有弹窗、无日志」的盲区（store.test.ts 有零 IPC + 收口防回归用例）。
   setFlash: (flash) => {
     set({ flash });
-    if (flash) notify(flash.tone, flash.text, flash.action ? { action: flash.action } : undefined);
+    if (flash)
+      notify(flash.tone, flash.text, {
+        ...(flash.durationMs !== undefined ? { durationMs: flash.durationMs } : {}),
+        ...(flash.action ? { action: flash.action } : {}),
+      });
     else dismissAll("manual");
   },
   setNoteDraft: (paperId, kind, value) => {
@@ -466,6 +814,10 @@ export const useField = create<FieldState>((set, get) => ({
   highlightJob: (jobId) => {
     set({ jobsOpen: true, highlightJobId: jobId });
   },
+
+  clearRestoredSearchHint: () => set({ restoredSearchFor: null }),
+
+  clearRestoreListTop: () => set({ restoreListTop: null }),
 
   openSystemCard: (anchor) => {
     const state = get();
@@ -524,15 +876,41 @@ export const useField = create<FieldState>((set, get) => ({
 
   stopMineruBatch: async (batchId) => {
     const kind = getActivity().batches.find((item) => item.id === batchId)?.kind;
-    const stopped = await stopBatch(batchId);
+    const { stopped, paperIds } = await stopBatchWithIds(batchId);
     await get().refresh();
     if (!kind) return;
     if (kind === "mineru") {
       log.info("mineru", `作业面板停止解析批次：${stopped} 篇不再写入`);
-      get().setFlash({ tone: "ok", text: mineruStopCopy(stopped) });
+      // 受影响的论文仍列在批次卡的文字列表里；提示里给一键重新排队。
+      get().setFlash({
+        tone: "ok",
+        text: mineruStopCopy(stopped),
+        action: stopped
+          ? { label: `重新排队 ${paperIds.length} 篇`, run: () => void get().retryMineruPapers(paperIds) }
+          : undefined,
+      });
     } else {
       log.info("llm", `作业面板停止 AI 补全批次：${stopped} 篇`);
       get().setFlash({ tone: "ok", text: `已停止补全，${stopped} 篇不再写入。` });
+    }
+  },
+
+  /** 「仅停止未提交」：只移出还没轮到的排队论文，正在解析的一篇继续收尾（远端已在跑）。 */
+  stopMineruBatchUnsubmitted: async (batchId) => {
+    const kind = getActivity().batches.find((item) => item.id === batchId)?.kind;
+    const { stopped, paperIds } = await stopBatchUnsubmitted(batchId);
+    await get().refresh();
+    if (!stopped) return;
+    if (kind === "mineru") {
+      log.info("mineru", `作业面板仅停止未提交：${stopped} 篇移出解析队列`);
+      get().setFlash({
+        tone: "ok",
+        text: `已移出 ${stopped} 篇排队论文，正在解析的一篇继续收尾（远端任务不撤回）。`,
+        action: { label: `重新排队 ${stopped} 篇`, run: () => void get().retryMineruPapers(paperIds) },
+      });
+    } else {
+      log.info("llm", `作业面板仅停止未提交：${stopped} 篇移出补全队列`);
+      get().setFlash({ tone: "ok", text: `已移出 ${stopped} 篇排队论文，正在补全的一篇继续。` });
     }
   },
 
@@ -626,11 +1004,21 @@ export const useField = create<FieldState>((set, get) => ({
       dialog === "delete-paper" ||
       dialog === "move-paper" ||
       dialog === "confirm-meta" ||
-      dialog === "confirm-notes";
+      dialog === "confirm-notes" ||
+      dialog === "ai-diff" ||
+      dialog === "ai-preview" ||
+      dialog === "ai-note-preview" ||
+      dialog === "confirm-reparse";
+    const checkedScoped =
+      dialog === "delete-checked" ||
+      dialog === "move-checked" ||
+      dialog === "tag-checked" ||
+      dialog === "compare-notes" ||
+      dialog === "export-checked";
     set({
       dialog,
       dialogPaperId: paperScoped ? (typeof target === "string" ? target : state.paper?.id ?? state.selectedPaperId) : null,
-      dialogPaperIds: dialog === "delete-checked" ? (Array.isArray(target) ? [...target] : [...state.checkedPaperIds]) : [],
+      dialogPaperIds: checkedScoped ? (Array.isArray(target) ? [...target] : [...state.checkedPaperIds]) : [],
     });
   },
   closeDialog: () => {
@@ -638,7 +1026,14 @@ export const useField = create<FieldState>((set, get) => ({
       void get().cancelRestore();
       return;
     }
-    set({ dialog: null, dialogPaperId: null, dialogPaperIds: [], pendingDraftJob: null });
+    set({
+      dialog: null,
+      dialogPaperId: null,
+      dialogPaperIds: [],
+      pendingDraftJob: null,
+      ...(get().dialog === "ai-preview" ? { metaPreview: null } : {}),
+      ...(get().dialog === "ai-note-preview" ? { notePreview: null } : {}),
+    });
   },
 
   init: async () => {
@@ -666,6 +1061,8 @@ export const useField = create<FieldState>((set, get) => ({
       settingsLoadError.secrets = llmLoaded.secretsError;
       const selectedDomainId = domains[0]?.id ?? null;
       set({ domains, selectedDomainId, settings, mineru, biblio, settingsLoadError, ready: true, error: null });
+      // 恢复上次归档筛选（开源档 + 领域/年份/排序视图），已删除的领域被剔除。
+      get().applySavedArchiveView(domains);
       await get().refresh();
       // 探测不阻断 ready：浏览器预览直接返回 []，桌面端最多 20s，完成后异步更新状态条。
       void get().probeMineru();
@@ -692,11 +1089,21 @@ export const useField = create<FieldState>((set, get) => ({
     ]);
     let papers: PaperListItem[] = [];
     if (state.selectedDomainId) {
-      papers = await repo.listPapers(state.selectedDomainId, state.search);
+      // tag:/domain:/year: 前缀走结构化检索（跨领域范围），普通词仍限本领域全文匹配。
+      const structured = parseSearchQuery(state.search);
+      if (hasStructuredQuery(state.search)) {
+        papers = await repo.searchStructured(structured);
+      } else {
+        papers = await repo.listPapers(state.selectedDomainId, state.search);
+      }
     }
     const archive = await repo.listArchive({
       search: state.mode === "archive" ? state.search : "",
       openSource: state.archiveFilter,
+      // 范围开关只在归档页的搜索生效（其他页 search 为空，不会触发扩展匹配）；
+      // 只在开启时才带键：默认调用的参数形状与既有语义/测试保持一致。
+      ...(state.archiveView.searchNotes ? { searchNotes: true } : {}),
+      ...(state.archiveView.searchFulltext ? { searchFulltext: true } : {}),
     });
     const intake = await repo.listIntake(state.mode === "intake" ? state.search : "");
     // 选中只随用户意图变化：以「现在」的选中为准（不是开始时的快照），论文还在库里就保持，
@@ -753,11 +1160,78 @@ export const useField = create<FieldState>((set, get) => ({
     await get().refresh({ reselect: true });
   },
 
+  setImportTargetDomainId: (id) => set({ importTargetDomainId: id }),
+
+  dismissImportSummary: () => set({ importSummary: null }),
+
+  removeImportFailure: (path) => {
+    dropImportFailure(path);
+    set({ importFailures: listImportFailures() });
+  },
+
+  retryImportFailures: async (paths) => {
+    const all = get().importFailures;
+    const targets = paths ? all.filter((entry) => paths.includes(entry.path)) : all;
+    if (!targets.length) {
+      get().setFlash({ tone: "warn", text: "没有待重试的导入失败文件。" });
+      return;
+    }
+    // 按原目标领域分组重跑：失败清单记着当时要导入到哪，重试不改道。
+    const byDomain = new Map<string, string[]>();
+    for (const entry of targets) {
+      const list = byDomain.get(entry.domainId) ?? [];
+      list.push(entry.path);
+      byDomain.set(entry.domainId, list);
+    }
+    for (const [domainId, group] of byDomain) {
+      try {
+        await get().importPdfs(group, undefined, domainId);
+      } catch (err) {
+        // importPdfs 内部已逐文件记失败与通知；这里兜住整组异常继续下一组。
+        log.error("store", "重试导入失败", err);
+      }
+    }
+  },
+
   selectDomain: async (id) => {
+    // 每个领域独立记住搜索、选中论文与列表位置：离开时保存，进入时恢复（现场感不被打断）。
+    const prev = get();
+    if (prev.mode === "field" && prev.selectedDomainId) {
+      saveDomainSpot(prev.selectedDomainId, {
+        search: prev.search,
+        paperId: prev.selectedPaperId,
+        listTop: typeof document === "undefined" ? 0 : document.querySelector(".ef-paper-list")?.scrollTop ?? 0,
+        at: Date.now(),
+      });
+    }
+    const spot = id ? domainSpotOf(id) : undefined;
     try {
       selectionEpoch += 1;
-      set({ selectedDomainId: id, selectedPaperId: null, paper: null, mode: "field", dialog: null, dialogPaperId: null, dialogPaperIds: [] });
+      // 切领域 = 恢复目标领域自己的现场：搜索词取自该领域记忆（没有则清空），
+      // 旧词不再残留，残留横幅（searchCarried）在此路径恒不亮，字段留给其余路径。
+      set({
+        selectedDomainId: id,
+        selectedPaperId: null,
+        paper: null,
+        mode: "field",
+        dialog: null,
+        dialogPaperId: null,
+        dialogPaperIds: [],
+        // 目标领域自己的搜索词（没有则清空，不沿用离开领域的条件）。
+        search: spot?.search ?? "",
+        restoredSearchFor: spot?.search ? id : null,
+        restoreListTop: spot && spot.listTop > 0 ? { domainId: id!, top: spot.listTop } : null,
+        searchCarried: false,
+        // 切换领域后导入目标重新跟随新选中的领域（此前的显式改选不再延续）。
+        importTargetDomainId: null,
+      });
+      // 最近使用置顶（领域切换对话框）：切换成功路径才记，失败不污染记录。
+      if (id) recordDomainVisit(id);
       await get().refresh();
+      // 恢复上次选中的论文：仍在本领域列表中时才生效，被删/被移走则回落第一篇。
+      if (spot?.paperId && get().papers.some((paper) => paper.id === spot.paperId)) {
+        await get().selectPaper(spot.paperId);
+      }
     } catch (err) {
       get().setFlash({ tone: "error", text: `切换领域失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -773,13 +1247,16 @@ export const useField = create<FieldState>((set, get) => ({
     set({ selectedPaperId: id, paper, stageHold: null });
     if (paper && get().mode === "field") {
       set({ selectedDomainId: paper.domainId });
+      rememberDomainSpotPartial(get(), { paperId: paper.id });
     }
   },
 
   setSearch: (value) => {
     // The input shows `value` at once; the query runs SEARCH_DEBOUNCE_MS after
     // the last keystroke. Every caller's promise settles when that refresh does.
-    set({ search: value });
+    // 用户主动输入（或清空）即解除「切领域残留」横幅，并写入当前领域的搜索记忆。
+    set({ search: value, searchCarried: false });
+    rememberDomainSpotPartial(get(), { search: value });
     if (searchTimer) clearTimeout(searchTimer);
     // Clearing the box restores the full list at once; there is nothing to debounce.
     const delay = value.trim() === "" ? 0 : SEARCH_DEBOUNCE_MS;
@@ -801,7 +1278,28 @@ export const useField = create<FieldState>((set, get) => ({
 
   setArchiveFilter: async (value) => {
     set({ archiveFilter: value });
+    saveArchivePrefs(get());
     await get().refresh({ reselect: true });
+  },
+
+  setArchiveView: (patch) => {
+    set({ archiveView: { ...get().archiveView, ...patch } });
+    saveArchivePrefs(get());
+  },
+
+  setIntakeStage: (value) => set({ intakeStage: value }),
+
+  setIntakeView: (patch) => set({ intakeView: { ...get().intakeView, ...patch } }),
+
+  applySavedArchiveView: (domains) => {
+    const prefs = loadArchivePrefs();
+    if (!prefs) return;
+    // 记住的领域可能已被删除：对照当前领域表剔除，避免恢复出一个永远空白的筛选。
+    const domainId =
+      prefs.view.domainId && (!domains || domains.some((d) => d.id === prefs.view.domainId))
+        ? prefs.view.domainId
+        : null;
+    set({ archiveFilter: prefs.openSource, archiveView: { ...prefs.view, domainId } });
   },
 
   createDomain: async (input) => {
@@ -812,6 +1310,12 @@ export const useField = create<FieldState>((set, get) => ({
     const domain = await repo.createDomain(input);
     set({ dialog: null, selectedDomainId: domain.id, mode: "field" });
     await get().refresh();
+    // 新建领域的下一步直接挂在 toast 上：顺手把第一篇论文加进来。
+    get().setFlash({
+      tone: "ok",
+      text: `已创建领域「${domain.name}」。`,
+      action: { label: "添加第一篇论文", run: () => useField.getState().openDialog("paper") },
+    });
   },
 
   updateDomain: async (input) => {
@@ -825,66 +1329,274 @@ export const useField = create<FieldState>((set, get) => ({
     await get().refresh();
   },
 
+  applyDomainOrder: async (orderedIds) => {
+    if (!orderedIds.length) return;
+    try {
+      await repo.reorderDomains(orderedIds);
+      // 本地立即按新顺序重排（⌘1-9 与下拉同步跟随；refresh 也会带回同样顺序）。
+      const rank = new Map(orderedIds.map((id, index) => [id, index]));
+      const domains = [...get().domains].sort(
+        (a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+      );
+      set({ domains });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `调整领域顺序失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
   deleteDomain: async () => {
     const id = get().selectedDomainId;
     if (!id) return;
     try {
+      // 名字以库为准（状态里的 domains 可能尚未刷新），只用于提示与撤销文案。
+      let domainRow: { name?: string } | null = null;
+      try {
+        domainRow = (await repo.getDomain?.(id)) ?? null;
+      } catch {
+        domainRow = null;
+      }
+      const domainName = get().domains.find((d) => d.id === id)?.name ?? domainRow?.name ?? "";
       // 先取消这些论文的在途作业并移出排队，免得轮询在论文删掉后还占着队列、扣着配额。
-      await forgetPapers(await repo.paperIdsInDomain(id));
+      const paperIds = await repo.paperIdsInDomain(id);
+      await forgetPapers(paperIds);
+      const priorDrafts = Object.fromEntries(
+        paperIds.map((paperId) => [paperId, get().drafts[paperId]]).filter(([, value]) => value),
+      ) as DeleteUndoEntry["drafts"];
+      // 删除前先存整域快照进回收站（30 天内可恢复，见 repo.trashDomain）。
+      let trashed: Awaited<ReturnType<typeof repo.trashDomain>> = null;
+      if (paperIds.length) trashed = await repo.trashDomain(id);
+      // 限时撤销：删除前的应用层快照（领域行 + 论文/笔记/解析/关联/作业），失败则本次不可撤销。
+      const entry = await snapshotForUndo(() => repo.snapshotDomainForUndo?.(id, domainName));
       await repo.deleteDomain(id);
       const domains = await repo.listDomains();
-      set({ selectedDomainId: domains[0]?.id ?? null, dialog: null, selectedPaperId: null, paper: null });
+      set({ selectedDomainId: domains[0]?.id ?? null, dialog: null, selectedPaperId: null, paper: null, importTargetDomainId: null });
+      if (entry) {
+        entry.drafts = priorDrafts;
+        saveDeleteUndo(entry);
+      }
       await get().refresh();
+      const flash: Flash = {
+        tone: "ok",
+        text: `已删除领域「${domainName}」${paperIds.length ? `与 ${paperIds.length} 篇论文` : ""}。`,
+      };
+      if (trashed && paperIds.length) {
+        flash.text += " 回收站保留 30 天，可在设置里恢复。";
+      }
+      if (entry) {
+        flash.action = undoDeleteAction();
+        flash.durationMs = DELETE_UNDO_TOAST_MS;
+      }
+      get().setFlash(flash);
     } catch (err) {
       get().setFlash({ tone: "error", text: `删除领域失败：${errText(err)}，数据未改动。` });
       throw err;
     }
   },
 
-  importPdfs: async (paths, onProgress, targetDomainId) => {
+  previewDomainMerge: async (fromDomainId, intoDomainId) => {
+    if (!fromDomainId || fromDomainId === intoDomainId) return null;
+    return repo.mergePreview(fromDomainId, intoDomainId);
+  },
+
+  mergeDomains: async (fromDomainId, intoDomainId) => {
+    if (!fromDomainId || fromDomainId === intoDomainId) return;
+    try {
+      // 与删除域同一口径：先取消在途作业，再整体迁移并删除来源域。
+      await forgetPapers(await repo.paperIdsInDomain(fromDomainId));
+      const moved = await repo.mergeDomains(fromDomainId, intoDomainId);
+      const domains = await repo.listDomains();
+      const target = domains.find((domain) => domain.id === intoDomainId);
+      selectionEpoch += 1;
+      const wasSelected = get().selectedDomainId === fromDomainId;
+      set({
+        domains,
+        dialog: null,
+        ...(wasSelected ? { selectedDomainId: intoDomainId, selectedPaperId: null, paper: null } : {}),
+      });
+      await get().refresh();
+      get().setFlash({
+        tone: "ok",
+        text: target
+          ? `已把 ${moved} 篇论文并入「${target.name}」，来源领域已删除。`
+          : `已并入 ${moved} 篇论文，来源领域已删除。`,
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `合并领域失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  /** 回收站：列出 30 天内删除的领域（设置页展示剩余天数与论文数）。 */
+  listTrashedDomains: async () => repo.listTrashedDomains(),
+
+  /** 回收站恢复：整域论文/笔记/作者/解析全文一并找回。 */
+  restoreTrashedDomain: async (id) => {
+    try {
+      const papers = await repo.restoreTrashedDomain(id);
+      await get().refresh();
+      get().setFlash({ tone: "ok", text: `已从回收站恢复领域，找回 ${papers} 篇论文。` });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `恢复失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  /** 回收站彻底删除：快照不可再恢复（二次确认在设置页）。 */
+  purgeTrashedDomain: async (id) => {
+    await repo.purgeTrashedDomain(id);
+    get().setFlash({ tone: "ok", text: "已彻底删除该快照。" });
+  },
+
+  migrateDomainThenDelete: async (toDomainId) => {
+    const from = get().selectedDomainId;
+    if (!from || from === toDomainId) return;
+    try {
+      const ids = await repo.paperIdsInDomain(from);
+      // 先取消在途作业再迁移：论文换域后旧队列项不再命中它们。
+      await forgetPapers(ids);
+      const moved = await repo.migrateDomainPapers(from, toDomainId);
+      await repo.deleteDomain(from);
+      const domains = await repo.listDomains();
+      const target = domains.find((domain) => domain.id === toDomainId);
+      selectionEpoch += 1;
+      set({
+        selectedDomainId: toDomainId,
+        dialog: null,
+        selectedPaperId: null,
+        paper: null,
+        domains,
+      });
+      await get().refresh();
+      get().setFlash({
+        tone: "ok",
+        text: target
+          ? `已把 ${moved} 篇论文迁入「${target.name}」，旧领域已删除。`
+          : `已迁移 ${moved} 篇论文，旧领域已删除。`,
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `迁移后删除失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  importPdfs: async (paths, onProgress, targetDomainId, options) => {
     const domainId = targetDomainId ?? get().selectedDomainId;
     if (!domainId) throw new Error("请先选择一个领域，再导入 PDF。");
     const unique = [...new Set(paths.map((path) => path.trim()).filter(Boolean))];
     if (!unique.length) throw new Error("请选择至少一个 PDF");
+    return get().importPdfsPerFile(
+      unique.map((path) => ({ path, domainId })),
+      onProgress,
+      options,
+    );
+  },
+
+  importPdfsPerFile: async (entries, onProgress, options) => {
+    // 同一路径只导一次（按首次出现的目标领域）；没带领域的条目按失败记账，不静默丢弃。
+    const byPath = new Map<string, ImportFileEntry>();
+    const failed: ImportOutcome["failed"] = [];
+    // 从入库页发起的导入留在入库页（不自动切回领域视图丢失处理语境）。
+    const fromIntake = get().mode === "intake";
+    for (const entry of entries) {
+      const path = entry.path.trim();
+      if (!path || byPath.has(path)) continue;
+      if (!entry.domainId) {
+        failed.push({
+          name: path.split(/[/\\]/).pop() ?? path,
+          path,
+          domainId: "",
+          message: "未指定目标领域",
+        });
+        continue;
+      }
+      byPath.set(path, { path, domainId: entry.domainId });
+    }
+    const queue = [...byPath.values()];
+    if (!queue.length && !failed.length) throw new Error("请选择至少一个 PDF");
     try {
       // 逐篇入库以回报真实进度（n/总数 · 当前文件）；单篇失败不中断整批。
       const created: PaperListItem["id"][] = [];
+      const settled: string[] = [];
       let skippedCount = 0;
-      const failed: Array<{ name: string; path: string; message: string }> = [];
       let done = 0;
-      for (const path of unique) {
-        const name = path.split(/[/\\]/).pop() ?? path;
+      for (const entry of queue) {
+        const name = entry.path.split(/[/\\]/).pop() ?? entry.path;
         try {
-          const result = await repo.importLocalPdfs(domainId, [path]);
+          const result = await repo.importLocalPdfs(entry.domainId, [entry.path]);
           for (const paper of result.created) created.push(paper.id);
           skippedCount += result.skipped.length;
+          // 成功入库与确认重复都算落定：从失败清单（如有）移出。
+          settled.push(entry.path);
         } catch (err) {
-          failed.push({ name, path, message: errText(err) });
+          failed.push({ name, path: entry.path, domainId: entry.domainId, message: errText(err) });
         }
         done += 1;
-        onProgress?.(done, unique.length, name);
+        onProgress?.(done, queue.length, name);
+      }
+      // 失败清单持久化（同路径覆盖，按各自目标领域记账）：toast 的重试入口会消失，
+      // 这份清单长期留在 INTAKE。
+      if (failed.length) {
+        recordImportFailures(
+          failed
+            .filter((f) => f.domainId)
+            .map((f) => ({
+              path: f.path,
+              name: f.name,
+              domainId: f.domainId,
+              message: shortReason(f.message),
+              at: Date.now(),
+            })),
+        );
+      }
+      if (settled.length) resolveImportFailures(settled);
+      set({ importFailures: listImportFailures() });
+      // 批量小结卡：多文件或含失败时记录（单篇成功不打扰，仍走既有 toast）；
+      // 常驻到用户关闭——大批量导入后不必翻日志才知道谁失败了。
+      if (queue.length > 1 || failed.length) {
+        set({ importSummary: { created: created.length, skipped: skippedCount, failed, at: Date.now() } });
       }
       // 只关导入对话框本身：长时间导入期间用户打开的其他对话框不被顺手关掉。
       if (get().dialog === "paper") set({ dialog: null });
+      // 首次导入完成标记（本机）：入库页的下一步引导卡据此出现一次。
+      if (created.length && typeof localStorage !== "undefined") {
+        try {
+          localStorage.setItem("paper-field.has-imported", "1");
+        } catch {
+          // 存不下就不显示引导卡，不影响导入。
+        }
+      }
       if (created[0]) selectionEpoch += 1;
       set({
         selectedPaperId: created[0] ?? get().selectedPaperId,
-        mode: "field",
+        // 入库发起：留在入库页并选中新批次第一篇（列表里即定位）；现场发起：维持原跳转。
+        ...(fromIntake ? {} : { mode: "field" as const }),
       });
       await get().refresh();
       const skippedText = skippedCount ? `，跳过 ${skippedCount} 篇已在库中` : "";
       for (const f of failed) log.warn("store", `PDF 导入失败：${f.name}`, f.message);
+      // 入库语境下的可选动作：直接开始读第一篇（进入所属领域的阅读页）。
+      const readFirstAction = fromIntake && created[0]
+        ? {
+            label: "开始阅读第一篇",
+            run: () => {
+              void get()
+                .openPaperFulltext(created[0]!)
+                .catch((err) => get().setFlash({ tone: "error", text: `打开论文失败：${errText(err)}` }));
+            },
+          }
+        : undefined;
       if (failed.length) {
         get().setFlash({
           tone: "error",
           text: `已导入 ${created.length} 篇${skippedText}，${failed.length} 篇失败：${importFailureList(failed)}。${failed.length > 1 ? "完整失败列表见日志。" : ""}`,
-          action: {
+          action: readFirstAction ?? {
             label: failed.length > 1 ? `重试这 ${failed.length} 篇` : "重试",
-            // Only the failed paths go back in; already-imported ones are not re-sent.
+            // Only the failed entries go back in; already-imported ones are not re-sent.
             run: () => {
-              const retry = failed.map((f) => f.path);
+              const retry = failed.filter((f) => f.domainId).map((f) => ({ path: f.path, domainId: f.domainId }));
               get()
-                .importPdfs(retry, undefined, domainId)
+                .importPdfsPerFile(retry)
                 .catch((err) => get().setFlash({ tone: "error", text: `重试导入失败：${errText(err)}` }));
             },
           },
@@ -892,7 +1604,15 @@ export const useField = create<FieldState>((set, get) => ({
       }
       if (!created.length) {
         if (!failed.length) get().setFlash({ tone: "warn", text: "这些 PDF 已在库中。" });
-        return;
+        return { created: created.length, skipped: skippedCount, failed };
+      }
+      // 「只入库」：不提交解析也不占用解析源判断，论文留在待解析队列，随时可续跑。
+      if ((options?.mode ?? "parse-meta") === "library") {
+        get().setFlash({
+          tone: "ok",
+          text: `已入库 ${created.length} 篇${skippedText}，未提交解析。可稍后在设置页「继续未完成的解析」或入库页重试。`,
+        });
+        return { created: created.length, skipped: skippedCount, failed };
       }
       // 生效源判断：探测结果可能过期，无结果时先重探一次再下结论。
       let effective = get().effectiveProvider;
@@ -903,17 +1623,22 @@ export const useField = create<FieldState>((set, get) => ({
         get().setFlash({
           tone: "warn",
           text: `已导入 ${created.length} 篇${skippedText}。当前没有可用的 MinerU 解析源，论文已入库但未解析，可到设置页启用解析源。`,
-          action: { label: "去设置", run: () => get().openSystemCard("mineru") },
+          action: readFirstAction ?? { label: "去设置", run: () => get().openSystemCard("mineru") },
         });
-        return;
+        return { created: created.length, skipped: skippedCount, failed };
       }
       if (!failed.length) {
         get().setFlash({
           tone: "ok",
-          text: `已导入 ${created.length} 篇${skippedText}，正在用${providerLabel(effective)}解析。`,
+          text: fromIntake
+            ? `已导入 ${created.length} 篇${skippedText}，已定位到本批第一篇，正在用${providerLabel(effective)}解析。`
+            : `已导入 ${created.length} 篇${skippedText}，正在用${providerLabel(effective)}解析。`,
+          action: readFirstAction,
         });
       }
-      enqueueMineruBatch(mineruHost(), created, false);
+      // 「入库并解析」：解析完不自动排队 AI 补全（host.autoMeta=false）；其余模式与既有流程一致。
+      enqueueMineruBatch(mineruHost(options?.mode === "parse" ? false : undefined), created, false);
+      return { created: created.length, skipped: skippedCount, failed };
     } catch (err) {
       get().setFlash({ tone: "error", text: `导入失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -954,36 +1679,164 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  retryMineru: async (paperId) => {
-    if (!get().mineru.configured) {
-      get().setFlash({
-        tone: "warn",
-        text: "尚未启用任何 MinerU 解析源。可到设置页配置本地 / SSH / 官方 API。",
-        action: { label: "去设置", run: () => get().openSystemCard("mineru") },
+  createQuickEntry: async (raw) => {
+    const domainId = get().selectedDomainId;
+    if (!domainId) throw new Error("请先选择一个领域，再建档。");
+    const text = raw.trim();
+    if (!text) throw new Error("先粘贴 arXiv 链接、DOI，或直接输入论文标题。");
+    try {
+      // 全角冒号、doi.org 链接等写法在入库前规整；认不出的当标题用。
+      const arxivId = normalizeArxivId(text);
+      const doi = arxivId ? null : normalizeDoi(text);
+      if (!arxivId && !doi && text.length > 200) {
+        throw new Error("这段内容既不是 arXiv 链接也不是 DOI；作为标题请控制在 200 字以内。");
+      }
+      // 标识符建档不写标题（「未命名论文」无来源标记），文献库查到后可替换成正式标题。
+      const paper = await repo.createPaper({
+        domainId,
+        ...(arxivId ? { arxivId } : {}),
+        ...(doi ? { doi } : {}),
+        ...(!arxivId && !doi ? { title: text, userOwned: true } : {}),
       });
+      selectionEpoch += 1;
+      set({ selectedPaperId: paper.id, mode: "field" });
+      await get().refresh();
+      get().setFlash({
+        tone: "ok",
+        text: arxivId
+          ? `已按 arXiv:${arxivId} 建档，正在查询文献库补全标题与信息。`
+          : doi
+            ? `已按 DOI ${doi} 建档，正在查询文献库补全标题与信息。`
+            : `已创建「${text}」。`,
+      });
+      // 与手动建档同链路：标识符建档即查文献库（无 AI Key 也查），模型部分交给配置决定。
+      void get().runPrepareMeta(paper.id, false, true, { llm: true });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `快速建档失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  attachPdfToPaper: async (paperId, path) => {
+    const target = path.trim();
+    if (!target) return;
+    try {
+      // 先复制进文库（已在库中的原路径会在这里被拦下），再挂给目标论文。
+      const adopted = await repo.adoptManualPdf(target);
+      const result = await repo.attachPdfToPaper(paperId, adopted);
+      if (result === "has-pdf") {
+        get().setFlash({ tone: "warn", text: "这篇论文已有关联 PDF，未替换。可先在编辑里确认原有文件。" });
+        return;
+      }
+      await get().refresh();
+      const paper = await repo.getPaper(paperId);
+      const name = paper?.titleZh || paper?.title || "这篇论文";
+      // 与导入同口径：有可用解析源就直接排队解析；没有就留待解析队列。
+      let effective = get().effectiveProvider;
+      if (!effective && get().mineru.configured) {
+        effective = pickProviderFromHealths(get().mineru.order, await get().probeMineru());
+      }
+      if (effective) {
+        get().setFlash({ tone: "ok", text: `已把文件补充到「${name}」，正在用${providerLabel(effective)}解析。` });
+        enqueueMineruBatch(mineruHost(), [paperId], false);
+      } else {
+        get().setFlash({
+          tone: "ok",
+          text: `已把文件补充到「${name}」。当前没有可用的解析源，稍后可在入库页解析。`,
+        });
+      }
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `补充文件失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  retryMineru: async (paperId) => {
+    // 已有解析全文时先确认：重新解析会作废本轮成果并重新提交（可能重复计入官方 API
+    // 页数额度）。旧版全文保留、完成后可对照——确认对话框见 Dialogs 的 ConfirmReparseDialog。
+    const current = get().paper?.id === paperId ? get().paper : await repo.getPaper(paperId);
+    if (current?.parsedMarkdown.trim()) {
+      set({ dialog: "confirm-reparse", dialogPaperId: paperId });
       return;
     }
-    // 探测结果可能过期：无生效源时先重探一次再下结论。
-    if (!get().effectiveProvider) await get().probeMineru();
-    if (!get().effectiveProvider) {
-      const detail = summarizeHealths(get().mineru.order, get().mineruHealth);
-      get().setFlash({
-        tone: "warn",
-        text: detail
-          ? `当前没有可用的 MinerU 解析源（${detail}）。可到设置页查看失败原因。`
-          : "当前没有可用的 MinerU 解析源（本地 / SSH / 官方 API 均未通过探测），可到设置页配置或查看失败原因。",
-        action: { label: "去设置", run: () => get().openSystemCard("mineru") },
-      });
-      return;
+    await get().submitMineruRetry(paperId);
+  },
+
+  /** 「确认重新解析」对话框的放行入口：走原本的取消旧轮 → 重置 → 强制重提流程。 */
+  confirmReparse: async () => {
+    const paperId = get().dialogPaperId;
+    if (!paperId) return;
+    set({ dialog: null, dialogPaperId: null });
+    await get().submitMineruRetry(paperId);
+  },
+
+  submitMineruRetry: async (paperId, overrides) => {
+    // 单篇覆盖：临时指定源（本轮一次性，不改全局默认）。指定源时跳过回退探测，
+    // 但该源必须已启用；页码范围覆盖同样只作用本轮（沿用全局档位：桌面端按设置取值）。
+    let providerOverride: "local" | "ssh" | "api" | undefined;
+    if (overrides?.provider) {
+      const mineru = get().mineru;
+      const enabled =
+        overrides.provider === "local"
+          ? mineru.local.enabled
+          : overrides.provider === "ssh"
+            ? mineru.ssh.enabled
+            : mineru.api.hasToken;
+      if (!enabled) {
+        get().setFlash({
+          tone: "warn",
+          text: `所选解析源（${providerLabel(overrides.provider)}）未启用：可先到设置页启用，或改用「自动选择」。`,
+          action: { label: "去设置", run: () => get().openSystemCard("mineru") },
+        });
+        return;
+      }
+      providerOverride = overrides.provider;
+    } else {
+      // 探测结果可能过期：无生效源时先重探一次再下结论。
+      if (!get().effectiveProvider) await get().probeMineru();
+      if (!get().effectiveProvider) {
+        const detail = summarizeHealths(get().mineru.order, get().mineruHealth);
+        get().setFlash({
+          tone: "warn",
+          text: detail
+            ? `当前没有可用的 MinerU 解析源（${detail}）。可到设置页查看失败原因。`
+            : "当前没有可用的 MinerU 解析源（本地 / SSH / 官方 API 均未通过探测），可到设置页配置或查看失败原因。",
+          action: { label: "去设置", run: () => get().openSystemCard("mineru") },
+        });
+        return;
+      }
     }
     try {
       // 跨源切换唯一入口：先取消旧的一轮，再重置 docRef/parseIds/provider 并收回所有权，
-      // 以 force 重新提交，由后端按回退顺序重选源。旧的一轮之后写什么都不生效。
+      // 以 force 重新提交（覆盖源时直接指定 provider，单篇一次性）。旧的一轮之后写什么都不生效。
+      // 重置会清掉 mineru_provider：有旧全文时先把「旧版 + 上次用的源」快照存到本机，
+      // 新结果完成后界面给两版对照（mineruRun 完成时补新版权重，失败时作废快照）。
+      const before = await repo.getPaper(paperId);
+      const hadFulltext = Boolean(before?.parsedMarkdown.trim());
+      if (hadFulltext) {
+        saveReparseSnapshot({ paperId, markdown: before!.parsedMarkdown, provider: before!.mineruProvider });
+      }
       await cancelParses([paperId]);
       await repo.resetMineru([paperId]);
       await get().refresh();
-      get().setFlash({ tone: "ok", text: "已将这篇论文发送到 MinerU 解析。" });
-      enqueueMineruBatch(mineruHost(), [paperId], true);
+      const via = providerOverride ? `（指定${providerLabel(providerOverride)}）` : "";
+      get().setFlash({
+        tone: "ok",
+        text: hadFulltext
+          ? `已重新提交解析${via}。完成后解析全文顶部可对照新旧两版。`
+          : `已将这篇论文发送到 MinerU 解析${via}。`,
+      });
+      enqueueMineruBatch(
+        providerOverride || overrides?.pageRange
+          ? {
+              ...mineruHost(),
+              ...(providerOverride ? { submitProvider: providerOverride } : {}),
+              ...(overrides?.pageRange ? { submitPageRange: overrides.pageRange } : {}),
+            }
+          : mineruHost(),
+        [paperId],
+        true,
+      );
     } catch (err) {
       get().setFlash({ tone: "error", text: `重新解析失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -1018,6 +1871,13 @@ export const useField = create<FieldState>((set, get) => ({
     }
     try {
       // 与单篇重试同构：重置解析状态后重新提交；连续失败由批次熔断兜底提示。
+      // 已有全文的论文同样先快照旧版（重置会清 provider，逐篇读出后再重置）。
+      for (const id of ids) {
+        const before = await repo.getPaper(id);
+        if (before?.parsedMarkdown.trim()) {
+          saveReparseSnapshot({ paperId: id, markdown: before.parsedMarkdown, provider: before.mineruProvider });
+        }
+      }
       await cancelParses(ids);
       await repo.resetMineru(ids);
       await get().refresh();
@@ -1105,33 +1965,38 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  saveNote: (paperId, kind, content) =>
-    joinInFlightNoteSave(paperId, kind, async () => {
-      try {
-        const row = await repo.getPaper(paperId);
-        if (!row) throw new Error("论文不存在");
-        if (!noteWriteNeeded(row.notes[kind].content, content)) {
-          get().setNoteDraft(paperId, kind, null);
-          get().setFlash({ tone: "ok", text: "笔记已保存。" });
-          return;
-        }
-        await repo.updateNote(paperId, kind, content, "manual", true);
-        const fresh = await repo.getPaper(paperId);
-        const hold = get().stageHold;
-        if (fresh && hold?.paperId === paperId) {
-          set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, [kind]) } });
-        }
+  saveNote: async (paperId, kind, content) => {
+    const writeKey = noteWriteKey(paperId, kind);
+    if (noteWriteInflight.has(writeKey)) return;
+    noteWriteInflight.add(writeKey);
+    try {
+      const row = await repo.getPaper(paperId);
+      if (!row) throw new Error("论文不存在");
+      if (row.notes?.[kind]) pushNoteVersion(paperId, kind, "user", row.notes[kind].content);
+      if (!noteWriteNeeded(row.notes[kind].content, content)) {
         get().setNoteDraft(paperId, kind, null);
-        await get().refresh();
         get().setFlash({ tone: "ok", text: "笔记已保存。" });
-      } catch (err) {
-        get().setFlash({
-          tone: "error",
-          text: err instanceof Error ? `笔记保存失败：${err.message}` : "笔记保存失败，输入已保留，请重试。",
-        });
-        throw err;
+        return;
       }
-    }),
+      await repo.updateNote(paperId, kind, content, "manual", true);
+      const fresh = await repo.getPaper(paperId);
+      const hold = get().stageHold;
+      if (fresh && hold?.paperId === paperId) {
+        set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, [kind]) } });
+      }
+      get().setNoteDraft(paperId, kind, null);
+      await get().refresh();
+      get().setFlash({ tone: "ok", text: "笔记已保存。" });
+    } catch (err) {
+      get().setFlash({
+        tone: "error",
+        text: err instanceof Error ? `笔记保存失败：${err.message}` : "笔记保存失败，输入已保留，请重试。",
+      });
+      throw err;
+    } finally {
+      noteWriteInflight.delete(writeKey);
+    }
+  },
 
   saveAllNoteDrafts: async (paperId) => {
     const id = paperId ?? get().paper?.id ?? get().selectedPaperId;
@@ -1270,16 +2135,16 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  createDomainAndMove: async (name) => {
+  createDomainAndMove: async (name, paperId) => {
     if (createMoveFlight) return createMoveFlight;
     createMoveFlight = (async () => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error("领域名称必填");
-      const paperId = get().dialogPaperId;
-      if (get().dialog !== "move-paper" || !paperId) throw new Error("没有锁定的论文");
+      const id = paperId ?? get().dialogPaperId ?? get().selectedPaperId;
+      if (!id) throw new Error("没有锁定的论文");
       const domain = await repo.createDomain({ name: trimmed, code: "" });
       await get().refresh();
-      await get().movePaper(domain.id, paperId);
+      await get().movePaper(domain.id, id);
     })().finally(() => {
       createMoveFlight = null;
     });
@@ -1304,21 +2169,101 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  movePaper: async (domainId, paperId) => {
+  movePaper: async (domainId, paperId, options) => {
     const id = paperId ?? get().dialogPaperId ?? get().selectedPaperId;
     if (!id) return;
+    // 去向选择：跟随到目标领域（默认，保持既有行为）或留在原领域继续看原列表。
+    const follow = options?.follow !== false;
     try {
+      // 撤销要回到的领域以库里的当前值为准（状态可能滞后）。
+      const originRow = await repo.getPaper(id).catch(() => null);
+      const originDomainId = originRow?.domainId ?? get().selectedDomainId;
       await repo.updatePaper(id, { domainId });
       selectionEpoch += 1;
-      set({ dialog: null, dialogPaperId: null, selectedPaperId: id, selectedDomainId: domainId, mode: "field" });
+      if (follow) {
+        set({ dialog: null, dialogPaperId: null, selectedPaperId: id, selectedDomainId: domainId, mode: "field" });
+      } else {
+        // 留在原领域：论文已不在本列表，选中回落到第一篇（refresh 兜底）。
+        set({ dialog: null, dialogPaperId: null, selectedPaperId: null, paper: null });
+      }
+      // 移入的目标领域同样算一次「最近使用」：下次切换时置顶。
+      recordDomainVisit(domainId);
       await get().refresh();
       const domain = get().domains.find((d) => d.id === domainId);
-      get().setFlash({
+      const originName = get().domains.find((d) => d.id === originDomainId)?.name;
+      const flash: Flash = {
         tone: "ok",
-        text: domain ? `论文已移动到「${domain.name}」。` : "论文已移动到新领域。",
-      });
+        text: originName && !follow
+          ? `论文已移动到「${domain?.name ?? "新领域"}」，你仍留在「${originName}」。`
+          : domain
+            ? `论文已移动到「${domain.name}」。`
+            : "论文已移动到新领域。",
+      };
+      // 限时撤销移回（真的跨领域才给）：短窗口内一键带回原领域。
+      if (originDomainId && originDomainId !== domainId) {
+        flash.action = { label: "撤销移回", run: () => void get().movePaperBack(originDomainId, id) };
+        flash.durationMs = MOVE_UNDO_TOAST_MS;
+      }
+      get().setFlash(flash);
     } catch (err) {
       get().setFlash({ tone: "error", text: `移动论文失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  movePaperBack: async (originDomainId, paperId) => {
+    try {
+      await repo.updatePaper(paperId, { domainId: originDomainId });
+      selectionEpoch += 1;
+      set({ selectedPaperId: paperId, selectedDomainId: originDomainId, mode: "field" });
+      await get().refresh();
+      const domain = get().domains.find((d) => d.id === originDomainId);
+      get().setFlash({ tone: "ok", text: domain ? `已移回「${domain.name}」。` : "已移回原领域。" });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `撤销移动失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  attachPaperPdf: async (paperId, path) => {
+    const trimmed = path.trim();
+    if (!trimmed) return;
+    try {
+      const paper = await repo.getPaper(paperId);
+      if (!paper) return;
+      // 同一文件已关联到这篇：不重复复制，友好提示（也覆盖「文件缺失重新定位到原路径」的误点）。
+      if (paper.pdfPath === trimmed || paper.pdfOriginalPath === trimmed) {
+        get().setFlash({ tone: "ok", text: "这篇论文已经关联这个文件。" });
+        return;
+      }
+      const adopted = await repo.adoptManualPdf(trimmed);
+      await repo.attachPdf(paperId, adopted);
+      await get().refresh();
+      const name = adopted.libraryPath.split(/[/\\]/).pop() ?? adopted.libraryPath;
+      // 尚未解析出全文的论文：解析源可用就顺势排上解析（与导入、手动建档同一语义）。
+      const fresh = await repo.getPaper(paperId);
+      if (fresh && !fresh.parsedMarkdown.trim()) {
+        let effective = get().effectiveProvider;
+        if (!effective && get().mineru.configured) {
+          effective = pickProviderFromHealths(get().mineru.order, await get().probeMineru());
+        }
+        if (effective) {
+          get().setFlash({
+            tone: "ok",
+            text: `已关联 PDF（${name}），正在用${providerLabel(effective)}解析。`,
+          });
+          enqueueMineruBatch(mineruHost(), [paperId], false);
+          return;
+        }
+        get().setFlash({
+          tone: "ok",
+          text: `已关联 PDF（${name}）。尚未启用解析源，可到设置页配置后解析全文。`,
+        });
+        return;
+      }
+      get().setFlash({ tone: "ok", text: `已关联 PDF（${name}）。` });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `关联 PDF 失败：${errText(err)}，数据未改动。` });
       throw err;
     }
   },
@@ -1328,10 +2273,17 @@ export const useField = create<FieldState>((set, get) => ({
     if (!id) return;
     try {
       await forgetPapers([id]);
+      const priorDraft = get().drafts[id];
+      // 限时撤销：删除前的应用层快照（论文/笔记/解析/关联/作业）；失败则本次不可撤销。
+      const entry = await snapshotForUndo(() => repo.snapshotPapersForUndo?.([id], ""));
       await repo.deletePaper(id);
       const drafts = { ...get().drafts };
       delete drafts[id];
       persistDrafts(drafts);
+      if (entry) {
+        if (priorDraft) entry.drafts = { [id]: priorDraft };
+        saveDeleteUndo(entry);
+      }
       const wasSelected = get().selectedPaperId === id;
       if (wasSelected) selectionEpoch += 1;
       set({
@@ -1341,9 +2293,52 @@ export const useField = create<FieldState>((set, get) => ({
         ...(wasSelected ? { selectedPaperId: null, paper: null } : {}),
       });
       await get().refresh();
-      get().setFlash({ tone: "ok", text: "论文已删除。" });
+      const flash: Flash = { tone: "ok", text: "论文已删除。" };
+      if (entry) {
+        flash.action = undoDeleteAction();
+        flash.durationMs = DELETE_UNDO_TOAST_MS;
+      }
+      get().setFlash(flash);
     } catch (err) {
       get().setFlash({ tone: "error", text: `删除论文失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  undoDelete: async () => {
+    const entry = takeDeleteUndo();
+    if (!entry) {
+      get().setFlash({ tone: "warn", text: "撤销窗口已过，删除已定型，无法恢复。" });
+      return;
+    }
+    try {
+      if (typeof repo.restoreDeleted !== "function") throw new Error("当前环境不支持恢复");
+      await repo.restoreDeleted(entry);
+      // 未保存的笔记草稿原样放回（快照捕获的是删除那一刻的草稿）。
+      for (const [paperId, kinds] of Object.entries(entry.drafts)) {
+        for (const [kind, value] of Object.entries(kinds)) {
+          get().setNoteDraft(paperId, kind as NoteKind, value ?? null);
+        }
+      }
+      selectionEpoch += 1;
+      set({
+        mode: "field",
+        selectedDomainId: entry.domainId || get().selectedDomainId,
+        selectedPaperId: entry.paperIds[0] ?? null,
+        paper: null,
+        dialog: null,
+        dialogPaperId: null,
+      });
+      await get().refresh();
+      get().setFlash({
+        tone: "ok",
+        text:
+          entry.kind === "domain"
+            ? `已撤销删除：领域「${entry.label}」与 ${entry.paperIds.length} 篇论文已原样恢复。`
+            : `已撤销删除，${entry.paperIds.length} 篇论文（含笔记与未保存草稿）已原样恢复。`,
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `撤销删除失败：${errText(err)}，论文保持删除状态。` });
       throw err;
     }
   },
@@ -1371,10 +2366,19 @@ export const useField = create<FieldState>((set, get) => ({
     if (!ids.length) return;
     try {
       await forgetPapers(ids);
+      const priorDrafts = Object.fromEntries(
+        ids.map((id) => [id, get().drafts[id]]).filter(([, value]) => value),
+      ) as DeleteUndoEntry["drafts"];
+      // 限时撤销：整批一体的应用层快照。
+      const entry = await snapshotForUndo(() => repo.snapshotPapersForUndo?.(ids, ""));
       await repo.deletePapers(ids);
       const drafts = { ...get().drafts };
       for (const id of ids) delete drafts[id];
       persistDrafts(drafts);
+      if (entry) {
+        entry.drafts = priorDrafts;
+        saveDeleteUndo(entry);
+      }
       selectionEpoch += 1;
       set({
         drafts,
@@ -1386,9 +2390,86 @@ export const useField = create<FieldState>((set, get) => ({
         paper: null,
       });
       await get().refresh();
-      get().setFlash({ tone: "ok", text: `已删除 ${ids.length} 篇论文。` });
+      const flash: Flash = { tone: "ok", text: `已删除 ${ids.length} 篇论文。` };
+      if (entry) {
+        flash.action = undoDeleteAction();
+        flash.durationMs = DELETE_UNDO_TOAST_MS;
+      }
+      get().setFlash(flash);
     } catch (err) {
       get().setFlash({ tone: "error", text: `批量删除失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  moveCheckedPapers: async (domainId) => {
+    // 移动 move-checked 对话框打开时冻结的那批：确认期间勾选变化不影响本批。
+    const frozen = get().dialogPaperIds;
+    const ids = frozen.length ? [...frozen] : [...get().checkedPaperIds];
+    if (!ids.length) return;
+    try {
+      await repo.movePapers(ids, domainId);
+      selectionEpoch += 1;
+      set({ dialog: null, dialogPaperIds: [] });
+      // 批量模式保留：refresh 会把勾选裁剪到当前可见列表（移走的自动退出勾选集）。
+      await get().refresh();
+      const domain = get().domains.find((d) => d.id === domainId);
+      get().setFlash({
+        tone: "ok",
+        text: domain ? `已将 ${ids.length} 篇论文移动到「${domain.name}」。` : `已将 ${ids.length} 篇论文移动到新领域。`,
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `批量移动失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  setCheckedReadingStatus: async (status) => {
+    const ids = [...new Set(get().checkedPaperIds)].filter(Boolean);
+    if (!ids.length) return;
+    const labels = { unread: "未读", reading: "在读", read: "已读" };
+    try {
+      for (const id of ids) {
+        // 只有用户入口走到这里（AI 永远不会批量标已读）；repo 内维护 read_at 往返语义。
+        await repo.setReadingStatus(id, status);
+        noteReadingStatus(id, status);
+      }
+      await get().refresh();
+      get().setFlash({ tone: "ok", text: `已将 ${ids.length} 篇论文标为${labels[status]}。` });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `批量标记失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  addTagsToChecked: async (tags) => {
+    const frozen = get().dialogPaperIds;
+    const ids = frozen.length ? [...frozen] : [...get().checkedPaperIds];
+    const wanted = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
+    if (!ids.length || !wanted.length) return;
+    try {
+      await repo.applyTagsToPapers(ids, wanted, "add");
+      set({ dialog: null, dialogPaperIds: [] });
+      await get().refresh();
+      get().setFlash({ tone: "ok", text: `已为 ${ids.length} 篇论文添加标签：${wanted.join("、")}。` });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `批量添加标签失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  removeTagsFromChecked: async (tags) => {
+    const frozen = get().dialogPaperIds;
+    const ids = frozen.length ? [...frozen] : [...get().checkedPaperIds];
+    const wanted = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
+    if (!ids.length || !wanted.length) return;
+    try {
+      await repo.applyTagsToPapers(ids, wanted, "remove");
+      set({ dialog: null, dialogPaperIds: [] });
+      await get().refresh();
+      get().setFlash({ tone: "ok", text: `已从 ${ids.length} 篇论文移除标签：${wanted.join("、")}。` });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `批量移除标签失败：${errText(err)}，数据未改动。` });
       throw err;
     }
   },
@@ -1397,12 +2478,20 @@ export const useField = create<FieldState>((set, get) => ({
     const id = paperId ?? get().selectedPaperId;
     if (!id || prepareInflight.has(id)) return;
     prepareInflight.add(id);
+    // 字段级覆盖白名单：确认框逐项勾选的结果，两段写入（文献库 → 模型）共用同一份。
+    const allowFields = options?.allowFields ? new Set(options.allowFields) : undefined;
     try {
       const paper = await repo.getPaper(id);
       if (!paper) return;
       const startedRev = paper.metaRev ?? 0;
+      // 覆盖前快照：完成后的 diff、快照还原（撤销）都以它为「旧值」。
+      const beforeMeta = snapshotMeta(paper);
       // 有 PDF 的手动建档只先查文献库：模型留到解析出全文之后再补，免得只凭标题补完就被标成「已补全」。
       const useLlm = options?.llm !== false && hasUsableProvider(get().settings);
+      // 干跑：只查询与生成，不写库；载荷与合并计划留到用户确认后再写入。
+      const dry = options?.dryRun === true;
+      let dryApiMeta: PreparedMeta | null = null;
+      let dryLlmMeta: PreparedMeta | null = null;
       let foundMeta = false;
       // 查文献库与请求模型是同一个作业：两段都能在作业面板里看到、都能取消。
       const result = await runTracked(
@@ -1413,16 +2502,23 @@ export const useField = create<FieldState>((set, get) => ({
           rememberLookup(set, get, id, found);
           foundMeta = Boolean(found.meta);
           if (found.meta) {
-            const applied = await repo.applyPreparedMeta(id, found.meta, overwrite, {
-              startedRev,
-              source: "api",
-              jobId: ctx.jobId,
-            });
-            if (applied === "cancelled") return "cancelled";
+            if (dry) {
+              dryApiMeta = found.meta;
+            } else {
+              const applied = await repo.applyPreparedMeta(id, found.meta, overwrite, {
+                startedRev,
+                source: "api",
+                jobId: ctx.jobId,
+                allowFields,
+              });
+              if (applied === "cancelled") return "cancelled";
+            }
           }
           if (!useLlm) {
-            await dropUnreachableLinks(id);
-            const resultJson = found.meta ? JSON.stringify({ source: "api", confidence: found.meta.confidence ?? null }) : null;
+            if (!dry) await dropUnreachableLinks(id);
+            const resultJson = found.meta
+              ? JSON.stringify({ source: "api", confidence: found.meta.confidence ?? null, ...(dry ? { dryRun: true } : {}) })
+              : null;
             return (await repo.finishJob(ctx.jobId, "done", { resultJson })) ? "done" : "cancelled";
           }
           const fresh = (await repo.getPaper(id)) ?? paper;
@@ -1430,15 +2526,20 @@ export const useField = create<FieldState>((set, get) => ({
             ...fresh,
             filledByApi: filledFrom(fresh.fieldSources, "api"),
           });
-          const raw = await completeChat({ jobId: ctx.jobId, system: PREPARE_META_SYSTEM, user: prompt, signal: ctx.signal });
+          const raw = await completeChat({ jobId: ctx.jobId, system: PREPARE_META_SYSTEM, user: prompt, signal: ctx.signal, task: "meta" });
           await ctx.checkpoint();
           ctx.stage("apply");
           const meta = normalizeMeta(extractJson(raw));
+          if (dry) {
+            dryLlmMeta = meta;
+            return (await repo.finishJob(ctx.jobId, "done", { resultJson: JSON.stringify({ dryRun: true }) })) ? "done" : "cancelled";
+          }
           // 模型结果与「作业 → done」同一个事务：回写那一刻被取消就整批不写。
           const applied = await repo.applyPreparedMeta(id, meta, overwrite, {
             startedRev,
             source: "llm",
             jobId: ctx.jobId,
+            allowFields,
             finish: jobDoneStep(ctx.jobId, raw),
           });
           if (applied === "cancelled") return "cancelled";
@@ -1448,18 +2549,89 @@ export const useField = create<FieldState>((set, get) => ({
         },
       );
       await get().refresh();
+      if (dry && result.outcome === "done") {
+        // 干跑完成：合并计划在内存里跑一遍，产出「确认后将写入」的预览；不写库。
+        const { changes } = planMetaPreview({
+          paper,
+          apiMeta: dryApiMeta,
+          llmMeta: dryLlmMeta,
+          overwrite,
+          allowFields,
+        });
+        const preview: MetaPreview = {
+          paperId: id,
+          paperTitle: paper.titleZh || paper.title,
+          at: Date.now(),
+          startedRev,
+          overwrite,
+          allowFields,
+          apiMeta: dryApiMeta,
+          llmMeta: dryLlmMeta,
+          before: beforeMeta,
+          changes,
+        };
+        set({ metaPreview: preview });
+        get().openDialog("ai-preview", id);
+        get().setFlash({
+          tone: "ok",
+          text: changes.length
+            ? `已生成预览：将写入 ${changes.length} 项，确认后才写库。`
+            : "预览完成：没有需要写入的字段（手改过的内容都保留）。",
+        });
+        return;
+      }
+      // 完成后的审计记录：前后快照 + 逐字段 diff（会话内可查看、可撤销）。
+      let recordId: number | null = null;
+      if (result.outcome === "done") {
+        const afterPaper = await repo.getPaper(id);
+        if (afterPaper) {
+          const afterMeta = snapshotMeta(afterPaper);
+          const changes = diffMeta(beforeMeta, afterMeta);
+          if (changes.length) {
+            recordId = recordAiWrite({
+              paperId: id,
+              paperTitle: afterPaper.titleZh || afterPaper.title,
+              kind: "meta",
+              meta: { before: beforeMeta, after: afterMeta, changes },
+            }).id;
+          }
+        }
+      }
       if (result.outcome === "error") {
         // 作业层已记「AI 作业失败」日志；这里只负责通知。
         const message = redactSecrets(result.error ?? "补全论文信息失败");
         if (!quiet) get().setFlash({ tone: "error", text: message });
       } else if (result.outcome === "done" && !quiet) {
-        if (useLlm) get().setFlash({ tone: "ok", text: "AI 作业完成。阅读状态未改动。" });
-        else if (!foundMeta) {
+        const viewChanges = recordId
+          ? { label: "查看变更", run: () => get().openDialog("ai-diff", id) }
+          : undefined;
+        if (useLlm) {
+          // 完成通知明说改了什么：新增字段（列名）、保留的手改、仍缺的项。
+          const afterPaper = await repo.getPaper(id);
+          if (afterPaper) {
+            get().setFlash({
+              tone: "ok",
+              text: metaSummaryLine(beforeMeta, afterPaper),
+              ...(viewChanges ? { action: viewChanges } : {}),
+            });
+          } else {
+            get().setFlash({ tone: "ok", text: "AI 作业完成。阅读状态未改动。" });
+          }
+        } else if (!foundMeta) {
           get().setFlash({
             tone: "warn",
             text: "尚未配置可用的 AI 服务。可到设置页添加提供商，或继续手动录入。",
             action: { label: "去设置", run: () => get().openSystemCard("llm") },
           });
+        } else {
+          const afterPaper = await repo.getPaper(id);
+          if (afterPaper) {
+            get().setFlash({
+              tone: "ok",
+              text: metaSummaryLine(beforeMeta, afterPaper),
+              ...(viewChanges ? { action: viewChanges } : {}),
+            });
+          }
         }
       }
     } catch (err) {
@@ -1482,6 +2654,8 @@ export const useField = create<FieldState>((set, get) => ({
     }
     const startedRev = paper.metaRev ?? 0;
     let foundMeta = false;
+    // 覆盖前快照：刷新链接也是一次文献库写入，同样可查看 diff、可撤销。
+    const beforeMeta = snapshotMeta(paper);
     try {
       const result = await runTracked(
         { type: "refreshLinks", paperId: id, prompt: "bibliographic lookup", stage: "request" },
@@ -1506,7 +2680,26 @@ export const useField = create<FieldState>((set, get) => ({
         },
       );
       if (result.outcome === "done") {
-        get().setFlash({ tone: "ok", text: foundMeta ? "已从文献库刷新著录。" : "文献库暂时不可用，已保留现有著录。" });
+        let viewChanges: { label: string; run: () => void } | undefined;
+        const afterPaper = await repo.getPaper(id);
+        if (afterPaper) {
+          const afterMeta = snapshotMeta(afterPaper);
+          const changes = diffMeta(beforeMeta, afterMeta);
+          if (changes.length) {
+            recordAiWrite({
+              paperId: id,
+              paperTitle: afterPaper.titleZh || afterPaper.title,
+              kind: "meta",
+              meta: { before: beforeMeta, after: afterMeta, changes },
+            });
+            viewChanges = { label: "查看变更", run: () => get().openDialog("ai-diff", id) };
+          }
+        }
+        get().setFlash({
+          tone: "ok",
+          text: foundMeta ? "已从文献库刷新著录。" : "文献库暂时不可用，已保留现有著录。",
+          ...(viewChanges ? { action: viewChanges } : {}),
+        });
       } else if (result.outcome === "error") {
         get().setFlash({ tone: "error", text: redactSecrets(result.error ?? "刷新链接失败") });
       }
@@ -1518,8 +2711,8 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  runDraftNotes: async (paperId, permit) => {
-    const id = paperId ?? get().pendingDraftJob ?? get().selectedPaperId;
+  runDraftNotes: async (paperId, overwrite = false, options) => {
+    const id = paperId ?? get().selectedPaperId;
     if (!id || draftInflight.has(id)) return;
     if (!hasUsableProvider(get().settings)) {
       get().setFlash({
@@ -1529,15 +2722,14 @@ export const useField = create<FieldState>((set, get) => ({
       });
       return;
     }
-    if (!permit) {
-      set({ dialog: "confirm-notes", dialogPaperId: id, pendingDraftJob: id });
-      return;
-    }
-    if (!NOTE_KINDS.some((kind) => permit[kind])) {
-      set({ dialog: null, dialogPaperId: null, pendingDraftJob: null });
-      get().setFlash({ tone: "warn", text: "没有选中的笔记块。" });
-      return;
-    }
+    // 确认框逐项勾选的起草范围：未勾选的块这次完全不写。
+    const draftKinds = options?.kinds;
+    // 干跑：只起草不写库，产出逐块 diff 预览。
+    const dry = options?.dryRun === true;
+    // 参考范围：默认摘要 + 解析全文；「只看摘要」时不注入 markdown（草稿只依据摘要与题录）。
+    const includeFulltext = options?.includeFulltext !== false;
+    const requestedKinds: NoteKind[] = draftKinds ?? [...NOTE_KINDS];
+    // 先占在途锁再读库：双击时第二次调用在这里就返回。
     draftInflight.add(id);
     const paper = await repo.getPaper(id);
     if (!paper) {
@@ -1545,33 +2737,103 @@ export const useField = create<FieldState>((set, get) => ({
       return;
     }
     if (get().dialog === "confirm-notes") set({ dialog: null, dialogPaperId: null, pendingDraftJob: null });
-    const openDrafts = get().drafts[id] ?? {};
-    const revs = Object.fromEntries(
-      NOTE_KINDS.map((kind) => {
-        const allowed = permit[kind] === true && openDrafts[kind] === undefined;
-        return [kind, allowed ? (paper.notes?.[kind]?.rev ?? 0) : -1];
-      }),
-    ) as Record<NoteKind, number>;
-    const prompt = draftNotesUserPrompt(paper);
+    const prompt = draftNotesUserPrompt(paper, {
+      includeFulltext,
+      styleNote: options?.styleNote,
+      contextNote: options?.contextNote,
+    });
+    // 记下此刻每块笔记的版本号：请求期间被改过的块回写时整块跳过。
+    const revs = Object.fromEntries(NOTE_KINDS.map((kind) => [kind, paper.notes?.[kind]?.rev ?? 0])) as Record<NoteKind, number>;
+    // 覆盖前快照：完成后逐块 diff、快照还原（撤销）与版本记录都以它为旧值。
+    const beforeNotes = snapshotNotes(paper);
     try {
       const result = await runTracked(
         { type: "draftNotes", paperId: id, prompt, stage: "request", onCancel: cancelChat },
         async (ctx) => {
           await get().refresh();
-          const raw = await completeChat({ jobId: ctx.jobId, system: DRAFT_NOTES_SYSTEM, user: prompt, signal: ctx.signal });
+          const raw = await completeChat({ jobId: ctx.jobId, system: DRAFT_NOTES_SYSTEM, user: prompt, signal: ctx.signal, task: "notes" });
           await ctx.checkpoint();
           ctx.stage("apply");
           const notes = normalizeNotes(extractJson(raw));
-          const kept = await repo.applyDraftedNotes(id, notes, true, revs, jobDoneStep(ctx.jobId, raw));
+          if (dry) {
+            // 干跑：载荷与块 diff 留在预览里，用户逐块勾选采纳后才写库。
+            const beforeNotesDry = beforeNotes;
+            const afterNotes = { ...beforeNotesDry };
+            for (const kind of requestedKinds) {
+              afterNotes[kind] = { ...afterNotes[kind], content: notes[kind] ?? "", source: "llm", userEdited: false };
+            }
+            set({
+              notePreview: {
+                paperId: id,
+                paperTitle: paper.titleZh || paper.title,
+                at: Date.now(),
+                revs,
+                kinds: requestedKinds,
+                drafted: notes,
+                before: beforeNotesDry,
+                changes: diffNotes(beforeNotesDry, afterNotes),
+              },
+            });
+            get().openDialog("ai-note-preview", id);
+            const changedCount = diffNotes(beforeNotesDry, afterNotes).length;
+            get().setFlash({
+              tone: "ok",
+              text: changedCount
+                ? `已生成 ${changedCount} 块草稿预览，逐块确认后才写入。`
+                : "草稿预览完成：各块内容没有变化。",
+            });
+            return (await repo.finishJob(ctx.jobId, "done", { resultJson: JSON.stringify({ dryRun: true }) })) ? "done" : "cancelled";
+          }
+          const kept = await repo.applyDraftedNotes(id, notes, overwrite, revs, jobDoneStep(ctx.jobId, raw), draftKinds);
           if (kept === null) return "cancelled";
-          const withheld = kept.filter((kind) => revs[kind] !== -1);
-          if (withheld.length) {
+          const editedDuring = kept.filter((kind) => overwrite || !paper.notes?.[kind]?.userEdited);
+          // 完成后的审计记录 + 版本入账（写入的块记 AI 版本）。
+          const afterPaper = await repo.getPaper(id);
+          let viewChanges: { label: string; run: () => void } | undefined;
+          if (afterPaper) {
+            const afterNotes = snapshotNotes(afterPaper);
+            const changes = diffNotes(beforeNotes, afterNotes);
+            for (const change of changes) pushNoteVersion(id, change.kind, "ai", change.to);
+            if (changes.length) {
+              recordAiWrite({
+                paperId: id,
+                paperTitle: afterPaper.titleZh || afterPaper.title,
+                kind: "notes",
+                notes: { before: beforeNotes, after: afterNotes, changes },
+              });
+              viewChanges = { label: "查看变更", run: () => get().openDialog("ai-diff", id) };
+            }
+          }
+          // 完成通知明说改了什么：写入哪些块、保留/覆盖了哪些你改过的块、仍空着哪些块。
+          const writtenBlocks = requestedKinds.filter((kind) => !kept.includes(kind));
+          const stillEmpty = requestedKinds.filter(
+            (kind) => !kept.includes(kind) && !(afterPaper?.notes[kind]?.content ?? "").trim(),
+          );
+          // 覆盖语义下诚实说明：哪些块覆盖了「你此前改过」的内容（改动前 userEdited 且内容有变）。
+          const overwrittenUser = requestedKinds.filter(
+            (kind) => beforeNotes[kind].userEdited && (afterPaper?.notes[kind]?.content ?? "") !== beforeNotes[kind].content,
+          );
+          const parts: string[] = [];
+          if (writtenBlocks.length) {
+            parts.push(`写入 ${writtenBlocks.length} 块（${writtenBlocks.map((kind) => NOTE_LABELS[kind].zh).join("、")}）`);
+          } else {
+            parts.push("没有块被写入");
+          }
+          if (editedDuring.length) parts.push(`保留你改过的 ${editedDuring.length} 块（${editedDuring.map((kind) => NOTE_LABELS[kind].zh).join("、")}）`);
+          else if (overwrittenUser.length) parts.push(`覆盖你此前改过的 ${overwrittenUser.length} 块（${overwrittenUser.map((kind) => NOTE_LABELS[kind].zh).join("、")}）`);
+          if (stillEmpty.length) parts.push(`仍空着：${stillEmpty.map((kind) => NOTE_LABELS[kind].zh).join("、")}`);
+          if (editedDuring.length) {
             get().setFlash({
               tone: "warn",
-              text: `起草期间你修改了 ${withheld.length} 块笔记，这些块保留你的内容，其余已写入 AI 草稿。`,
+              text: `AI 起草完成：${parts.join("；")}。`,
+              ...(viewChanges ? { action: viewChanges } : {}),
             });
           } else {
-            get().setFlash({ tone: "ok", text: "AI 作业完成。阅读状态未改动。" });
+            get().setFlash({
+              tone: "ok",
+              text: `AI 起草完成：${parts.join("；")}。阅读状态未改动。`,
+              ...(viewChanges ? { action: viewChanges } : {}),
+            });
           }
           return "done";
         },
@@ -1585,6 +2847,200 @@ export const useField = create<FieldState>((set, get) => ({
       draftInflight.delete(id);
       await get().refresh();
     }
+  },
+
+  undoAiWrite: async (recordId) => {
+    const record = findAiWrite(recordId);
+    if (!record) {
+      get().setFlash({ tone: "warn", text: "这条 AI 写入记录已不存在（会话内的记录重启后会清空）。" });
+      return;
+    }
+    const current = await repo.getPaper(record.paperId);
+    if (!current) {
+      dismissAiWrite(recordId);
+      get().setFlash({ tone: "warn", text: "这篇论文已不存在，无法撤销。" });
+      return;
+    }
+    const skipped: string[] = [];
+    try {
+      if (record.meta) {
+        const patch: Parameters<typeof repo.updatePaper>[1] = {};
+        for (const change of record.meta.changes) {
+          const field = change.field;
+          if (field === "authors") continue;
+          // 人工修改保护：AI 写入之后用户又改过的字段不回滚（当前值 ≠ 记录时的「新值」）。
+          if (metaValueText(field, current[field]) !== metaValueText(field, record.meta.after[field])) {
+            skipped.push(META_FIELD_LABELS[field]);
+            continue;
+          }
+          (patch as Record<string, unknown>)[field] = record.meta.before[field];
+        }
+        if (Object.keys(patch).length) await repo.updatePaper(record.paperId, patch, true);
+        const authorsChanged = record.meta.changes.some((change) => change.field === "authors");
+        if (authorsChanged) {
+          const sameAuthors =
+            JSON.stringify(current.authors.map((author) => [author.name, author.affiliation, author.lab, author.isCorresponding])) ===
+            JSON.stringify(
+              record.meta.after.authors.map((author) => [author.name, author.affiliation, author.lab, author.isCorresponding]),
+            );
+          if (sameAuthors) {
+            await repo.replaceAuthors(
+              record.paperId,
+              record.meta.before.authors.map((author) => ({
+                name: author.name,
+                affiliation: author.affiliation,
+                lab: author.lab,
+                isCorresponding: author.isCorresponding,
+              })),
+              true,
+            );
+          } else {
+            skipped.push(META_FIELD_LABELS.authors);
+          }
+        }
+      }
+      if (record.notes) {
+        for (const change of record.notes.changes) {
+          if ((current.notes?.[change.kind]?.content ?? "") !== record.notes.after[change.kind].content) {
+            skipped.push(NOTE_LABELS[change.kind].zh);
+            continue;
+          }
+          await repo.updateNote(record.paperId, change.kind, record.notes.before[change.kind].content, "manual", true);
+          pushNoteVersion(record.paperId, change.kind, "user", record.notes.before[change.kind].content);
+        }
+      }
+      dismissAiWrite(recordId);
+      await get().refresh();
+      get().setFlash({
+        tone: "ok",
+        text: skipped.length
+          ? `已撤销本次 AI 写入；${skipped.join("、")}在你查看期间改过，保留你的值。`
+          : "已撤销本次 AI 写入，恢复为写入前的内容。",
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `撤销 AI 写入失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  restoreNoteVersion: async (paperId, kind, content) => {
+    await get().saveNote(paperId, kind, content);
+    get().setFlash({ tone: "ok", text: `已把${NOTE_LABELS[kind].zh}恢复到所选版本。` });
+  },
+
+  applyMetaPreview: async () => {
+    const preview = get().metaPreview;
+    if (!preview) return;
+    try {
+      // 与真实写入同一顺序：先文献库后模型；meta_rev 条件更新 + userEditedSince
+      // 保证预览期间的手改不被覆盖（冲突时 applyPreparedMeta 内部重读重算）。
+      if (preview.apiMeta) {
+        const applied = await repo.applyPreparedMeta(preview.paperId, preview.apiMeta, preview.overwrite, {
+          startedRev: preview.startedRev,
+          source: "api",
+          allowFields: preview.allowFields ? new Set(preview.allowFields) : undefined,
+        });
+        if (applied === "conflict") {
+          get().setFlash({ tone: "warn", text: "预览期间论文信息有变化，本次没有写入。请重新预览后再确认。" });
+          set({ metaPreview: null, dialog: null, dialogPaperId: null });
+          await get().refresh();
+          return;
+        }
+      }
+      if (preview.llmMeta) {
+        const applied = await repo.applyPreparedMeta(preview.paperId, preview.llmMeta, preview.overwrite, {
+          startedRev: preview.startedRev,
+          source: "llm",
+          allowFields: preview.allowFields ? new Set(preview.allowFields) : undefined,
+        });
+        if (applied === "conflict") {
+          get().setFlash({ tone: "warn", text: "预览期间论文信息有变化，模型字段没有写入。请重新预览后再确认。" });
+        }
+      }
+      await dropUnreachableLinks(preview.paperId);
+      // 写入后的审计记录：预览快照为旧值，写后为新值（撤销可用）。
+      let viewChanges: { label: string; run: () => void } | undefined;
+      const afterPaper = await repo.getPaper(preview.paperId);
+      if (afterPaper) {
+        const afterMeta = snapshotMeta(afterPaper);
+        const changes = diffMeta(preview.before, afterMeta);
+        if (changes.length) {
+          recordAiWrite({
+            paperId: preview.paperId,
+            paperTitle: preview.paperTitle,
+            kind: "meta",
+            meta: { before: preview.before, after: afterMeta, changes },
+          });
+          viewChanges = { label: "查看变更", run: () => get().openDialog("ai-diff", preview.paperId) };
+        }
+      }
+      set({ metaPreview: null, dialog: null, dialogPaperId: null });
+      await get().refresh();
+      get().setFlash({
+        tone: "ok",
+        text: "已按预览写入论文信息。阅读状态未改动。",
+        ...(viewChanges ? { action: viewChanges } : {}),
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `写入预览结果失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  dismissMetaPreview: () => {
+    set({ metaPreview: null, dialog: null, dialogPaperId: null });
+    get().setFlash({ tone: "ok", text: "已放弃这次预览，没有写入任何内容。" });
+  },
+
+  applyNotePreview: async (kinds) => {
+    const preview = get().notePreview;
+    if (!preview) return;
+    try {
+      // 只写勾选的块；rev 条件更新保护起草期间被改过的块，返回被保留的块。
+      const kept = await repo.applyDraftedNotes(
+        preview.paperId,
+        preview.drafted,
+        true,
+        preview.revs,
+        undefined,
+        [...kinds],
+      );
+      if (kept === null) throw new Error("写入被取消");
+      const afterPaper = await repo.getPaper(preview.paperId);
+      let viewChanges: { label: string; run: () => void } | undefined;
+      if (afterPaper) {
+        const afterNotes = snapshotNotes(afterPaper);
+        const changes = diffNotes(preview.before, afterNotes);
+        for (const change of changes) pushNoteVersion(preview.paperId, change.kind, "ai", change.to);
+        if (changes.length) {
+          recordAiWrite({
+            paperId: preview.paperId,
+            paperTitle: preview.paperTitle,
+            kind: "notes",
+            notes: { before: preview.before, after: afterNotes, changes },
+          });
+          viewChanges = { label: "查看变更", run: () => get().openDialog("ai-diff", preview.paperId) };
+        }
+      }
+      set({ notePreview: null, dialog: null, dialogPaperId: null });
+      await get().refresh();
+      const written = kinds.filter((kind) => !kept.includes(kind));
+      get().setFlash({
+        tone: "ok",
+        text: written.length
+          ? `已采纳 ${written.length} 块草稿（${written.map((kind) => NOTE_LABELS[kind].zh).join("、")}）。`
+          : "没有采纳任何块。",
+        ...(viewChanges ? { action: viewChanges } : {}),
+      });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `采纳草稿失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  dismissNotePreview: () => {
+    set({ notePreview: null, dialog: null, dialogPaperId: null });
+    get().setFlash({ tone: "ok", text: "已放弃这次草稿预览，没有写入任何内容。" });
   },
 
   cancelJob: async (jobId, options) => {
@@ -1608,7 +3064,9 @@ export const useField = create<FieldState>((set, get) => ({
             : "AI 服务设置已保存。"
           : "已保存提供商列表，但当前没有可用的 AI 服务：请启用并填写 API Key，或使用免 Key 的本地服务。",
       });
-      if (usable && !options?.deferBackfill) enqueueBackfill(mineruHost());
+      // 「自动补全旧论文」开关（本机偏好）：关闭时保存设置不自动排回填；
+      // 显式「启用自动补全」（startMetaBackfill）与单篇手动补全不受影响。
+      if (usable && !options?.deferBackfill && loadAutoBackfill()) enqueueBackfill(mineruHost());
     } catch (err) {
       get().setFlash({ tone: "error", text: `保存 AI 服务设置失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -1652,13 +3110,35 @@ export const useField = create<FieldState>((set, get) => ({
   },
 
   probeMineru: async () => {
-    const healths = await mineruProbe();
-    const mineru = get().mineru;
-    set({
-      mineruHealth: healths,
-      effectiveProvider: pickProviderFromHealths(mineru.order, healths),
-    });
-    return healths;
+    // 探测窗口期先亮「正在检测」：桌面端最长 20 秒，期间不再误显「未配置 / 不可用」。
+    set({ mineruProbing: true });
+    try {
+      const healths = await mineruProbe();
+      const mineru = get().mineru;
+      set({
+        mineruHealth: healths,
+        effectiveProvider: pickProviderFromHealths(mineru.order, healths),
+        mineruProbedAt: Date.now(),
+      });
+      return healths;
+    } finally {
+      set({ mineruProbing: false });
+    }
+  },
+
+  tryParseOnePaper: async () => {
+    let ids: string[] = [];
+    try {
+      ids = await repo.listPendingMineru();
+    } catch {
+      ids = [];
+    }
+    if (!ids.length) {
+      get().setFlash({ tone: "warn", text: "没有待解析的论文。可先导入一篇 PDF（⌘N），再回来试解析。" });
+      return;
+    }
+    // 只提交最早的一篇：试解析的目的是验证链路，不给整批压力。
+    await get().retryMineruPapers([ids[0]]);
   },
 
   startMetaBackfill: async () => {
@@ -1893,6 +3373,57 @@ export const useField = create<FieldState>((set, get) => ({
   },
 }));
 
+const SUMMARY_KEY_FIELDS: Array<{ field: "abstract" | "year" | "venue" | "doi" | "arxivId" | "authors"; label: string; blank: (paper: PaperDetail) => boolean }> = [
+  { field: "abstract", label: "摘要", blank: (paper) => !paper.abstract.trim() },
+  { field: "year", label: "年份", blank: (paper) => paper.year == null },
+  { field: "venue", label: "出处", blank: (paper) => !paper.venue?.trim() },
+  {
+    field: "doi",
+    label: "标识符",
+    blank: (paper) => !paper.doi?.trim() && !paper.arxivId?.trim(),
+  },
+  { field: "authors", label: "作者", blank: (paper) => paper.authors.length === 0 },
+];
+
+/** 补全完成通知的一行小结：新增哪些字段、保留哪些手改、仍缺什么（可打开字段 diff 看全部）。 */
+function metaSummaryLine(before: MetaSnapshot, after: PaperDetail): string {
+  const changes = diffMeta(before, snapshotMeta(after));
+  const keptUser = SUMMARY_KEY_FIELDS.filter(({ field, label, blank }) => {
+    if (blank(after)) return false;
+    // 标识符组（DOI / arXiv 任一）：任一还是手改原值就算保留。
+    if (field === "doi") {
+      const doiKept =
+        after.fieldSources?.doi === "user" &&
+        metaValueText("doi", before.doi) === metaValueText("doi", after.doi) &&
+        Boolean(after.doi?.trim());
+      const arxivKept =
+        after.fieldSources?.arxivId === "user" &&
+        metaValueText("arxivId", before.arxivId) === metaValueText("arxivId", after.arxivId) &&
+        Boolean(after.arxivId?.trim());
+      return doiKept || arxivKept;
+    }
+    void label;
+    return (
+      after.fieldSources?.[field] === "user" &&
+      metaValueText(field, before[field]) === metaValueText(field, after[field])
+    );
+  }).map(({ label }) => label);
+  const missing = SUMMARY_KEY_FIELDS.filter(({ blank }) => blank(after)).map(({ label }) => label);
+  const parts: string[] = [];
+  if (changes.length) {
+    const names = changes
+      .slice(0, 3)
+      .map((change) => META_FIELD_LABELS[change.field])
+      .join("、");
+    parts.push(`新增/更新 ${changes.length} 项（${names}${changes.length > 3 ? " 等" : ""}）`);
+  } else {
+    parts.push("没有字段被改动");
+  }
+  if (keptUser.length) parts.push(`保留你的手改（${keptUser.join("、")}）`);
+  if (missing.length) parts.push(`仍缺：${missing.join("、")}`);
+  return `AI 补全完成：${parts.join("；")}。阅读状态未改动。`;
+}
+
 function rememberLookup(
   set: (partial: Partial<FieldState>) => void,
   get: () => FieldState,
@@ -1905,6 +3436,8 @@ function rememberLookup(
   const budgetKnown = result.openalexRemainingUsd != null || result.openalexLimitUsd != null;
   set({
     lookupHint: hint ?? (current?.paperId === paperId ? null : current),
+    // 查询落空的记录：资料栏据此给「补充 arXiv / DOI 再查」内联入口。
+    lookupOutcome: { paperId, at: Date.now(), found: Boolean(result.meta) },
     ...(budgetKnown
       ? {
           biblio: {
@@ -1917,19 +3450,6 @@ function rememberLookup(
   });
 }
 
-const noteSaveFlight = new Map<string, Promise<void>>();
-
-function joinInFlightNoteSave(paperId: string, kind: NoteKind, work: () => Promise<void>): Promise<void> {
-  const key = `${paperId}:${kind}`;
-  const existing = noteSaveFlight.get(key);
-  if (existing) return existing;
-  const job = work().finally(() => {
-    if (noteSaveFlight.get(key) === job) noteSaveFlight.delete(key);
-  });
-  noteSaveFlight.set(key, job);
-  return job;
-}
-
 /**
  * 把一篇论文当前的全部笔记草稿逐块落库：成功的清掉草稿，失败的保留并计数。
  * 「保存本篇全部」与跨论文的「保存全部草稿」共用（同一套失败语义）。
@@ -1940,6 +3460,11 @@ async function persistPaperDrafts(paperId: string): Promise<{ saved: number; fai
   const failed: NoteKind[] = [];
   let saved = 0;
   for (const kind of kinds) {
+    const writeKey = noteWriteKey(paperId, kind);
+    if (noteWriteInflight.has(writeKey)) {
+      saved += 1;
+      continue;
+    }
     try {
       await useField.getState().saveNote(paperId, kind, drafts![kind]!);
       if (useField.getState().drafts[paperId]?.[kind] === undefined) saved += 1;
@@ -1952,11 +3477,27 @@ async function persistPaperDrafts(paperId: string): Promise<{ saved: number; fai
   return { saved, failed };
 }
 
-function mineruHost() {
+/** 就地更新当前领域现场的一部分（保留其他字段）；只在阅读页且已选领域时记。 */
+function rememberDomainSpotPartial(
+  state: Pick<FieldState, "mode" | "selectedDomainId" | "search" | "selectedPaperId">,
+  patch: { search?: string; paperId?: string | null },
+): void {
+  if (state.mode !== "field" || !state.selectedDomainId) return;
+  const current = domainSpotOf(state.selectedDomainId);
+  saveDomainSpot(state.selectedDomainId, {
+    search: patch.search !== undefined ? patch.search : current?.search ?? "",
+    paperId: patch.paperId !== undefined ? patch.paperId : current?.paperId ?? null,
+    listTop: current?.listTop ?? 0,
+    at: Date.now(),
+  });
+}
+
+function mineruHost(autoMeta?: boolean) {
   return {
     mineru: () => useField.getState().mineru,
     // 门禁派生口径：任一 enabled 且（requiresKey ? 已存 Key : 免 Key）的提供商。
     hasKey: () => hasUsableProvider(useField.getState().settings),
+    autoBackfill: () => loadAutoBackfill(),
     refresh: () => useField.getState().refresh(),
     flash: (tone: "ok" | "warn" | "error", text: string, action?: { label: string; run: () => void }) =>
       useField.getState().setFlash({ tone, text, ...(action ? { action } : {}) }),
@@ -1968,6 +3509,11 @@ function mineruHost() {
     },
     showFailures: () => {
       void useField.getState().setMode("intake");
+    },
+    // 缺省（undefined / true）：解析完成自动排队 AI 补全（既有流程）。
+    autoMeta: autoMeta === false ? false : true,
+    openSettings: () => {
+      useField.getState().openSystemCard("mineru");
     },
   };
 }

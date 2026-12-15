@@ -38,6 +38,13 @@
   --pf-hover-quiet: #eef1e8;
   --pf-tint-success: #8fd3a9;
   --pf-tint-danger: #f19a92;
+  /* 领域强调色板（六枚、与墨色同饱和度的深色；信号黄不在其中，保留给「打开 PDF」与选中提示）。 */
+  --pf-accent-moss: #4e6e38;
+  --pf-accent-indigo: #35507e;
+  --pf-accent-sienna: #8a4b2b;
+  --pf-accent-plum: #6d4470;
+  --pf-accent-teal: #2f6b66;
+  --pf-accent-amber: #8a6512;
 
   /* ---- Type ---- */
   --pf-font-ui: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -733,7 +740,11 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
 .ef-nav-head {
   padding: 24px 22px 20px;
   border-bottom: 1px solid var(--pf-divider);
+  /* 领域强调色：未设置时回落墨色；进度条填充与「上次阅读」左边线同色归组。 */
+  --pf-domain-accent: var(--pf-ink);
 }
+.ef-nav-head .ef-progress > i { background: var(--pf-domain-accent); }
+.ef-nav-head .ef-last-read { border-left-color: var(--pf-domain-accent); }
 /* 区段角标（研究领域 / 全部领域 · 已读…）：caption 档、带一枚墨框黄方块。 */
 .ef-overline {
   display: flex;
@@ -806,6 +817,129 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-select .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
 .ef-domain-select:hover { border-color: var(--pf-ink); background: var(--pf-ink); color: var(--pf-signal); }
 .ef-domain-select:hover .ef-ico { transform: translateY(1px); }
+/* 领域快捷切换下拉：点领域名就地展开（各领域带阅读进度），⌘1-9 / ⌘↑⌘↓ 直达。 */
+.ef-domain-menu-wrap { position: relative; margin-top: 10px; }
+.ef-domain-menu-wrap .ef-domain-picker { margin-top: 0; }
+.ef-domain-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 12;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-ink);
+  border-radius: var(--pf-radius);
+  box-shadow: 0 14px 34px rgba(25, 25, 25, 0.16);
+  padding: 6px;
+  max-height: min(60vh, 420px);
+  overflow: auto;
+}
+.ef-domain-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: calc(var(--pf-radius) - 1px);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ef-domain-menu-item:hover { background: var(--pf-hover-flat); }
+.ef-domain-menu-item.is-current { background: var(--pf-hover-quiet); }
+.ef-domain-menu-main { min-width: 0; display: block; }
+.ef-domain-menu-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pf-fs-ui);
+  font-weight: 600;
+  color: var(--pf-ink);
+  overflow-wrap: anywhere;
+}
+.ef-domain-menu-name .ef-ico { width: 13px; height: 13px; color: var(--pf-success); flex: none; }
+.ef-domain-menu-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+}
+.ef-domain-menu-bar {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  background: #dcdfd5;
+  overflow: hidden;
+}
+.ef-domain-menu-bar > i { display: block; height: 3px; background: var(--pf-ink); }
+.ef-domain-menu-item kbd,
+.ef-domain-menu-hint {
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+}
+.ef-domain-menu-item kbd {
+  flex: none;
+  border: 1px solid var(--pf-divider);
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: var(--pf-panel);
+}
+.ef-domain-menu-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--pf-divider);
+  margin-top: 6px;
+  padding: 8px 10px 2px;
+}
+.ef-domain-menu-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  cursor: pointer;
+}
+.ef-domain-menu-foot button:hover { color: var(--pf-ink); }
+.ef-domain-menu-foot button .ef-ico { width: 13px; height: 13px; }
+.ef-domain-menu-hint { white-space: nowrap; }
+.ef-domain-menu-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+/* 领域强调色选择：固定六枚色票 + 默认（墨色）。 */
+.ef-domain-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ef-domain-swatches button {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--pf-divider);
+  border-radius: 50%;
+  background: var(--pf-panel);
+  font: inherit;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-secondary);
+  cursor: pointer;
+  transition: box-shadow var(--pf-motion), border-color var(--pf-motion);
+}
+.ef-domain-swatches button.is-on {
+  border-color: var(--pf-ink);
+  box-shadow: inset 0 0 0 2px var(--pf-surface), inset 0 0 0 3px var(--pf-ink);
+}
 .ef-nav-sum {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
@@ -867,10 +1001,100 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-tint-success);
   animation: pf-flash-out 700ms var(--pf-ease-out);
 }
+/* 领域头进度三段（未读/在读/已读）：纯展示的分段计数条。 */
+.ef-progress-segments {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ef-progress-segments span {
+  font-size: var(--pf-fs-tag);
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--pf-divider);
+  color: var(--pf-secondary);
+  background: var(--pf-surface);
+}
+.ef-progress-segments .seg-reading { border-color: var(--pf-control-border); color: var(--pf-ink); }
+.ef-progress-segments .seg-read { border-color: var(--pf-line-strong); background: var(--pf-hover-quiet); }
+/* 本周新增：小墨点 + 一行说明（冷置领域不显示，活跃度一眼可辨）。 */
+.ef-week-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-secondary);
+}
+.ef-week-new i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pf-domain-accent, var(--pf-ink));
+}
 .ef-progress-value b.is-read-pulse,
 .ef-status b.is-read-pulse {
   display: inline-block;
   animation: pf-count-bump 700ms var(--pf-ease-out);
+}
+/* 上次阅读：领域头一行「标题 · 日期」，点击直达续读。 */
+.ef-last-read {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border: none;
+  border-left: 3px solid var(--pf-ink);
+  background: var(--pf-hover-quiet);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--pf-motion);
+}
+.ef-last-read:hover { background: var(--pf-hover-flat); }
+.ef-last-read-label {
+  flex: none;
+  font-size: var(--pf-fs-tag);
+  font-weight: 600;
+  letter-spacing: var(--pf-tracking-tag);
+  color: var(--pf-muted);
+}
+.ef-last-read-title {
+  min-width: 0;
+  flex: 1;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ef-last-read .mono { flex: none; font-size: var(--pf-fs-tag); color: var(--pf-muted); }
+/* 领域关键问题：进入领域时的一句话提示（简介之外的「为什么读这些」）。 */
+.ef-domain-question {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  line-height: 1.7;
+}
+.ef-domain-question-label {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: 999px;
+  font-size: var(--pf-fs-tag);
+  font-weight: 500;
+  color: var(--pf-muted);
+}
+.ef-field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
 }
 .ef-list-head {
   display: flex;
@@ -1067,6 +1291,618 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-on-dark);
   border-color: var(--pf-ink);
 }
+/* 归档工具行：领域 / 年份 / 排序三个小号 select + 「按领域分组」开关。
+   与 filter-row 同高同字号，select 沿用既有表单控件配色。 */
+.ef-archive-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 10px 22px 0;
+}
+.ef-tool-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+.ef-tool-select span { letter-spacing: var(--pf-tracking-tag); }
+.ef-tool-select select {
+  min-height: 28px;
+  padding: 0 6px;
+  font-size: var(--pf-fs-caption);
+  font-family: inherit;
+  color: var(--pf-ink);
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+}
+.ef-tool-select select:focus-visible { outline: 2px solid var(--pf-ink); outline-offset: 1px; }
+/* 按领域分组的组头：整行可点折叠，组名 + 短码 + 已读数；折叠时箭头转向。 */
+.ef-row-group { margin-bottom: 2px; }
+.ef-row-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid var(--pf-divider);
+  background: transparent;
+  font: inherit;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.ef-row-group-head:hover { background: var(--pf-hover-flat); }
+.ef-row-group-head b { color: var(--pf-ink); font-weight: 600; }
+.ef-row-group-code { color: var(--pf-muted); letter-spacing: 0.04em; }
+.ef-row-group-count { margin-left: auto; color: var(--pf-muted); }
+.ef-row-group-caret { display: inline-flex; transition: transform var(--pf-direct); }
+.ef-row-group-caret .ef-ico { width: 14px; height: 14px; }
+.ef-row-group-caret.is-collapsed { transform: rotate(-90deg); }
+/* 五块笔记对照表（勾选归档论文后打开）：横向可滚的表格，首列为论文名。
+   单元格是可点按钮（回到该论文对应笔记块）；空块显示弱化的「未写」。 */
+.ef-compare-wrap {
+  overflow: auto;
+  max-height: min(60vh, 520px);
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-surface);
+}
+.ef-compare-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+}
+.ef-compare-table th,
+.ef-compare-table td {
+  border-bottom: 1px solid var(--pf-divider);
+  border-right: 1px solid var(--pf-divider);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 88px;
+  max-width: 220px;
+}
+.ef-compare-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--pf-panel);
+  color: var(--pf-secondary);
+  font-weight: 600;
+  letter-spacing: var(--pf-tracking-tag);
+  z-index: 1;
+}
+.ef-compare-table tbody th {
+  background: var(--pf-surface);
+  font-weight: 400;
+  min-width: 160px;
+}
+.ef-compare-title {
+  display: block;
+  border: none;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--pf-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ef-compare-title:hover { text-decoration: underline; }
+.ef-compare-domain {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+}
+.ef-compare-cell {
+  display: block;
+  width: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--pf-secondary);
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+.ef-compare-cell:hover { color: var(--pf-ink); text-decoration: underline; }
+.ef-compare-empty { color: var(--pf-muted); }
+/* 归档行的次级操作区：挂在主行下方，含领域短码徽标（可点筛选）与「在所属领域中打开」。
+   保留主行的发丝线分隔：shell 承接 border，主行自身透明。 */
+.ef-row-shell { border-bottom: 1px solid var(--pf-divider); }
+.ef-row-shell > .ef-row { border-bottom-color: transparent; }
+.ef-row-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 0 12px 10px 16px;
+}
+.ef-row-domain-badge {
+  border: 1px solid var(--pf-control-border);
+  background: var(--pf-surface);
+  color: var(--pf-secondary);
+  font: inherit;
+  font-size: var(--pf-fs-tag);
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: var(--pf-radius);
+  cursor: pointer;
+}
+.ef-row-domain-badge:hover { border-color: var(--pf-ink); color: var(--pf-ink); }
+.ef-row-domain-badge.is-active {
+  background: var(--pf-ink);
+  border-color: var(--pf-ink);
+  color: var(--pf-on-dark);
+}
+.ef-row-domain-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+  cursor: pointer;
+}
+.ef-row-domain-open:hover { color: var(--pf-ink); text-decoration: underline; }
+.ef-row-domain-open .ef-ico { width: 12px; height: 12px; }
+/* 搜索范围命中片段（含笔记 / 含全文）：弱化的小字一行，前缀标明来自哪里。 */
+.ef-row-hit {
+  margin: 0;
+  flex: 1 1 100%;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 阅读成果统计卡：归档头部的一块安静面板（纸面 + 发丝线），本周/本月/连续阅读
+   三格计数 + 今年已读与最常读领域、12 格逐月分布条；可一键安静关闭。 */
+.ef-archive-stats {
+  margin-top: 14px;
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-surface);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ef-archive-stats-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+.ef-archive-stats-main span { display: inline-flex; align-items: baseline; gap: 4px; }
+.ef-archive-stats-main b {
+  font-size: var(--pf-fs-ui);
+  font-weight: 700;
+  color: var(--pf-ink);
+}
+.ef-stats-close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  padding: 2px;
+  color: var(--pf-muted);
+  cursor: pointer;
+}
+.ef-stats-close:hover { color: var(--pf-ink); }
+.ef-stats-close .ef-ico { width: 12px; height: 12px; }
+.ef-archive-stats-year {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-secondary);
+}
+.ef-archive-stats-year b { color: var(--pf-ink); }
+.ef-stats-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+  flex: none;
+}
+.ef-stats-spark i {
+  width: 4px;
+  background: var(--pf-ink);
+  display: block;
+}
+.ef-stats-spark i.is-zero { background: var(--pf-divider); }
+/* 复读记录块（资料栏·阅读状态下方）：首次读完来自库内 read_at，
+   复读事件与备注是本机记录（如实标注）。 */
+.ef-reread {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--pf-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ef-reread-summary {
+  margin: 0;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+  line-height: 1.7;
+}
+.ef-reread-hint {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  color: var(--pf-muted);
+  font-size: var(--pf-fs-tag);
+}
+.ef-reread-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ef-reread-actions input {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: var(--pf-fs-caption);
+  font-family: inherit;
+  color: var(--pf-ink);
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+}
+.ef-reread-actions input:focus-visible { outline: 2px solid var(--pf-ink); outline-offset: 1px; }
+.ef-reread-list {
+  margin: 0;
+  padding: 0 0 0 2px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-secondary);
+}
+.ef-reread-list li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.ef-reread-list .mono { color: var(--pf-muted); flex: none; }
+/* 归档空态指引：三步说明 + 两个下一步入口（去读第一篇 / 去入库看看）。 */
+.ef-empty-guide { padding: 6px 12px 16px; }
+.ef-empty-guide .no-results { padding-top: 14px; }
+.ef-guide-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  line-height: 1.7;
+}
+.ef-guide-steps kbd {
+  font-family: inherit;
+  font-size: var(--pf-fs-tag);
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+  padding: 0 4px;
+  background: var(--pf-surface);
+}
+.ef-guide-actions { display: flex; gap: 8px; }
+/* 入库漏斗统计行：今日导入 / 解析中 / 排队 / 待读 / 失败，计数可点即筛选；
+   失败计数染危险色；「全库待处理 · 当前命中」并排说明筛选口径。 */
+.ef-intake-funnel {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+.ef-intake-funnel b {
+  font-size: var(--pf-fs-ui);
+  font-weight: 700;
+  color: var(--pf-ink);
+  margin-left: 2px;
+}
+.ef-intake-funnel > button {
+  display: inline-flex;
+  align-items: baseline;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--pf-muted);
+  cursor: pointer;
+}
+.ef-intake-funnel > button:hover { color: var(--pf-ink); text-decoration: underline; }
+.ef-intake-funnel .ef-funnel-error { color: var(--pf-danger); }
+.ef-intake-funnel .ef-funnel-error b { color: var(--pf-danger); }
+.ef-funnel-scope { margin-left: auto; color: var(--pf-muted); font-size: var(--pf-fs-tag); }
+/* 入库行组合状态标签：「解析流水线 · 补全流水线」一段弱化文本（PaperRow 附加操作区）。 */
+.ef-row-combo {
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+  letter-spacing: 0.02em;
+}
+/* 「全部重试」影响预览清单：状态标注（失败/尚未提交）+ 标题 + 领域短码。 */
+.ef-retry-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-surface);
+  display: flex;
+  flex-direction: column;
+}
+.ef-retry-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+  border-bottom: 1px solid var(--pf-divider);
+}
+.ef-retry-list li:last-child { border-bottom: none; }
+.ef-retry-list em {
+  flex: none;
+  font-style: normal;
+  font-size: var(--pf-fs-tag);
+  padding: 0 5px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  color: var(--pf-muted);
+}
+.ef-retry-list em.is-failed { color: var(--pf-danger); border-color: var(--pf-danger); }
+.ef-retry-list .mono { margin-left: auto; color: var(--pf-muted); flex: none; }
+/* 失败行的行内原因副标题（40 字摘要 + 类别）。 */
+.ef-row-reason {
+  flex: 1 1 100%;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-danger);
+  line-height: 1.6;
+}
+/* 失败原因聚类面板：漏斗行下方按根因分组展开。 */
+.ef-failure-panel { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ef-failure-clusters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-danger);
+  background: var(--pf-surface);
+  padding: 10px 12px;
+}
+.ef-failure-cluster { display: flex; flex-direction: column; gap: 6px; }
+.ef-failure-cluster + .ef-failure-cluster { padding-top: 8px; border-top: 1px dashed var(--pf-divider); }
+.ef-failure-cluster-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+}
+.ef-failure-cluster-head b { font-weight: 600; }
+.ef-failure-advice { margin: 0; font-size: var(--pf-fs-tag); color: var(--pf-muted); line-height: 1.7; }
+.ef-failure-cluster ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-secondary);
+}
+.ef-failure-cluster li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.ef-failure-cluster li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ef-failure-reason { margin-left: auto; color: var(--pf-muted); flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 入库作业行「就地展开」开关：弱化文本按钮，与面板入口同区。 */
+.ef-jobs-expand { align-self: flex-start; min-height: 24px; padding: 0 4px; color: var(--pf-muted); }
+.ef-jobs-expand:hover:not(:disabled) { color: var(--pf-ink); }
+/* 「接下来读」：下一篇建议 + 个人短队列（与技术解析队列分开展示）。 */
+.ef-readnext {
+  padding: 12px 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ef-readnext-label {
+  font-size: var(--pf-fs-tag);
+  font-weight: 600;
+  letter-spacing: var(--pf-tracking-tag);
+  color: var(--pf-muted);
+}
+.ef-readnext-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  background: var(--pf-surface);
+}
+.ef-readnext-suggest .ef-readnext-title { flex: 1 1 auto; min-width: 0; }
+.ef-readnext-queue ol {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ef-readnext-queue li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+  padding: 2px 0;
+}
+.ef-readnext-index { color: var(--pf-muted); flex: none; }
+.ef-readnext-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--pf-ink);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ef-readnext-title:hover { text-decoration: underline; }
+.ef-readnext-actions { display: inline-flex; gap: 2px; flex: none; }
+.ef-readnext-actions button {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.ef-readnext-actions button:hover:not(:disabled) { color: var(--pf-ink); }
+.ef-readnext-actions button:disabled { opacity: 0.4; cursor: default; }
+.ef-readnext-actions .ef-ico { width: 11px; height: 11px; }
+.ef-row-inqueue {
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+}
+/* 「暂缓处理」折叠区：失败论文放一放的次要区。 */
+.ef-deferred {
+  margin: 10px 16px 0;
+  border: 1px dashed var(--pf-divider);
+  background: transparent;
+  font-size: var(--pf-fs-caption);
+}
+.ef-deferred summary {
+  padding: 8px 10px;
+  color: var(--pf-muted);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ef-deferred summary::before {
+  content: "▸";
+  transition: transform var(--pf-direct);
+}
+.ef-deferred[open] summary::before { transform: rotate(90deg); }
+.ef-deferred summary:hover { color: var(--pf-ink); }
+.ef-deferred ul {
+  margin: 0;
+  padding: 0 10px 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ef-deferred li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ef-deferred-title {
+  color: var(--pf-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+/* 首次导入引导卡与「队列已清空」完结时刻。 */
+.ef-intake-guide {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ef-intake-guide p {
+  margin: 0;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  line-height: 1.7;
+}
+.ef-intake-cleared .no-results { padding-bottom: 4px; }
+.ef-intake-cleared::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 6px;
+  margin: 8px 0 4px;
+  background: var(--pf-hazard);
+}
+/* 入库空闲区的能力配置状态：解析 / 文献库 / 模型各自一行，未配置直链设置卡。 */
+.ef-idle-capabilities {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px dashed var(--pf-divider);
+}
+.ef-idle-capability {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-idle-capability b { font-weight: 600; color: var(--pf-ink); }
+.ef-idle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--pf-control-border);
+  background: transparent;
+  flex: none;
+}
+.ef-idle-dot.is-ok { background: var(--pf-success); border-color: var(--pf-success); }
+.ef-idle-detail { color: var(--pf-muted); flex: 1 1 auto; min-width: 0; }
+.ef-idle-capability button {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+  text-decoration: underline;
+  cursor: pointer;
+  flex: none;
+}
+.ef-idle-capability button:hover { color: var(--pf-ink); }
 .ef-job-list { padding: 14px 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .ef-job-list .ef-nav-sum { margin: 0; }
 .ef-job-row {
@@ -1240,6 +2076,23 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-toolbar-crumb .ef-ico { width: 16px; height: 16px; }
 .ef-toolbar-sep { color: var(--pf-line-strong); margin: 0 -2px; }
+/* 面包屑领域名：可点的「移动到其他领域」直达入口（安静文字样式 + 悬停下划线，右箭头悬停才现身）。 */
+.ef-crumb-domain {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ef-crumb-domain .ef-ico { width: 12px; height: 12px; opacity: 0; transition: opacity 0.15s var(--pf-ease-direct); }
+.ef-crumb-domain:hover,
+.ef-crumb-domain:focus-visible { text-decoration: underline; }
+.ef-crumb-domain:hover .ef-ico,
+.ef-crumb-domain:focus-visible .ef-ico { opacity: 0.8; }
 .ef-toolbar-title {
   padding-left: 12px;
   border-left: var(--pf-marker) solid var(--pf-signal);
@@ -2035,6 +2888,32 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-muted);
 }
 .ef-missing.is-error { color: var(--pf-danger); min-height: 0; margin: 6px 0; line-height: var(--pf-lh-ui); }
+
+/* ---- 解析状态小卡（资料栏）：状态 / 来源 / 失败原因合并呈现 ---- */
+.ef-parse-card {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
+}
+.ef-parse-card.is-failed { border-left-color: var(--pf-danger); }
+.ef-parse-card p { margin: 0 0 4px; }
+.ef-parse-card p:last-child { margin-bottom: 0; }
+.ef-parse-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.ef-parse-head b { color: var(--pf-ink); font-weight: 700; }
+.ef-parse-state.is-ok { color: var(--pf-success); font-weight: 600; }
+.ef-parse-state.is-error { color: var(--pf-danger); font-weight: 600; }
+.ef-parse-provider { color: var(--pf-muted); }
+.ef-parse-reason { color: var(--pf-danger); }
+.ef-parse-next { color: var(--pf-muted); }
+.ef-parse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 .ef-identifier {
   display: flex;
   align-items: baseline;
@@ -3206,6 +4085,163 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin: 4px 0 12px;
   background: var(--pf-surface);
 }
+/* 手动添加的「粘贴识别」框：单框收整段粘贴（arXiv / DOI / BibTeX），
+   识别结论以一行浅色说明回显，「已找到」命中行加侧标。 */
+.ef-manual-paper .ef-field textarea.ef-paste-box {
+  min-height: 64px;
+  font-family: var(--pf-font-mono);
+  font-size: var(--pf-fs-caption);
+}
+.ef-paste-recognized {
+  margin: 2px 0 10px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-paste-recognized.is-hit {
+  padding-left: 8px;
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  color: var(--pf-ink);
+}
+.ef-paste-recognized.is-miss { color: var(--pf-muted); }
+/* 「将导入到：领域名」：导入对话框顶部与 INTAKE 页头部共用的目标领域选择器。
+   下拉清单浮在内容之上，宽度不超过父容器；当前目标加侧标强调。 */
+.ef-import-target {
+  position: relative;
+  margin: 0 0 10px;
+}
+.ef-import-target-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  cursor: pointer;
+  transition: border-color var(--pf-direct), background var(--pf-direct);
+}
+.ef-import-target-btn strong {
+  color: var(--pf-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ef-import-target-btn .ef-ico { width: 14px; height: 14px; flex: none; }
+.ef-import-target-btn:hover { border-color: var(--pf-ink); background: var(--pf-hover-flat); }
+.ef-import-target-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: min(280px, 100%);
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  box-shadow: 0 10px 24px rgba(24, 25, 23, 0.14);
+}
+.ef-import-target-empty {
+  margin: 4px 6px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+.ef-import-target-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  background: none;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ef-import-target-option .mono { color: var(--pf-muted); }
+.ef-import-target-option:hover { background: var(--pf-hover-flat); }
+.ef-import-target-option.is-current { background: var(--pf-hover-flat); font-weight: 600; }
+.ef-import-target-new {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--pf-divider);
+  margin-top: 4px;
+}
+.ef-import-target-new input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--pf-control-height);
+  padding: 6px 10px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  color: var(--pf-ink);
+  font-size: var(--pf-fs-caption);
+}
+.ef-import-target-new input:focus {
+  outline: none;
+  border-color: var(--pf-ink);
+  box-shadow: 0 0 0 1px var(--pf-ink);
+}
+/* INTAKE「导入待重试」清单：toast 上的重试入口会消失，这份清单长期常驻，
+   逐条展示失败原因，可整批「仅重试失败文件」或逐条放弃。 */
+.ef-import-retry {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-danger);
+  background: var(--pf-surface);
+}
+.ef-import-retry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: var(--pf-fs-caption);
+}
+.ef-import-retry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 132px;
+  overflow: auto;
+}
+.ef-import-retry-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--pf-divider);
+  font-size: var(--pf-fs-caption);
+}
+.ef-import-retry-list li:last-child { border-bottom: 0; }
+.ef-import-retry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pf-ink);
+}
+.ef-import-retry-list em {
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pf-secondary);
+  font-style: normal;
+}
 
 /* ---- Status strip ----
    底栏与顶栏同为墨色，把工作台上下框住；条目以竖向发丝线分隔。 */
@@ -3622,6 +4658,358 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   text-decoration: line-through;
 }
+/* 逐文件目标领域：行尾的小下拉 + 文件夹分组头（跨领域收集时按目录整组指派）。 */
+.ef-import-row-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.ef-import-row-domain,
+.ef-import-bulk-domain select {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 128px;
+  padding: 2px 20px 2px 8px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  color: var(--pf-ink);
+  font-size: var(--pf-fs-caption);
+  background-image: linear-gradient(45deg, transparent 50%, var(--pf-ink) 50%),
+    linear-gradient(135deg, var(--pf-ink) 50%, transparent 50%);
+  background-position: calc(100% - 12px) calc(50% - 1px), calc(100% - 8px) calc(50% - 1px);
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+.ef-import-row-domain:hover,
+.ef-import-bulk-domain select:hover { border-color: var(--pf-ink); }
+.ef-import-row-domain:disabled { opacity: 0.55; }
+.ef-import-bulk-domain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pf-secondary);
+  font-size: var(--pf-fs-caption);
+}
+.ef-import-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  background: var(--pf-hover-flat);
+  border-bottom: 1px solid var(--pf-divider);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-import-group-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 「标题待确认」徽标放在标题旁边，不写进 h1/h3，标题的可访问文本保持只有题名。 */
+.ef-read-title-line,
+.ef-row-titleline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.ef-row-titleline h3 { margin: 0; }
+.ef-title-pending {
+  margin-left: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: var(--pf-radius);
+  background: var(--pf-hover-flat);
+  color: var(--pf-secondary);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+  vertical-align: 2px;
+  cursor: pointer;
+  transition: border-color var(--pf-direct), color var(--pf-direct);
+}
+.ef-title-pending:hover {
+  border-color: var(--pf-ink);
+  color: var(--pf-ink);
+}
+/* INTAKE 集中校对区标题行的补充说明（复用待重试清单的框架样式）。 */
+.ef-import-retry.is-title-review { border-left-color: var(--pf-ink); }
+.ef-import-retry-actions {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+}
+.ef-import-retry-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pf-ink);
+  cursor: pointer;
+  text-align: left;
+}
+.ef-import-retry-link:hover { text-decoration: underline; }
+/* 批量导入小结卡：常驻列表栏头部（现场/入库页），失败清单可整批重试。 */
+.ef-import-summary {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-caption);
+}
+.ef-import-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ef-import-summary-actions { margin-top: 6px; }
+/* 导入模式选择（只入库 / 入库并解析 / 解析后补全）+ 本批解析源说明。 */
+.ef-import-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0 0 8px;
+}
+.ef-import-mode-source {
+  flex: 1;
+  min-width: 160px;
+  text-align: right;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+/* 重复候选提示：匹配依据 + 「补充到已有条目」分支（由用户决定合并/保留/另建）。 */
+.ef-import-dup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 60%;
+}
+.ef-import-dup-info {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pf-secondary);
+  font-size: var(--pf-fs-caption);
+}
+/* 「已在库中」直达原条目：点开即关掉导入对话框、切到所属领域打开那篇论文。 */
+.ef-import-dup-link {
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pf-secondary);
+  font-size: var(--pf-fs-caption);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--pf-secondary) 45%, transparent);
+  text-underline-offset: 2px;
+}
+.ef-import-dup-link:hover { color: var(--pf-ink); }
+/* AI 写入前的字段级对照清单（确认对话框逐项勾选）：与导入审阅清单同一形态。 */
+.ef-confirm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--pf-divider);
+}
+.ef-confirm-list li {
+  border-bottom: 1px solid var(--pf-divider);
+  font-size: var(--pf-fs-caption);
+}
+.ef-confirm-list li:last-child { border-bottom: 0; }
+.ef-confirm-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+.ef-confirm-name {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.ef-confirm-flag {
+  font-style: normal;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  border: 1px solid var(--pf-divider);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.ef-confirm-list li.is-manual .ef-confirm-flag { color: var(--pf-ink); border-color: var(--pf-ink); }
+.ef-confirm-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pf-secondary);
+}
+.ef-confirm-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+/* AI 写入的 diff 查看与撤销（ai-diff 对话框）。 */
+.ef-diff-block { margin: 14px 0 0; }
+.ef-diff-block h3 {
+  margin: 0 0 6px;
+  font-size: var(--pf-fs-body);
+}
+.ef-diff-block h4 {
+  margin: 8px 0 4px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-diff-note { margin: 0 0 8px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pf-divider);
+}
+.ef-diff-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--pf-divider);
+  font-size: var(--pf-fs-caption);
+}
+.ef-diff-list li:last-child { border-bottom: 0; }
+.ef-diff-field { flex: none; min-width: 5em; }
+.ef-diff-pair { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; flex-wrap: wrap; }
+.ef-diff-pair del { color: var(--pf-secondary); overflow-wrap: anywhere; }
+.ef-diff-pair ins { text-decoration: none; color: var(--pf-ink); overflow-wrap: anywhere; }
+.ef-diff-versions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ef-diff-versions li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--pf-fs-caption);
+  border-bottom: 1px dashed var(--pf-divider);
+}
+.ef-diff-versions li:last-child { border-bottom: 0; }
+.ef-diff-version-by { flex: none; }
+.ef-diff-version-by.is-ai { color: var(--pf-secondary); }
+.ef-diff-version-by.is-user { color: var(--pf-ink); }
+.ef-diff-version-at { flex: none; color: var(--pf-secondary); }
+.ef-diff-version-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pf-secondary);
+}
+/* AI 助手块的「先预览再写入」干跑开关：安静的小标签，不与主按钮争夺注意力。 */
+/* 起草笔记的块级控制：选块 + 只补空白块 / 起草选中块。 */
+.ef-draft-controls {
+  border: 1px dashed var(--pf-divider);
+  padding: 8px 10px;
+  margin-top: 4px;
+}
+.ef-draft-controls p { margin: 0 0 6px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-draft-kinds { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ef-draft-kinds label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--pf-fs-caption);
+  cursor: pointer;
+}
+.ef-draft-kinds em {
+  font-style: normal;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-draft-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ef-draft-note { margin: 8px 0 0; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+/* 逐块采纳预览的 diff 行。 */
+.ef-draft-diff { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.ef-draft-diff del { color: var(--pf-secondary); }
+.ef-draft-diff ins { text-decoration: none; color: var(--pf-ink); }
+.ef-draft-same { color: var(--pf-secondary); }
+/* 查询落空的内联补救表单：补充 / 更正 arXiv 或 DOI 后跳过缓存重查。 */
+.ef-lookup-retry {
+  border: 1px dashed var(--pf-divider);
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.ef-lookup-retry p { margin: 0 0 6px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-lookup-retry-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.ef-lookup-retry-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  flex: 1;
+  min-width: 120px;
+}
+.ef-lookup-retry-fields input {
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-canvas);
+  color: var(--pf-ink);
+  padding: 4px 8px;
+  font-size: var(--pf-fs-caption);
+}
+.ef-ai-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.ef-ai-preview-toggle.is-on { color: var(--pf-ink); }
+.ef-preview-source {
+  flex: none;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+/* 导入清单的提交前预检：标题墨色、警示用既有 danger 色、口径说明弱化。 */
+.ef-import-preflight {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-panel);
+}
+.ef-import-preflight p { margin: 0 0 4px; font-size: var(--pf-fs-caption); }
+.ef-import-preflight p:last-child { margin-bottom: 0; }
+.ef-import-preflight-title { color: var(--pf-ink); font-weight: 600; }
+.ef-import-preflight-warn { color: var(--pf-danger); }
+.ef-import-preflight-note { color: var(--pf-muted); }
 .ef-dialog-foot {
   display: flex;
   gap: 10px;
@@ -3727,6 +5115,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-muted);
   line-height: 1.6;
 }
+.ef-domain-option-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+.ef-domain-option-stats {
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+  text-align: right;
+}
 .ef-domain-option .mono {
   display: inline-flex;
   align-items: center;
@@ -3739,6 +5139,146 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-option:hover { border-color: var(--pf-ink); background: var(--pf-hover-flat); }
 .ef-domain-option:hover .mono .ef-ico { transform: translateX(3px); }
 .ef-domain-option:active { transform: translateY(var(--pf-nudge)); }
+/* 领域选择对话框：顶部搜索过滤 + ↑↓/Enter 键盘高亮；最近使用的领域置顶并带角标。 */
+.ef-domain-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+  padding: 0 12px;
+  height: 36px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+}
+.ef-domain-filter > .ef-ico { width: 15px; height: 15px; color: var(--pf-muted); flex: none; }
+.ef-domain-filter:focus-within { border-color: var(--pf-ink); }
+.ef-domain-filter input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--pf-ink);
+}
+.ef-domain-filter input:focus { outline: none; }
+.ef-domain-filter input::placeholder { color: var(--pf-muted); }
+.ef-domain-filter-hint {
+  flex: none;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-muted);
+  letter-spacing: 0.02em;
+}
+.ef-domain-options { margin-top: 2px; }
+.ef-domain-option.is-active { border-color: var(--pf-ink); box-shadow: inset 0 0 0 1px var(--pf-ink); }
+.ef-domain-recent {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: 999px;
+  font-size: var(--pf-fs-tag);
+  font-style: normal;
+  font-weight: 500;
+  color: var(--pf-secondary);
+  vertical-align: 2px;
+}
+.ef-domain-empty { color: var(--pf-muted); text-align: center; padding: 18px 0; }
+/* 排序模式：行不可点击切换，右侧 ↑↓ 立即写回 sort_order。 */
+.ef-domain-ordering .ef-order-row { cursor: default; }
+.ef-domain-ordering .ef-order-row:hover { background: var(--pf-surface); border-color: var(--pf-divider); }
+.ef-order-actions { display: inline-flex; gap: 2px; flex: none; }
+/* 移动模式：目标领域不存在时就地「新建领域并移入」，不必中途退出先去建。 */
+.ef-domain-create { margin-top: 10px; }
+.ef-domain-create-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  border: 1px dashed var(--pf-control-border);
+  border-radius: var(--pf-radius);
+  background: transparent;
+  font: inherit;
+  font-size: var(--pf-fs-ui);
+  color: var(--pf-secondary);
+  cursor: pointer;
+  transition: border-color var(--pf-motion), color var(--pf-motion), background-color var(--pf-motion);
+}
+.ef-domain-create-toggle .ef-ico { width: 15px; height: 15px; }
+.ef-domain-create-toggle:hover { border-color: var(--pf-ink); color: var(--pf-ink); background: var(--pf-hover-flat); }
+.ef-domain-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 40px;
+  border: 1px solid var(--pf-ink);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+}
+.ef-domain-create-row > .ef-ico { width: 15px; height: 15px; color: var(--pf-muted); flex: none; }
+.ef-domain-create-row input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--pf-ink);
+}
+.ef-domain-create-row input:focus { outline: none; }
+.ef-domain-create-row input::placeholder { color: var(--pf-muted); }
+/* 批量标签对话框：输入添加 + 已有标签按覆盖篇数移除。 */
+.ef-tag-batch-row { display: flex; gap: 8px; margin: 4px 0 14px; }
+.ef-tag-batch-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  font: inherit;
+  color: var(--pf-ink);
+}
+.ef-tag-batch-row input:focus { outline: none; border-color: var(--pf-ink); }
+.ef-tag-batch-row input::placeholder { color: var(--pf-muted); }
+.ef-tag-batch-hint { font-size: var(--pf-fs-caption); color: var(--pf-muted); }
+.ef-tag-batch-existing ul {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.ef-tag-batch-existing li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid var(--pf-control-border);
+  border-radius: 999px;
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-tag-batch-existing li small { color: var(--pf-muted); }
+.ef-tag-batch-existing li button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pf-muted);
+  cursor: pointer;
+}
+.ef-tag-batch-existing li button:hover { background: var(--pf-danger-bg); color: var(--pf-danger); }
+.ef-tag-batch-existing li button .ef-ico { width: 11px; height: 11px; }
 /* Current option: the 3px signal bar lives on a ::before so pf-marker-in can
    grow it once from the top; the corner notch marks it as the active field. */
 .ef-domain-option.is-current {
@@ -3767,6 +5307,110 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   gap: 8px;
   margin-bottom: 10px;
 }
+/* ---- 作者名单粘贴拆分与逐行校对（编辑论文对话框） ---- */
+.ef-crew-paste { margin-bottom: 10px; }
+.ef-crew-paste-area {
+  border: 1px dashed var(--pf-divider);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ef-crew-paste-area textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 72px;
+}
+.ef-crew-paste-hint { color: var(--pf-muted); font-size: var(--pf-fs-caption); margin: 0; }
+.ef-crew-row-tools { display: inline-flex; gap: 2px; align-items: center; justify-self: end; }
+/* ---- 移动论文的去向选择（移动对话框顶部） ---- */
+.ef-move-follow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--pf-divider);
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.ef-move-follow-label {
+  color: var(--pf-muted);
+  font-size: var(--pf-fs-caption);
+}
+.ef-move-follow .ef-btn.is-active {
+  color: var(--pf-ink);
+  font-weight: 600;
+  text-decoration: underline;
+}
+/* ---- 本地 PDF 关联/替换（编辑论文对话框）与拖入舞台的落点提示 ---- */
+.ef-pdf-attach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ef-pdf-attach-path {
+  color: var(--pf-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 24em;
+}
+.ef-pdf-dropzone {
+  position: absolute;
+  inset: 12px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px dashed var(--pf-line-strong);
+  border-radius: 12px;
+  background: var(--pf-canvas);
+  color: var(--pf-ink);
+  font-weight: 600;
+  pointer-events: none;
+}
+.ef-pdf-dropzone .ef-ico { width: 20px; height: 20px; }
+/* ---- 空领域第一步引导（正文舞台中央的三步卡 + 粘贴建档） ---- */
+.ef-first-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 24px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-divider);
+  border-radius: 12px;
+  max-width: 560px;
+  margin: 8vh auto 0;
+}
+.ef-first-steps h2 { font-size: var(--pf-fs-title); }
+.ef-first-steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ef-first-steps-list li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.ef-first-steps-list .ef-ico {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ef-first-steps-list strong { display: block; font-size: var(--pf-fs-ui); }
+.ef-first-steps-list span { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); margin-top: 2px; }
+.ef-first-steps-paste { display: flex; gap: 8px; }
+.ef-first-steps-paste input { flex: 1; min-width: 0; }
+.ef-first-steps-hint { color: var(--pf-muted); font-size: var(--pf-fs-caption); margin: 0; }
 .job-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* 通知弹窗：右上角悬浮堆叠（多条各自独立计时、悬停/聚焦暂停），叠加在对话框
@@ -4355,6 +5999,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
 }
 .ef-batchcard-actions > span { flex: 1 1 220px; }
+/* 停止确认里的远端口径说明：整行占满，警示色描边。 */
+.ef-batchcard-remote {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border-left: var(--pf-marker) solid var(--pf-danger);
+  background: var(--pf-danger-bg);
+  color: var(--pf-body);
+}
 
 /* 作业卡：左缘黄头墨身标记块（排队中退为灰条）；标题可点，跳到阅读页。 */
 .ef-jobcard {
@@ -5117,6 +6770,43 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 
 /* ---- Cross-domain search dropdown (paper list search) ---- */
+/* 搜索残留横幅：切领域后旧词仍在过滤，明说并可一键清空（列表栏搜索框下方）。 */
+.ef-search-carry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 10px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--pf-divider);
+  border-radius: 8px;
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+.ef-search-carry span { min-width: 0; }
+.no-results .ef-carry-clear { margin-left: 6px; }
+/* 搜索范围切换（当前领域 / 全部领域）：有搜索词时显示在搜索框下。 */
+.ef-search-scope-toggle {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+}
+.ef-search-scope-toggle button {
+  border: 1px solid var(--pf-divider);
+  border-radius: 999px;
+  background: none;
+  padding: 2px 10px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+  cursor: pointer;
+}
+.ef-search-scope-toggle button[aria-pressed="true"] {
+  color: var(--pf-ink);
+  border-color: var(--pf-line-strong);
+  font-weight: 600;
+}
 .ef-search-wrap {
   position: relative;
   min-width: 0;
@@ -5241,6 +6931,21 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-fulltext[open] summary .ef-ico { transform: rotate(90deg); }
 .ef-fulltext .ef-note-text { margin-top: 6px; animation: pf-fade var(--pf-t-enter); }
 .ef-fulltext .ef-empty-note { margin: 6px 0 0; }
+
+/* ---- 重新解析的两版对照（折叠区与并读面板共用，挂在检索行上方）---- */
+.ef-reparse-note {
+  margin: 6px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-body);
+}
+.ef-reparse-note.is-compare { border-left-color: var(--pf-success); }
+.ef-reparse-note p { margin: 0; }
+.ef-reparse-note b { color: var(--pf-ink); font-weight: 700; }
+.ef-reparse-actions { display: flex; gap: 8px; margin-top: 8px !important; flex-wrap: wrap; }
 
 /* ---- 全文并读（半高分屏面板）----
    阅读滚动区改为上下两行：上=解析全文面板（自带小节目录、独立滚动），
@@ -5547,3 +7252,323 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-combobox-list li { padding: 4px 8px; cursor: pointer; color: var(--pf-ink); }
 .ef-combobox-list li[data-active], .ef-combobox-list li:hover { background: var(--pf-hover-flat); }
 .ef-combobox-list li[aria-selected="true"] { font-weight: 600; }
+/* 每领域列表现场：恢复上次的搜索词时给一行可清空的提示（不打断，也不悄悄沿用）。 */
+.ef-restored-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-restored-search button {
+  flex: none;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: var(--pf-fs-tag);
+  color: var(--pf-secondary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ef-restored-search button:hover { color: var(--pf-ink); }
+/* 删除领域确认：损失清单 + 导出 / 迁移动作。 */
+.ef-domain-delete-review p { margin: 0 0 10px; }
+.ef-domain-delete-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ef-domain-delete-migrate { margin-top: 4px; }
+
+/* 领域回收站（设置页）：整域快照 30 天内可恢复。 */
+.ef-trash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ef-trash-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+}
+.ef-trash-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ef-trash-main small { color: var(--pf-muted); }
+.ef-trash-meta { flex: 1; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-trash-actions { display: inline-flex; align-items: center; gap: 8px; }
+.ef-trash-warn { font-size: var(--pf-fs-caption); color: var(--pf-danger); }
+/* 合并领域对话框：来源/目标两列选择 + 预览。 */
+.ef-merge-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ef-merge-preview {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+}
+.ef-merge-preview p { margin: 0 0 6px; }
+.ef-merge-dup-head { font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-merge-dups { margin: 4px 0 0; padding-left: 18px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+
+/* 新建领域示例模板：一键套用名称与简介。 */
+.ef-domain-templates { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -6px 0 4px; }
+.ef-domain-templates-label { font-size: var(--pf-fs-caption); color: var(--pf-muted); }
+.ef-domain-templates button {
+  padding: 3px 10px;
+  border: 1px dashed var(--pf-control-border);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+  cursor: pointer;
+  transition: border-color var(--pf-motion), color var(--pf-motion), background-color var(--pf-motion);
+}
+.ef-domain-templates button:hover { border-color: var(--pf-ink); color: var(--pf-ink); background: var(--pf-hover-flat); }
+/* AI 的事前展示行：将用哪个提供商/模型 + 回退顺序。 */
+.ef-ai-chain {
+  margin: 0 0 8px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-ai-chain b { color: var(--pf-ink); }
+/* 起草参考范围开关。 */
+.ef-draft-fulltext {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: var(--pf-fs-caption);
+  cursor: pointer;
+}
+/* 可点击的溯源徽章与点开详情浮层。 */
+.ef-source-wrap { position: relative; display: inline-flex; }
+.ef-source-badge-btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.ef-source-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+  background: var(--pf-panel);
+  border: 1px solid var(--pf-divider);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+  white-space: nowrap;
+}
+.ef-source-pop em {
+  font-style: normal;
+  color: var(--pf-secondary);
+  white-space: normal;
+  max-width: 260px;
+}
+/* AI 按钮置灰原因浮层的触发壳。 */
+.ef-ai-gate { position: relative; display: inline-flex; }
+.ef-btn.is-gated { opacity: 0.55; cursor: not-allowed; }
+.ef-ai-gate-pop { left: 0; top: calc(100% + 6px); white-space: normal; max-width: 280px; }
+/* 著录缓存状态行：缓存说明 + 本会话查询时间 + 跳过缓存重查。 */
+.ef-biblio-cache {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--pf-divider);
+}
+.ef-biblio-cache p {
+  margin: 0 0 6px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-biblio-cache-why { color: var(--pf-ink); }
+/* 未配置 AI 的一步式引导卡。 */
+.ef-ai-onboard {
+  border: 1px solid var(--pf-divider);
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.ef-ai-onboard p { margin: 0 0 8px; font-size: var(--pf-fs-caption); }
+.ef-ai-onboard-row { display: flex; flex-direction: column; gap: 6px; }
+.ef-ai-onboard-row select,
+.ef-ai-onboard-row input {
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-canvas);
+  color: var(--pf-ink);
+  padding: 6px 8px;
+  font-size: var(--pf-fs-caption);
+}
+.ef-ai-onboard-note {
+  margin: 8px 0 0;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+/* AI 助手菜单：动作 + 一行影响/耗时标注。 */
+.ef-ai-action { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.ef-ai-action small,
+.ef-ai-action-note {
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-ai-buttons { gap: 10px; }
+/* 起草风格与领域上下文。 */
+.ef-draft-style { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ef-draft-style label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+.ef-draft-style select,
+.ef-draft-style textarea {
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-canvas);
+  color: var(--pf-ink);
+  padding: 4px 8px;
+  font-size: var(--pf-fs-caption);
+  font-family: inherit;
+}
+/* 自动补全开关行（设置页 AI 卡）。 */
+.ef-auto-backfill {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--pf-divider);
+}
+.ef-auto-backfill label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pf-fs-caption);
+  cursor: pointer;
+}
+.ef-auto-backfill-info {
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-secondary);
+}
+/* 任务模型分配（设置页 AI 卡）。 */
+.ef-task-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--pf-divider);
+}
+.ef-task-primary-note { margin: 0; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-task-primary-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--pf-fs-caption);
+}
+.ef-task-primary-row select {
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-canvas);
+  color: var(--pf-ink);
+  padding: 4px 8px;
+  font-size: var(--pf-fs-caption);
+}
+.ef-task-primary small { color: var(--pf-secondary); font-size: var(--pf-fs-caption); }
+.ef-ai-chain p { margin: 0 0 2px; }
+
+/* 解析进行中的原位进度行（资料栏小卡内）：阶段 + 页数 + 解析源，与作业面板同源。 */
+.ef-parse-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--pf-ink);
+  font-weight: 600;
+}
+
+/* 解析质量提示（解析全文顶部）：黄底弱化为纸面 + 左缘墨线，逐条一行。 */
+.ef-quality-note {
+  position: relative;
+  margin: 6px 0 12px;
+  padding: 10px 34px 10px 12px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-ink);
+  background: var(--pf-panel);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-body);
+}
+.ef-quality-note p { margin: 0 0 4px; }
+.ef-quality-note p:last-child { margin-bottom: 0; }
+.ef-quality-note > button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--pf-muted);
+  cursor: pointer;
+}
+
+/* 重新解析对话框的单篇参数面板：与导入预检同底色的一个分组。 */
+.ef-reparse-params {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-panel);
+  display: grid;
+  gap: 10px;
+}
+.ef-reparse-params label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-body);
+}
+.ef-reparse-params label > span { color: var(--pf-ink); font-weight: 600; }
+.ef-reparse-params .ef-advanced-hint { margin: 0; }
+
+/* ---- 人工校正层（解析全文）：本机展示层修正，原始结果保留 ---- */
+.ef-corrections-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 6px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--pf-divider);
+  border-left: var(--pf-marker) solid var(--pf-success);
+  background: var(--pf-success-bg);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-body);
+}
+.ef-md.is-corrected { outline: none; }
+.ef-correction-editor {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-divider);
+  background: var(--pf-surface);
+}
+.ef-correction-editor b { color: var(--pf-ink); font-size: var(--pf-fs-caption); }
+.ef-correction-editor input,
+.ef-correction-editor textarea {
+  font: inherit;
+  font-size: var(--pf-fs-caption);
+  padding: 6px 8px;
+  border: 1px solid var(--pf-control-border);
+  background: var(--pf-surface);
+  color: var(--pf-body);
+}
+.ef-correction-actions { display: flex; gap: 8px; justify-content: flex-end; }

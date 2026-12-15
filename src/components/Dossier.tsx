@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { getActivity, subscribeActivity, type JobStage } from "../lib/activity";
 import { bindingLabel, currentKeymap, eventMatchesBinding } from "../lib/keymap";
 import {
   FONT_STEPS,
@@ -27,6 +28,7 @@ import {
   buildExcerptMarkdown,
   buildSectionCitation,
   extractFulltextHeadings,
+  linkSectionRefs,
   headingForSelection,
   highlightFulltextMatches,
   insertQuoteAtCursor,
@@ -34,15 +36,28 @@ import {
   type FulltextSelection,
 } from "../lib/fulltext";
 import { onMarkdownClick, renderMarkdown } from "../lib/markdown";
+import { loadNoteStyle, loadPreviewFirst, noteStylePrompt, saveNoteStyle, savePreviewFirst, taskChainFor, type AiTask, type NoteStyle, NOTE_STYLE_LABELS } from "../lib/aiPrefs";
+import { draftInputScope } from "../lib/prompts";
+import { providerLabel } from "../lib/mineruPlan";
+import { checkParseQuality } from "../lib/parseQuality";
+import {
+  applyCorrections,
+  clearCorrections,
+  getCorrections,
+  removeCorrection,
+  saveCorrection,
+} from "../lib/parseCorrections";
+import { clearReparseSnapshot, fulltextStats, getReparseRecord } from "../lib/reparse";
+import { repo } from "../lib/repo";
 import { isNoteHintDismissed, NOTE_HINT_QUESTIONS, setNoteHintDismissed } from "../lib/noteHints";
 import { loadNoteLayout, moveNoteKind as moveNoteKindInOrder, saveNoteLayout, type NoteLayout } from "../lib/noteLayout";
 import { loadReadingSpots, saveReadingSpot } from "../lib/readingSpot";
+import { clearReReads, listReReads, recordReRead } from "../lib/reReads";
 import { daysInto, readingSinceFor } from "../lib/readingSince";
 import { openLocalPdf } from "../lib/mineru";
 import {
   JOB_STATUS_LABELS,
   JOB_TYPE_LABELS,
-  MINERU_PROVIDER_LABELS,
   MINERU_STATUS_LABELS,
   NOTE_DISPLAY_ORDER,
   NOTE_LABELS,
@@ -53,15 +68,93 @@ import {
   type PaperDetail,
   type ReadingStatus,
 } from "../lib/types";
-import { hasUsableProvider } from "../lib/settings";
-import { arxivAbsUrl, arxivPdfUrl, doiUrl, openExternal, safeHttpUrl } from "../lib/urls";
-import { formatDate, modLabel, pad2 } from "../lib/util";
+import { hasUsableProvider, LLM_PRESETS } from "../lib/settings";
+import type { LlmSettings } from "../lib/types";
+import { arxivAbsUrl, arxivPdfUrl, doiUrl, normalizeArxivId, normalizeDoi, openExternal, safeHttpUrl } from "../lib/urls";
+import { formatDate, isTauri, modLabel, pad2 } from "../lib/util";
 import { diffStage, type StageField } from "../lib/readingHolds";
 import { useField } from "../store";
+import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { Button, Dialog, Empty, ExternalResource, Icon, SourceBadge, type IconName } from "./ui";
 
 /** 本页目录里解析全文章节二级项的显示上限：更长的全文只列前若干节并注明其余节数。 */
 const TOC_SECTION_LIMIT = 30;
+
+/**
+ * 复读记录块（已读论文的资料栏）：首次读完来自库里的 read_at（往返不重算），
+ * 之后每次「记录一次复读」+ 可选备注记在本机（见 lib/reReads 的存储口径说明）。
+ */
+function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: string | null }) {
+  const setFlash = useField((s) => s.setFlash);
+  const [records, setRecords] = useState(() => listReReads(paperId));
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    setRecords(listReReads(paperId));
+    setNote("");
+  }, [paperId]);
+
+  const last = records[records.length - 1];
+  return (
+    <div className="ef-reread">
+      <p className="ef-reread-summary">
+        {firstReadAt ? `首次读完 ${formatDate(firstReadAt)}` : "首次读完时间未知"}
+        {records.length ? ` · 复读 ${records.length} 次（最近 ${formatDate(last!.at)}）` : " · 尚未记录复读"}
+        <span className="ef-reread-hint">本机记录</span>
+      </p>
+      <div className="ef-reread-actions">
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="复读备注（可选）"
+          aria-label="复读备注"
+        />
+        <Button type="button" size="sm" onClick={() => {
+          setRecords(recordReRead(paperId, note));
+          setNote("");
+          setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
+        }}>
+          记录一次复读
+        </Button>
+        {records.length ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="text"
+            onClick={() => {
+              clearReReads(paperId);
+              setRecords([]);
+            }}
+          >
+            清除
+          </Button>
+        ) : null}
+      </div>
+      {records.length ? (
+        <ul className="ef-reread-list">
+          {records
+            .slice()
+            .reverse()
+            .map((record) => (
+              <li key={record.at}>
+                <span className="mono">{formatDate(record.at)}</span>
+                {record.note ? <span>{record.note}</span> : null}
+              </li>
+            ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** 解析作业的阶段一句话（与作业面板 stageHint 同口径的简化版）。 */
+const PARSE_STAGE_LABELS: Record<JobStage, string> = {
+  queue: "排队等待解析…",
+  submit: "正在上传 PDF 并提交解析…",
+  parse: "正在解析…",
+  fetch: "解析完成，正在取回全文…",
+  request: "请求模型…",
+  apply: "写入结果…",
+};
 
 /** 把区段锚点 id 转成浮标 / 提示里可读的中文标签。 */
 function spotSectionLabel(section: string, headings: ReturnType<typeof extractFulltextHeadings>): string {
@@ -134,6 +227,7 @@ function NoteEditor({
   const editing = hasDraft && !dismissed;
   const block = paper.notes[kind];
   const value = editing ? draft : proseText;
+  const noteHeadings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -355,7 +449,11 @@ function NoteEditor({
           {value.trim() ? `${[...value.trim()].length} 字 · 已折叠` : "未写 · 已折叠"}
         </p>
       ) : value.trim() ? (
-        <div className="ef-note-text ef-md" onClick={onMarkdownClick} dangerouslySetInnerHTML={{ __html: renderMarkdown(value) }} />
+        <div
+          className="ef-note-text ef-md"
+          onClick={onMarkdownClick}
+          dangerouslySetInnerHTML={{ __html: renderMarkdown(linkSectionRefs(value, noteHeadings)) }}
+        />
       ) : (
         // 空块本身就是入口：点这里就地开写，不必去工具条或右上角找按钮。
         // 上方一行可关闭的研究问题，给「不知从哪下笔」一个切入点。
@@ -387,6 +485,76 @@ function NoteEditor({
 }
 
 /**
+ * 重新解析的两版对照：新结果完成后在解析全文顶部展示新旧统计对照，由用户决定
+ * 采用哪一版（快照存本机，见 lib/reparse）。解析进行中先说明「当前仍是上一版」。
+ */
+function ReparseCompareNote({ paper }: { paper: PaperDetail }) {
+  const setFlash = useField((s) => s.setFlash);
+  const refresh = useField((s) => s.refresh);
+  const [record, setRecord] = useState(() => getReparseRecord(paper.id));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setRecord(getReparseRecord(paper.id));
+  }, [paper.id, paper.parsedMarkdown]);
+
+  if (!record) return null;
+  const prevStats = fulltextStats(record.prev.markdown);
+
+  function adoptNew() {
+    clearReparseSnapshot(paper.id);
+    setRecord(null);
+  }
+
+  async function restoreOld() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await repo.saveParsedMarkdown(paper.id, record!.prev.markdown);
+      clearReparseSnapshot(paper.id);
+      setRecord(null);
+      await refresh();
+      setFlash({ tone: "ok", text: "已恢复上一版解析全文。" });
+    } catch (err) {
+      setFlash({
+        tone: "error",
+        text: `恢复旧版失败：${err instanceof Error ? err.message : String(err)}，新版保持不变。`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!record.next) {
+    // 重解析还在进行：旧版全文就是当前显示的内容，先给一句确定性。
+    return (
+      <p className="ef-reparse-note" role="note">
+        正在重新解析：这里显示的仍是上一版全文，新结果完成后可在两版之间选择。
+      </p>
+    );
+  }
+  return (
+    <div className="ef-reparse-note is-compare" role="note" aria-label="新旧版本对照">
+      <p>
+        <b>重新解析完成，新旧版本对照</b>
+        <br />
+        旧版（{providerLabel(record.prev.provider)}）约 {prevStats.chars.toLocaleString("zh-Hans-CN")} 字 ·{" "}
+        {prevStats.sections} 节 → 新版（{providerLabel(record.next.provider)}）约{" "}
+        {record.next.chars.toLocaleString("zh-Hans-CN")} 字 · {record.next.sections} 节
+        {prevStats.chars === record.next.chars && prevStats.sections === record.next.sections ? " · 两版统计一致" : ""}
+      </p>
+      <p className="ef-reparse-actions">
+        <Button type="button" size="sm" disabled={busy} onClick={() => void restoreOld()}>
+          恢复旧版
+        </Button>
+        <Button type="button" size="sm" variant="primary" onClick={adoptNew}>
+          采用新版（当前显示）
+        </Button>
+      </p>
+    </div>
+  );
+}
+
+/**
  * 解析全文的渲染容器：渲染后按小节补锚点（消毒层剥掉了外部 id），
  * 选中文字后浮出「摘到笔记」条，一键把引用写入对应笔记块并保留跳回锚点。
  */
@@ -399,7 +567,85 @@ function FulltextDoc({
   onPick: (pick: FulltextSelection) => void;
 }) {
   const setNoteDraft = useField((s) => s.setNoteDraft);
+  const mineru = useField((s) => s.mineru);
+  // 解析完成的静态质量提示：空页 / 表格公式疑似丢失 / 以标题为主。只在首次看到这版全文时出现（可关闭，本机记忆该版本）。
+  const qualityKey = `paper-field.parse-quality-dismissed:${paper.id}:${[...paper.parsedMarkdown].length}`;
+  const [qualityDismissed, setQualityDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(qualityKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const qualityWarnings = useMemo(
+    () =>
+      checkParseQuality(paper.parsedMarkdown, {
+        pageRange: mineru.pageRange,
+        enableFormula: mineru.api.enableFormula,
+        enableTable: mineru.api.enableTable,
+      }),
+    [paper.parsedMarkdown, mineru.pageRange, mineru.api.enableFormula, mineru.api.enableTable],
+  );
+  const shownWarnings = qualityDismissed ? [] : qualityWarnings;
+
+  function dismissQuality() {
+    setQualityDismissed(true);
+    try {
+      localStorage.setItem(qualityKey, "1");
+    } catch {
+      // 存不住就本次会话内不再出现。
+    }
+  }
   const setFlash = useField((s) => s.setFlash);
+  // 人工校正层（本机 localStorage，不进数据库、不随备份走）：原始结果不动，只改本机展示。
+  const [correctionRecord, setCorrectionRecord] = useState(() => getCorrections(paper.id, paper.parsedMarkdown));
+  useEffect(() => {
+    setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
+  }, [paper.id, paper.parsedMarkdown]);
+  // 校正过的文本版本号：保存 / 删除校正后刷新渲染。
+  const [correctionsVersion, setCorrectionsVersion] = useState(0);
+  const shownMarkdown = useMemo(
+    () => applyCorrections(paper.parsedMarkdown, correctionRecord),
+    // correctionsVersion 参与依赖：校正变化即重新应用。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paper.parsedMarkdown, correctionRecord, correctionsVersion],
+  );
+  // 编辑中的校正（小节锚点 + 草稿）。
+  const [editingCorrection, setEditingCorrection] = useState<{ sectionId: string; note: string; fixed: string } | null>(null);
+
+  function startCorrection(heading: (typeof headings)[number]) {
+    const existing = correctionRecord?.corrections.find((item) => item.sectionId === heading.id);
+    setEditingCorrection({
+      sectionId: heading.id,
+      note: existing?.note ?? "",
+      fixed: existing?.fixed ?? "",
+    });
+  }
+
+  function saveCorrectionDraft() {
+    if (!editingCorrection) return;
+    const heading = headings.find((item) => item.id === editingCorrection.sectionId);
+    saveCorrection({
+      paperId: paper.id,
+      markdown: paper.parsedMarkdown,
+      sectionId: editingCorrection.sectionId,
+      sectionLabel: heading ? `§${heading.number} ${heading.text}` : editingCorrection.sectionId,
+      note: editingCorrection.note,
+      fixed: editingCorrection.fixed,
+    });
+    setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
+    setCorrectionsVersion((v) => v + 1);
+    setEditingCorrection(null);
+    setFlash({ tone: "ok", text: "已保存本地校正：仅本机展示层生效，原始解析结果保留；重新解析后自动作废。" });
+  }
+
+  function deleteCorrection(sectionId: string) {
+    removeCorrection(paper.id, sectionId);
+    setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
+    setCorrectionsVersion((v) => v + 1);
+    setEditingCorrection(null);
+    setFlash({ tone: "ok", text: "已删除这条校正，恢复显示原始解析结果。" });
+  }
   const rootRef = useRef<HTMLDivElement>(null);
   const headings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
   const [bar, setBar] = useState<{ pick: FulltextSelection; top: number; left: number } | null>(null);
@@ -491,6 +737,22 @@ function FulltextDoc({
 
   return (
     <>
+      <ReparseCompareNote paper={paper} />
+      {shownWarnings.length ? (
+        <div className="ef-quality-note" role="note" aria-label="解析质量提示">
+          {shownWarnings.map((warning) => (
+            <p key={warning.kind}>{warning.message}</p>
+          ))}
+          <button
+            type="button"
+            aria-label="收起质量提示"
+            title="收起（这版全文不再提示）"
+            onClick={dismissQuality}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      ) : null}
       <div className="ef-ft-search" role="search">
         <Icon name="search" />
         <input
@@ -535,12 +797,68 @@ function FulltextDoc({
           </>
         ) : null}
       </div>
+      {/* 校正层生效时展示校正后文本；原文随时可对照（applyCorrections 只替换小节正文）。 */}
       <div
         ref={rootRef}
-        className="ef-note-text ef-md"
+        className={`ef-note-text ef-md${correctionRecord?.corrections.length ? " is-corrected" : ""}`}
         onClick={onMarkdownClick}
-        dangerouslySetInnerHTML={{ __html: renderMarkdown(paper.parsedMarkdown) }}
+        dangerouslySetInnerHTML={{ __html: renderMarkdown(shownMarkdown) }}
       />
+      {/* 校正层状态条：有几条校正、如何回到原文。 */}
+      {correctionRecord?.corrections.length ? (
+        <p className="ef-corrections-bar" role="note" aria-label="本地校正层">
+          本机校正 {correctionRecord.corrections.length} 处（
+          {correctionRecord.corrections.map((item) => item.sectionLabel).join("、")}）· 只影响本机显示，原始结果保留
+          <Button
+            type="button"
+            size="sm"
+            variant="text"
+            onClick={() => {
+              clearCorrections(paper.id);
+              setCorrectionRecord(null);
+              setCorrectionsVersion((v) => v + 1);
+              setFlash({ tone: "ok", text: "已放弃全部本地校正，恢复原始解析结果。" });
+            }}
+          >
+            放弃全部校正
+          </Button>
+        </p>
+      ) : null}
+      {/* 校正编辑器：从下方小节菜单进入，针对一个小节记录「哪里错 + 正确内容」。 */}
+      {editingCorrection ? (
+        <div className="ef-correction-editor" role="form" aria-label="编辑本地校正">
+          {(() => {
+            const heading = headings.find((item) => item.id === editingCorrection.sectionId);
+            return <b>{heading ? `校正 §${heading.number} ${heading.text}` : "校正该小节"}</b>;
+          })()}
+          <input
+            value={editingCorrection.note}
+            placeholder="哪里解析有误（如：表 2 数字错位）"
+            aria-label="校正说明"
+            onChange={(e) => setEditingCorrection({ ...editingCorrection, note: e.target.value })}
+          />
+          <textarea
+            value={editingCorrection.fixed}
+            placeholder="该小节的正确内容（留空 = 仅标记有误，不改正文）"
+            aria-label="校正后的内容"
+            rows={4}
+            onChange={(e) => setEditingCorrection({ ...editingCorrection, fixed: e.target.value })}
+          />
+          <div className="ef-correction-actions">
+            <Button type="button" size="sm" onClick={() => setEditingCorrection(null)}>
+              取消
+            </Button>
+            {correctionRecord?.corrections.some((item) => item.sectionId === editingCorrection.sectionId) ? (
+              <Button type="button" size="sm" variant="danger" onClick={() => deleteCorrection(editingCorrection.sectionId)}>
+                删除这条校正
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="primary" onClick={saveCorrectionDraft}>
+              保存校正
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {bar ? (
         <div
           className="ef-excerpt-bar"
@@ -556,6 +874,11 @@ function FulltextDoc({
           <button type="button" className="ef-excerpt-copy" onClick={() => void copyCitation()}>
             复制引用
           </button>
+          {bar.pick.heading ? (
+            <button type="button" onClick={() => startCorrection(bar.pick.heading!)}>
+              标记解析有误…
+            </button>
+          ) : null}
         </div>
       ) : null}
     </>
@@ -603,6 +926,435 @@ function ContextBlock({
   );
 }
 
+/**
+ * 著录缓存状态行：本地缓存约一天的事前说明 + 本会话上次查询时间 + 「跳过缓存，
+ * 立即重查」直达（等价于「重新查询文献库」的 force 语义）。缓存的写入时间是
+ * 桌面端（Rust）持有并暂不回报前端，这里只报本会话的查询记录，不冒充缓存时间。
+ */
+function BiblioCacheRow({ paper }: { paper: PaperDetail }) {
+  const lookupOutcome = useField((s) => s.lookupOutcome);
+  const lookupHint = useField((s) => s.lookupHint);
+  const runRefreshLinks = useField((s) => s.runRefreshLinks);
+  const mine = lookupOutcome?.paperId === paper.id;
+  return (
+    <div className="ef-biblio-cache">
+      <p>
+        文献库结果本地缓存约一天
+        {mine ? ` · 本会话上次查询：${new Date(lookupOutcome!.at).toLocaleTimeString()}` : " · 本会话还没有查询过"}
+      </p>
+      {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
+        <p className="ef-biblio-cache-why">
+          {lookupHint.notices.map((notice) => notice.message).join(" ")}
+        </p>
+      ) : null}
+      <Button type="button" size="sm" onClick={() => void runRefreshLinks(paper.id)}>
+        跳过缓存，立即重查
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * 查询落空时的内联补救：补充或更正 arXiv / DOI 后立即跳过缓存重查一次。
+ * 输入预填现有标识符（更正错误 id 与补新 id 是同一条恢复路径）。
+ */
+function LookupRetryForm({ paper }: { paper: PaperDetail }) {
+  const lookupOutcome = useField((s) => s.lookupOutcome);
+  const savePaperPatch = useField((s) => s.savePaperPatch);
+  const runRefreshLinks = useField((s) => s.runRefreshLinks);
+  const setFlash = useField((s) => s.setFlash);
+  const [arxivId, setArxivId] = useState(paper.arxivId ?? "");
+  const [doi, setDoi] = useState(paper.doi ?? "");
+  const [busy, setBusy] = useState(false);
+  // 查询落空之后用户改了论文（换了目标或重查成功）：表单随最新状态重置。
+  useEffect(() => {
+    setArxivId(paper.arxivId ?? "");
+    setDoi(paper.doi ?? "");
+  }, [paper.id, lookupOutcome?.at]);
+
+  async function retry() {
+    if (busy) return;
+    const patch: { arxivId?: string; doi?: string } = {};
+    const arxiv = normalizeArxivId(arxivId) ?? arxivId.trim();
+    const doiNorm = normalizeDoi(doi) ?? doi.trim();
+    if (arxiv) patch.arxivId = arxiv;
+    if (doiNorm) patch.doi = doiNorm;
+    if (!Object.keys(patch).length) {
+      setFlash({ tone: "warn", text: "先填 arXiv 编号或 DOI，再点「补充并重查」。" });
+      return;
+    }
+    setBusy(true);
+    try {
+      await savePaperPatch(paper.id, patch);
+      // 刷新链接跳过约一天的本地缓存，立即重查。
+      await runRefreshLinks(paper.id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ef-lookup-retry">
+      <p>文献库没有查到这篇论文。补充或更正标识符后立即重查：</p>
+      <div className="ef-lookup-retry-fields">
+        <label>
+          arXiv
+          <input
+            value={arxivId}
+            onChange={(e) => setArxivId(e.target.value)}
+            placeholder="1706.03762"
+            aria-label="arXiv 编号（重查用）"
+            disabled={busy}
+          />
+        </label>
+        <label>
+          DOI
+          <input
+            value={doi}
+            onChange={(e) => setDoi(e.target.value)}
+            placeholder="10.1038/…"
+            aria-label="DOI（重查用）"
+            disabled={busy}
+          />
+        </label>
+        <Button type="button" size="sm" disabled={busy} onClick={() => void retry()}>
+          {busy ? "重查中…" : "补充并重查"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * AI 动作的置灰原因浮层：按钮灰着时点击/悬停都能看到原因（未配置 Key / 有作业进行中），
+ * 未配置时浮层内直接给「去设置」入口，不再让新手卡在灰按钮前。
+ */
+function AiGateButton({
+  gated,
+  reason,
+  showConfigure,
+  action,
+  children,
+}: {
+  gated: boolean;
+  reason: string;
+  /** 置灰原因为「未配置」时提供去设置的入口。 */
+  showConfigure: boolean;
+  action: () => void;
+  children: ReactNode;
+}) {
+  const [showTip, setShowTip] = useState(false);
+  if (!gated) {
+    return (
+      <Button type="button" onClick={action}>
+        {children}
+      </Button>
+    );
+  }
+  return (
+    <span
+      className="ef-ai-gate"
+      onMouseEnter={() => setShowTip(true)}
+      onMouseLeave={() => setShowTip(false)}
+    >
+      <button
+        type="button"
+        className="ef-btn ef-btn-secondary is-gated"
+        aria-disabled="true"
+        onClick={() => setShowTip(true)}
+      >
+        {children}
+      </button>
+      {showTip ? (
+        <span className="ef-source-pop ef-ai-gate-pop" role="tooltip">
+          <span>{reason}</span>
+          {showConfigure ? (
+            <Button type="button" size="sm" variant="link" onClick={() => void useField.getState().setMode("system")}>
+              去设置
+              <Icon name="right" />
+            </Button>
+          ) : (
+            <Button type="button" size="sm" variant="link" onClick={() => useField.getState().setJobsOpen(true)}>
+              查看作业面板
+            </Button>
+          )}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * 未配置 AI 时的一步式引导卡：选服务 → 粘贴 Key → 保存即测。
+ * 保存走 saveLlmSettings（桌面端 Key 进系统钥匙串），保存成功即「已配置」，
+ * 后续补全/起草入口自然解锁；不冒充「测试连接」，结果以保存后的状态提示为准。
+ */
+function AiOnboardingCard() {
+  const saveLlmSettings = useField((s) => s.saveLlmSettings);
+  const providers = useField((s) => s.settings.providers);
+  const [presetId, setPresetId] = useState(LLM_PRESETS[0]?.id ?? "openai");
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const preset = LLM_PRESETS.find((item) => item.id === presetId) ?? LLM_PRESETS[0];
+  const keyable = LLM_PRESETS.filter((item) => item.requiresKey);
+
+  async function saveAndTest() {
+    if (busy || !apiKey.trim() || !preset) return;
+    setBusy(true);
+    try {
+      // 复用已有提供商（保留用户改过的地址/模型），否则按预设新建一个。
+      const existing = providers.find((provider) => provider.presetId === preset.id);
+      await saveLlmSettings({
+        providers: [
+          {
+            id: existing?.id ?? `${preset.id}-default`,
+            presetId: preset.id,
+            label: preset.label,
+            baseUrl: existing?.baseUrl || preset.baseUrl,
+            model: existing?.model || preset.models[0] || "",
+            enabled: true,
+            requiresKey: preset.requiresKey,
+            apiKey: apiKey,
+          },
+          ...providers
+            .filter((provider) => provider.presetId !== preset.id)
+            .map((provider) => ({
+              id: provider.id,
+              presetId: provider.presetId,
+              label: provider.label,
+              baseUrl: provider.baseUrl,
+              model: provider.model,
+              enabled: false,
+              requiresKey: provider.requiresKey,
+              apiKey: null,
+            })),
+        ],
+      });
+      setApiKey("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ef-ai-onboard">
+      <p>
+        <b>粘贴 Key 即测</b>
+        ：选一个服务，把 API Key 粘进下面，点「保存并测试」。Key 存进系统钥匙串，不会回显。
+      </p>
+      <div className="ef-ai-onboard-row">
+        <select
+          aria-label="选择 AI 服务"
+          value={presetId}
+          onChange={(e) => setPresetId(e.target.value)}
+          disabled={busy}
+        >
+          {keyable.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        <input
+          type="password"
+          value={apiKey}
+          placeholder="sk-…"
+          aria-label="API Key"
+          autoComplete="off"
+          disabled={busy}
+          onChange={(e) => setApiKey(e.target.value)}
+        />
+        <Button type="button" size="sm" variant="primary" disabled={busy || !apiKey.trim()} onClick={() => void saveAndTest()}>
+          {busy ? "保存中…" : "保存并测试"}
+        </Button>
+      </div>
+      <p className="ef-ai-onboard-note">保存后可用「先预览再写入」+「逐块采纳」控制 AI 写入；也可先只用量询文献库（不需要 Key）。</p>
+    </div>
+  );
+}
+
+/**
+ * AI 动作的事前展示：发请求前就能看到将用哪个提供商/模型、失败时按什么顺序回退
+ * （与设置页「回退顺序」同源）。实际命中的提供商由桌面端执行，暂不回报前端。
+ */
+function AiChainPlan({ settings }: { settings: LlmSettings }) {
+  const chain = settings.providers.filter(
+    (provider) => provider.enabled && (!provider.requiresKey || provider.hasKey),
+  );
+  if (!chain.length) return null;
+  // 两类任务分别解析回退链：任务首选置顶，其余按全局顺序补齐（跟随全局时两行相同）。
+  const describe = (task: AiTask, name: string): string => {
+    const ordered = [...chain].sort(
+      (a, b) => (taskChainFor(task, chain)?.indexOf(a.id) ?? 0) - (taskChainFor(task, chain)?.indexOf(b.id) ?? 0),
+    );
+    const primary = ordered[0];
+    const rest = ordered.slice(1, 3).map((provider) => provider.label);
+    return `${name}：将用 ${primary.label}${primary.model ? `（${primary.model}）` : ""}${
+      ordered.length > 1 ? `；失败时回退 ${rest.join("、")}${ordered.length > 3 ? " 等" : ""}` : "（无回退）"
+    }`;
+  };
+  return (
+    <div className="ef-ai-chain">
+      <p>{describe("meta", "补全论文信息")}</p>
+      <p>{describe("notes", "起草阅读笔记")}</p>
+    </div>
+  );
+}
+
+/**
+ * 起草阅读笔记的块级控制：展开后可只起草选中的笔记块（如只要总结），
+ * 配合「先预览再写入」逐块 diff 采纳；不展开则按旧语义起草全部五块。
+ */
+function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDetail; disabled: boolean; previewFirst: boolean }) {
+  const runDraftNotes = useField((s) => s.runDraftNotes);
+  const configured = hasUsableProvider(useField((s) => s.settings));
+  const [open, setOpen] = useState(false);
+  const gated = !configured || disabled;
+  const gateReason = !configured
+    ? "尚未配置可用的 AI 服务：需要启用提供商并填写 API Key（免 Key 本地服务也可以）。"
+    : "这篇论文有 AI 作业正在进行：等它结束或取消后再发起新的。";
+  // 勾选要起草的块：默认全部（与旧语义一致）；空块快捷入口只勾空块。
+  const [kinds, setKinds] = useState<Set<NoteKind>>(() => new Set(NOTE_DISPLAY_ORDER));
+  // 参考范围：默认摘要 + 解析全文；关掉后草稿只依据摘要与题录。
+  const [includeFulltext, setIncludeFulltext] = useState(true);
+  // 起草风格（本机偏好）与领域上下文（展开时预填领域简介，发送前可删改）。
+  const [style, setStyle] = useState<NoteStyle>(() => loadNoteStyle());
+  const [context, setContext] = useState("");
+  const [contextTouched, setContextTouched] = useState(false);
+  const scope = useMemo(() => draftInputScope(paper), [paper]);
+  const domainSummary = useField((s) => s.domains.find((domain) => domain.id === paper.domainId)?.summary ?? "");
+  function toggle(kind: NoteKind, on: boolean) {
+    setKinds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(kind);
+      else next.delete(kind);
+      return next;
+    });
+  }
+  function start(onlyEmpty: boolean) {
+    const target = onlyEmpty
+      ? NOTE_DISPLAY_ORDER.filter((kind) => !(paper.notes[kind]?.content ?? "").trim())
+      : [...kinds];
+    if (!target.length) return;
+    setOpen(false);
+    // 领域上下文：预填领域简介（未手改时），发送前可删改——已删空就不注入。
+    const contextNote = contextTouched ? context.trim() : domainSummary.trim();
+    saveNoteStyle(style);
+    // 干跑开关开启时逐块预览采纳；否则走确认对话框保护语义。
+    void runDraftNotes(paper.id, false, {
+      kinds: target,
+      includeFulltext,
+      styleNote: noteStylePrompt(style),
+      ...(contextNote ? { contextNote } : {}),
+      ...(previewFirst ? { dryRun: true } : {}),
+    });
+  }
+  return (
+    <>
+      <div className="ef-ai-action">
+        <AiGateButton gated={gated} reason={gateReason} showConfigure={!configured} action={() => setOpen((value) => !value)}>
+          <Icon name="edit" />
+          起草阅读笔记…
+        </AiGateButton>
+        <small>按所选块起草草稿 · 用 Key · 大致十几秒到两分钟（视全文长度）</small>
+      </div>
+      {open ? (
+        <div className="ef-draft-controls">
+          <p>
+            本次输入：摘要 {scope.abstractChars} 字
+            {paper.parsedMarkdown.trim()
+              ? ` · 解析全文 ${scope.fulltextChars} 字${scope.truncated ? "（超出上限，只送前 12000 字）" : ""}`
+              : " · 未解析全文"}
+          </p>
+          <p>选择要起草的笔记块（可只起草总结一块）：</p>
+          <div className="ef-draft-kinds">
+            {NOTE_DISPLAY_ORDER.map((kind) => (
+              <label key={kind}>
+                <input
+                  type="checkbox"
+                  checked={kinds.has(kind)}
+                  onChange={(e) => toggle(kind, e.target.checked)}
+                  aria-label={`起草${NOTE_LABELS[kind].zh}`}
+                />
+                {NOTE_LABELS[kind].zh}
+                {(paper.notes[kind]?.content ?? "").trim() ? <em>已有内容</em> : null}
+              </label>
+            ))}
+          </div>
+          <div className="ef-draft-style">
+            <label>
+              风格
+              <select
+                aria-label="起草风格"
+                value={style}
+                onChange={(e) => {
+                  const next = e.target.value as NoteStyle;
+                  setStyle(next);
+                  saveNoteStyle(next);
+                }}
+              >
+                {(Object.keys(NOTE_STYLE_LABELS) as NoteStyle[]).map((value) => (
+                  <option key={value} value={value}>
+                    {NOTE_STYLE_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              领域上下文（可删改）
+              <textarea
+                aria-label="领域上下文"
+                value={contextTouched ? context : domainSummary}
+                placeholder="留空则不注入；可写研究问题或关注点"
+                rows={2}
+                onChange={(e) => {
+                  setContext(e.target.value);
+                  setContextTouched(true);
+                }}
+              />
+            </label>
+          </div>
+          {paper.parsedMarkdown.trim() ? (
+            <label className="ef-draft-fulltext" title="关闭后草稿只依据摘要与题录，不读解析全文">
+              <input
+                type="checkbox"
+                checked={includeFulltext}
+                onChange={(e) => setIncludeFulltext(e.target.checked)}
+                aria-label="参考解析全文"
+              />
+              参考解析全文
+            </label>
+          ) : null}
+          <div className="ef-draft-actions">
+            <Button
+              type="button"
+              size="sm"
+              disabled={!NOTE_DISPLAY_ORDER.some((kind) => !(paper.notes[kind]?.content ?? "").trim())}
+              title="只起草当前为空的块（空块被填不覆盖任何手写内容）"
+              onClick={() => start(true)}
+            >
+              只补空白块
+            </Button>
+            <Button type="button" size="sm" variant="primary" disabled={!kinds.size} onClick={() => start(false)}>
+              起草选中 {kinds.size} 块
+            </Button>
+          </div>
+          <p className="ef-draft-note">
+            {previewFirst
+              ? "起草后先出逐块 diff 预览，勾选采纳才写入。"
+              : "起草期间你改过的块与「你改过」标记的块不会被覆盖；配合上方「先预览再写入」可逐块采纳。"}
+          </p>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** 溯源徽章的点开详情（字段名 + 全局补全时间/置信度；单字段小史暂未记录）。 */
+function badgeDetail(paper: PaperDetail, fieldLabel: string) {
+  return { fieldLabel, preparedAt: paper.llmPreparedAt, confidence: paper.metaConfidence };
+}
+
 function ContextPanel({
   paper,
   activeSection,
@@ -632,21 +1384,32 @@ function ContextPanel({
   const setReadingStatus = useField((s) => s.setReadingStatus);
   const runPrepareMeta = useField((s) => s.runPrepareMeta);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
-  const runDraftNotes = useField((s) => s.runDraftNotes);
   const retryMineru = useField((s) => s.retryMineru);
   const stageHold = useField((s) => s.stageHold);
   const mineru = useField((s) => s.mineru);
+  const effectiveProvider = useField((s) => s.effectiveProvider);
+  const openSystemCard = useField((s) => s.openSystemCard);
   const cancelJob = useField((s) => s.cancelJob);
   const savePaperPatch = useField((s) => s.savePaperPatch);
   const setMode = useField((s) => s.setMode);
   const lookupHint = useField((s) => s.lookupHint);
+  const lookupOutcome = useField((s) => s.lookupOutcome);
   const openDialog = useField((s) => s.openDialog);
   const setFlash = useField((s) => s.setFlash);
   const markRead = useField((s) => s.markRead);
   const setJobsOpen = useField((s) => s.setJobsOpen);
+  // 「先预览再写入」：补全论文信息的干跑开关（本机记忆）。
+  const [previewFirst, setPreviewFirst] = useState(loadPreviewFirst);
   const active = jobs.filter(
     (job) => job.paperId === paper.id && (job.status === "running" || job.status === "queued"),
   );
+  // 解析进行中的实况（阶段 / 解析源 / 页进度）：正文侧原位同步作业面板的信息。
+  const activity = useSyncExternalStore(subscribeActivity, getActivity);
+  const liveParse = useMemo(() => {
+    const parseJob = active.find((job) => job.type === "mineruParse");
+    if (!parseJob) return null;
+    return activity.jobs[parseJob.id] ?? null;
+  }, [active, activity]);
   // 解析全文的小节标题 → 本页目录的二级导航；过长时截断显示并注明其余节数。
   const fulltextHeadings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
   const visibleHeadings = fulltextHeadings.slice(0, TOC_SECTION_LIMIT);
@@ -831,13 +1594,14 @@ function ContextPanel({
               ? readingDayLine(paper.id, paper.createdAt)
               : "阅读状态由你手动标记"}
         </p>
+        {paper.readingStatus === "read" ? <ReReadBlock paperId={paper.id} firstReadAt={paper.readAt} /> : null}
       </section>
 
       <ContextBlock id="links" title="资料与链接">
         {codeUrl && safeHttpUrl(codeUrl) ? (
           <ExternalResource href={codeUrl} icon="code">
             代码仓库
-            <SourceBadge source={paper.fieldSources?.codeUrl} provider={paper.fieldProviders?.codeUrl} />
+            <SourceBadge source={paper.fieldSources?.codeUrl} provider={paper.fieldProviders?.codeUrl} detail={badgeDetail(paper, "代码仓库")} />
           </ExternalResource>
         ) : (
           <p className="ef-missing" data-saved-change={mark("codeUrl")}>未提供代码仓库</p>
@@ -845,14 +1609,14 @@ function ContextPanel({
         {projectPage && safeHttpUrl(projectPage) ? (
           <ExternalResource href={projectPage} icon="link">
             项目主页
-            <SourceBadge source={paper.fieldSources?.projectPage} provider={paper.fieldProviders?.projectPage} />
+            <SourceBadge source={paper.fieldSources?.projectPage} provider={paper.fieldProviders?.projectPage} detail={badgeDetail(paper, "项目主页")} />
           </ExternalResource>
         ) : (
           <p className="ef-missing" data-saved-change={mark("projectPage")}>未提供项目主页</p>
         )}
         <div className="ef-identifier" data-saved-change={mark("arxivId")}>
           arXiv
-          <SourceBadge source={paper.fieldSources?.arxivId} provider={paper.fieldProviders?.arxivId} />
+          <SourceBadge source={paper.fieldSources?.arxivId} provider={paper.fieldProviders?.arxivId} detail={badgeDetail(paper, "arXiv")} />
           <span className="ef-identifier-value">
             {arxivAbsUrl(arxivId) ? (
               <button type="button" className="mono ef-id-link" onClick={() => void openExternal(arxivAbsUrl(arxivId))}>
@@ -877,7 +1641,7 @@ function ContextPanel({
         <div className="ef-identifier" data-saved-change={mark("venue") || mark("year")}>
           <span>
             来源
-            <SourceBadge source={paper.fieldSources?.venue} provider={paper.fieldProviders?.venue} />
+            <SourceBadge source={paper.fieldSources?.venue} provider={paper.fieldProviders?.venue} detail={badgeDetail(paper, "来源")} />
           </span>
           <span className="mono">{[venue, yearLabel].filter(Boolean).join(" ") || "未提供"}</span>
         </div>
@@ -928,10 +1692,10 @@ function ContextPanel({
             ) : (
               <p>作者信息待补充</p>
             )}
-            <SourceBadge source={paper.fieldSources?.authors} provider={paper.fieldProviders?.authors} />
+            <SourceBadge source={paper.fieldSources?.authors} provider={paper.fieldProviders?.authors} detail={badgeDetail(paper, "作者")} />
             <p data-saved-change={mark("doi")}>
               DOI
-              <SourceBadge source={paper.fieldSources?.doi} provider={paper.fieldProviders?.doi} />
+              <SourceBadge source={paper.fieldSources?.doi} provider={paper.fieldProviders?.doi} detail={badgeDetail(paper, "DOI")} />
               <br />
               <span className="ef-identifier-value">
                 {doiUrl(doi) ? (
@@ -956,32 +1720,61 @@ function ContextPanel({
             </p>
           </div>
         </details>
+        {/* 解析状态小卡：状态 / 来源 / 失败原因合并呈现；失败时给出下一步动作。 */}
         {paper.pdfPath ? (
-          <p className="ef-missing">
-            MinerU · {paper.mineruStatus ? MINERU_STATUS_LABELS[paper.mineruStatus] : "尚未解析"}
-          </p>
+          <div className={`ef-parse-card${parseFailed ? " is-failed" : ""}`} role="group" aria-label="解析状态">
+            <p className="ef-parse-head">
+              <b>MinerU 解析</b>
+              <span className={`ef-parse-state${parseFailed ? " is-error" : parseDone ? " is-ok" : ""}`}>{parseLabel}</span>
+              {paper.mineruProvider ? (
+                <span className="ef-parse-provider">· 上次用 {providerLabel(paper.mineruProvider)}</span>
+              ) : null}
+            </p>
+            {paper.mineruError ? <p className="ef-parse-reason">{paper.mineruError}</p> : null}
+            {parseRunning && liveParse ? (
+              <p className="ef-parse-live" aria-live="polite">
+                {PARSE_STAGE_LABELS[liveParse.stage]}
+                {liveParse.pages ? ` · 第 ${liveParse.pages.done} / ${liveParse.pages.total} 页` : ""}
+                {liveParse.provider ? ` · ${providerLabel(liveParse.provider)}` : ""}
+                <Button type="button" size="sm" variant="text" onClick={() => setJobsOpen(true)}>
+                  查看作业面板
+                </Button>
+              </p>
+            ) : null}
+            {parseFailed ? (
+              <p className="ef-parse-next">
+                下次将用：
+                {mineru.configured
+                  ? effectiveProvider
+                    ? `${providerLabel(effectiveProvider)}（按回退顺序重选）`
+                    : "按回退顺序重选（当前探测均未通过，可先测试连接）"
+                  : "尚未配置解析源"}
+              </p>
+            ) : null}
+            <div className="ef-parse-actions">
+              {!mineru.configured ? (
+                <Button type="button" variant="link" onClick={() => void setMode("system")}>
+                  配置 MinerU 解析源
+                  <Icon name="right" />
+                </Button>
+              ) : paper.mineruStatus !== "queued" &&
+                paper.mineruStatus !== "submitted" &&
+                paper.mineruStatus !== "parsing" &&
+                paper.mineruStatus !== "done" ? (
+                <Button type="button" onClick={() => void retryMineru(paper.id)}>
+                  {paper.mineruStatus === "error" || paper.mineruStatus === "cancelled" ? "重新解析" : "发送到 MinerU 解析"}
+                </Button>
+              ) : null}
+              {parseFailed && mineru.configured ? (
+                <Button type="button" variant="link" onClick={() => openSystemCard("mineru")}>
+                  去设置测试连接
+                  <Icon name="right" />
+                </Button>
+              ) : null}
+            </div>
+          </div>
         ) : null}
-        {paper.pdfPath && paper.mineruProvider ? (
-          <p className="ef-missing">
-            解析源：{MINERU_PROVIDER_LABELS[paper.mineruProvider] ?? paper.mineruProvider}
-          </p>
-        ) : null}
-        {paper.mineruError ? <p className="ef-missing is-error">{paper.mineruError}</p> : null}
-        {paper.pdfPath && !mineru.configured ? (
-          <Button type="button" variant="link" onClick={() => void setMode("system")}>
-            配置 MinerU 解析源
-            <Icon name="right" />
-          </Button>
-        ) : paper.pdfPath &&
-          mineru.configured &&
-          paper.mineruStatus !== "queued" &&
-          paper.mineruStatus !== "submitted" &&
-          paper.mineruStatus !== "parsing" &&
-          paper.mineruStatus !== "done" ? (
-          <Button type="button" onClick={() => void retryMineru(paper.id)}>
-            {paper.mineruStatus === "error" || paper.mineruStatus === "cancelled" ? "重新解析" : "发送到 MinerU 解析"}
-          </Button>
-        ) : null}
+        <BiblioCacheRow paper={paper} />
       </ContextBlock>
 
       <ContextBlock id="toc" title="本页目录">
@@ -1118,28 +1911,59 @@ function ContextPanel({
         {hasUsableProvider(settings) ? (
           <p>用于补全论文信息或起草阅读笔记。AI 不会自动把论文标成已读。</p>
         ) : (
-          <p>尚未配置 AI 服务，可到设置页配置。手动阅读与笔记不受影响。</p>
+          <p>尚未配置 AI 服务：「查询文献库」不需要 Key，可直接补标题、作者与标识符；模型补全与起草可稍后到设置页配置。</p>
         )}
+        <AiChainPlan settings={settings} />
         <div className="ef-ai-buttons">
-          <Button
-            type="button"
-            disabled={!hasUsableProvider(settings) || Boolean(active.length)}
-            onClick={() => {
+          <div className="ef-ai-action">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={Boolean(active.length)}
+              title="只查文献库补著录（arXiv/DOI/年份/出处/摘要），不需要配置 AI Key；你手动改过的字段不会被覆盖"
+              onClick={() => void runRefreshLinks(paper.id)}
+            >
+              <Icon name="link" />
+              查询文献库
+            </Button>
+            <small>补标题、作者、标识符等著录 · 不用 Key · 大致几秒</small>
+          </div>
+          <AiGateButton
+            gated={!hasUsableProvider(settings) || Boolean(active.length)}
+            reason={
+              !hasUsableProvider(settings)
+                ? "尚未配置可用的 AI 服务：需要启用提供商并填写 API Key（免 Key 本地服务也可以）。"
+                : "这篇论文有 AI 作业正在进行：等它结束或取消后再发起新的。"
+            }
+            showConfigure={!hasUsableProvider(settings)}
+            action={() => {
               // AI 不会静默覆盖：手动改过的论文信息先经确认对话框选择保留或覆盖。
               if (paper.userMetaTouched) {
                 openDialog("confirm-meta", paper.id);
                 return;
               }
-              void runPrepareMeta(paper.id, false);
+              // 干跑开关：先查询与生成，预览确认后才写库。
+              void runPrepareMeta(paper.id, false, false, previewFirst ? { dryRun: true } : undefined);
             }}
           >
             <Icon name="file" />
             补全论文信息
-          </Button>
-          <Button type="button" disabled={Boolean(active.length)} onClick={() => void runRefreshLinks(paper.id)}>
-            <Icon name="link" />
-            刷新链接
-          </Button>
+          </AiGateButton>
+          <small className="ef-ai-action-note">文献库优先、模型只补空 · 用 Key · 大致几秒到一分钟</small>
+          <label
+            className={`ef-ai-preview-toggle${previewFirst ? " is-on" : ""}`}
+            title="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
+          >
+            <input
+              type="checkbox"
+              checked={previewFirst}
+              onChange={(e) => {
+                setPreviewFirst(e.target.checked);
+                savePreviewFirst(e.target.checked);
+              }}
+            />
+            先预览再写入
+          </label>
           {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
             <div className="ef-lookup-hint">
               {lookupHint.notices.map((notice) => (
@@ -1150,14 +1974,8 @@ function ContextPanel({
               </button>
             </div>
           ) : null}
-          <Button
-            type="button"
-            disabled={!hasUsableProvider(settings) || Boolean(active.length)}
-            onClick={() => void runDraftNotes(paper.id)}
-          >
-            <Icon name="edit" />
-            起草阅读笔记
-          </Button>
+          {lookupOutcome?.paperId === paper.id && !lookupOutcome.found ? <LookupRetryForm paper={paper} /> : null}
+          <DraftNotesControls paper={paper} disabled={Boolean(active.length)} previewFirst={previewFirst} />
         </div>
         {active.map((job) => (
           <div key={job.id} className="ef-job-row">
@@ -1171,10 +1989,13 @@ function ContextPanel({
           </div>
         ))}
         {hasUsableProvider(settings) ? null : (
-          <Button type="button" variant="link" onClick={() => void setMode("system")}>
-            配置 AI 服务
-            <Icon name="right" />
-          </Button>
+          <>
+            <AiOnboardingCard />
+            <Button type="button" variant="link" onClick={() => void setMode("system")}>
+              更多服务与高级配置（Base URL / 模型 / 免 Key 本地服务）
+              <Icon name="right" />
+            </Button>
+          </>
         )}
       </ContextBlock>
     </aside>
@@ -1213,6 +2034,11 @@ export function ReadingStage({
   const intake = useField((s) => s.intake);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("abstract");
+  // 空领域第一步引导：粘贴 arXiv / DOI 快速建档的输入与状态。
+  const createQuickEntry = useField((s) => s.createQuickEntry);
+  const [quickRaw, setQuickRaw] = useState("");
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
   // 解析全文里最近一次选中：供「摘到笔记」浮条与笔记编辑器的「引用解析全文」共享。
   const [fulltextPick, setFulltextPick] = useState<FulltextSelection | null>(null);
   // 五块笔记的显示布局（顺序 + 折叠）：本机偏好，改动即存。
@@ -1227,6 +2053,59 @@ export function ReadingStage({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // 拖入本机 PDF 关联当前论文：桌面端走 Tauri 的拖放事件（dragDropEnabled 默认开启，
+  // HTML5 drop 不触发）；拖拽悬停时舞台显示落点提示。
+  const [pdfDragOver, setPdfDragOver] = useState(false);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    let offs: Array<() => void> = [];
+    void import("@tauri-apps/api/webview")
+      .then(async ({ getCurrentWebview }) => {
+        const webview = getCurrentWebview();
+        return Promise.all([
+          webview.listen<{ paths: string[] }>("tauri://drag-drop", (event: { payload: { paths: string[] } }) => {
+            setPdfDragOver(false);
+            const paths = event.payload?.paths ?? [];
+            const pdf = paths.find((path: string) => /\.pdf$/i.test(path));
+            if (!pdf) {
+              if (paths.length) setFlash({ tone: "warn", text: "只支持 PDF 文件：拖入的内容里没有 .pdf 文件。" });
+              return;
+            }
+            const current = useField.getState().paper;
+            if (!current) {
+              setFlash({ tone: "warn", text: "先选择一篇论文，再把 PDF 拖进来关联。" });
+              return;
+            }
+            void useField.getState().attachPaperPdf(current.id, pdf);
+          }),
+          webview.listen("tauri://drag-enter", () => setPdfDragOver(true)),
+          webview.listen("tauri://drag-leave", () => setPdfDragOver(false)),
+        ]);
+      })
+      .then((fns: Array<() => void>) => {
+        if (cancelled) fns.forEach((off) => off());
+        else offs = fns;
+      })
+      .catch(() => {
+        // 拖放事件不可用（旧桌面端等）：不影响阅读，其余关联入口照常。
+      });
+    return () => {
+      cancelled = true;
+      offs.forEach((off) => off());
+    };
+  }, [setFlash]);
+
+  // 浏览器预览：HTML5 drop 拿得到 File 对象但没有本机路径，诚实降级提示（并阻止浏览器直接打开 PDF）。
+  function onStageDrop(event: React.DragEvent) {
+    event.preventDefault();
+    if (!event.dataTransfer?.files?.length) return;
+    setFlash({
+      tone: "warn",
+      text: "浏览器预览拿不到本机文件路径；请在桌面应用中拖入 PDF，或在论文信息里填写公开 PDF 链接。",
+    });
+  }
 
   useEffect(() => {
     saveNoteLayout(noteLayout);
@@ -1479,6 +2358,21 @@ export function ReadingStage({
     }
   }
 
+  /** 空领域引导的快速建档入口：arXiv / DOI / 标题三种输入都从这里进。 */
+  async function submitQuickEntry() {
+    if (quickBusy || !quickRaw.trim()) return;
+    setQuickError(null);
+    setQuickBusy(true);
+    try {
+      await createQuickEntry(quickRaw);
+      setQuickRaw("");
+    } catch (err) {
+      setQuickError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
   if (!paper) {
     const searching = mode === "field" && search.trim().length > 0;
     const emptyDomain = mode === "field" && !searching;
@@ -1498,16 +2392,71 @@ export function ReadingStage({
         </div>
         <div className="ef-read-scroll">
           <div className="ef-reading-grid">
-            <Empty
-              title={searching ? "没有符合条件的论文" : emptyDomain ? "此领域还没有论文" : "选择一篇论文"}
-              body={
-                searching
-                  ? "可以调整搜索词，或清空搜索后继续阅读。"
-                  : emptyDomain
-                    ? "使用论文列表底部的「添加论文」导入第一篇论文。"
+            {emptyDomain ? (
+              <div className="ef-first-steps pf-enter" aria-label="空领域第一步引导">
+                <h2 id="read-empty">从第一篇论文开始</h2>
+                <ol className="ef-first-steps-list">
+                  <li>
+                    <Icon name="file" />
+                    <div>
+                      <strong>导入 PDF</strong>
+                      <span>论文文件入库，文件名先当作标题</span>
+                    </div>
+                  </li>
+                  <li>
+                    <Icon name="spark" />
+                    <div>
+                      <strong>等解析与补全</strong>
+                      <span>MinerU 解析全文，文献库补著录信息</span>
+                    </div>
+                  </li>
+                  <li>
+                    <Icon name="edit" />
+                    <div>
+                      <strong>写五块笔记</strong>
+                      <span>总结 → 亮点 → 不足 → 启示 → 备注</span>
+                    </div>
+                  </li>
+                </ol>
+                <div className="ef-first-steps-actions">
+                  <Button variant="primary" type="button" onClick={() => openDialog("paper")}>
+                    <Icon name="plus" />
+                    导入 PDF…
+                  </Button>
+                </div>
+                <div className="ef-first-steps-paste">
+                  <input
+                    value={quickRaw}
+                    onChange={(e) => {
+                      setQuickRaw(e.target.value);
+                      setQuickError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && quickRaw.trim()) {
+                        e.preventDefault();
+                        void submitQuickEntry();
+                      }
+                    }}
+                    placeholder="或粘贴 arXiv 链接 / DOI，回车快速建档"
+                    aria-label="粘贴 arXiv 链接或 DOI 快速建档"
+                  />
+                  <Button type="button" disabled={!quickRaw.trim() || quickBusy} onClick={() => void submitQuickEntry()}>
+                    {quickBusy ? "建档中…" : "快速建档"}
+                  </Button>
+                </div>
+                {quickError ? <p className="ef-error">{quickError}</p> : null}
+                <p className="ef-first-steps-hint">没有 PDF 也能先建档；拿到文件后在「编辑论文信息」里关联，或直接拖进正文舞台。</p>
+              </div>
+            ) : (
+              <Empty
+                title={searching ? "没有符合条件的论文" : "选择一篇论文"}
+                body={
+                  searching
+                    ? "可以调整搜索词，或清空搜索后继续阅读。"
                     : "从左侧列表选择一篇论文，阅读摘要、撰写阅读笔记，或直接打开 PDF。"
-              }
-            />
+                }
+              />
+            )}
           </div>
         </div>
       </section>
@@ -1571,7 +2520,19 @@ export function ReadingStage({
       id="stage"
       aria-labelledby="paper-title"
       style={appearanceStyle}
+      onDragOver={(event) => {
+        // 浏览器态需要 preventDefault 才能收到 drop；桌面端此事件不触发（Tauri 接管拖放）。
+        if (!isTauri()) event.preventDefault();
+      }}
+      onDrop={onStageDrop}
     >
+      {/* 拖入 PDF 的落点提示（桌面端 Tauri 拖放悬停时显示）。 */}
+      {pdfDragOver ? (
+        <div className="ef-pdf-dropzone" role="status">
+          <Icon name="file" />
+          <span>松开把 PDF 关联到这篇论文</span>
+        </div>
+      ) : null}
       {/* 无障碍：切换论文的读屏播报（第几篇 / 共几篇 / 标题）。 */}
       <p className="sr-only" role="status">
         {paperAnnounce}
@@ -1614,7 +2575,17 @@ export function ReadingStage({
           <span className="ef-toolbar-crumb">
             <Icon name="file" />
             论文详情<span className="ef-toolbar-sep">/</span>
-            {paper.domain.name}
+            {/* 面包屑上的领域名即「移动到其他领域」的直达入口（高频动作不再藏进 ⋯ 菜单）。 */}
+            <button
+              type="button"
+              className="ef-crumb-domain"
+              title={`移动到其他领域（当前：${paper.domain.name}）`}
+              aria-label={`移动到其他领域：${paper.domain.name}`}
+              onClick={() => openDialog("move-paper", paper.id)}
+            >
+              {paper.domain.name}
+              <Icon name="right" />
+            </button>
           </span>
           <span className="ef-toolbar-title" aria-hidden="true">
             {title}
@@ -1822,7 +2793,7 @@ export function ReadingStage({
                 这篇论文不在当前列表中（搜索或筛选条件不匹配），仍可继续阅读与编辑。
               </p>
             ) : null}
-            <div className="ef-title-row">
+            <div className="ef-read-title-line ef-title-row">
               <h1
                 id="paper-title"
                 className="ef-read-title"
@@ -1831,6 +2802,9 @@ export function ReadingStage({
               >
                 {title}
               </h1>
+              {titleStillFromFile(paper.fieldSources) ? (
+                <TitlePendingBadge onEdit={() => openDialog("edit-paper", paper.id)} />
+              ) : null}
               {fileTitle ? <SourceBadge source="file" /> : null}
             </div>
             {fileTitle ? (
@@ -1850,7 +2824,7 @@ export function ReadingStage({
               <h2 className="ef-section-label">
                 <span>
                   摘要
-                  <SourceBadge source={paper.fieldSources?.abstract} provider={paper.fieldProviders?.abstract} />
+                  <SourceBadge source={paper.fieldSources?.abstract} provider={paper.fieldProviders?.abstract} detail={badgeDetail(paper, "摘要")} />
                 </span>
                 <i className="ef-section-rule" aria-hidden="true" />
               </h2>

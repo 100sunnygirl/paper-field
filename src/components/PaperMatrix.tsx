@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { MINERU_STATUS_LABELS, READING_STATUS_LABELS, type PaperListItem } from "../lib/types";
+import type { CSSProperties, ReactNode } from "react";
+import { MINERU_STATUS_LABELS, READING_STATUS_LABELS, type FieldSource, type PaperListItem } from "../lib/types";
 import { pad2 } from "../lib/util";
 import { hasDraft as paperHasDraft, useField } from "../store";
 import { Icon } from "./ui";
@@ -13,6 +13,31 @@ export function CheckSquare({ on }: { on: boolean }) {
   );
 }
 
+/**
+ * 「标题待确认」徽标：标题来源仍是文件名（fieldSources.title === "file"）的论文，
+ * 提示这个标题是占位、可校对。点击打开编辑论文信息（定位标题输入）。
+ */
+export function TitlePendingBadge({ onEdit }: { onEdit: () => void }) {
+  return (
+    <button
+      type="button"
+      className="ef-title-pending"
+      title="这个标题来自文件名，是占位值。点击打开论文信息修改，或到文献库重查著录。"
+      onClick={(event) => {
+        event.stopPropagation();
+        onEdit();
+      }}
+    >
+      标题待确认
+    </button>
+  );
+}
+
+/** 论文的标题来源是否仍是文件名（AI 补全与文献库都没有替换过）。 */
+export function titleStillFromFile(sources: Partial<Record<string, FieldSource>> | undefined): boolean {
+  return sources?.title === "file";
+}
+
 export function PaperRow({
   paper,
   index,
@@ -21,6 +46,7 @@ export function PaperRow({
   batch = false,
   checked = false,
   onToggleCheck,
+  extra,
 }: {
   paper: PaperListItem;
   index: number;
@@ -30,11 +56,14 @@ export function PaperRow({
   batch?: boolean;
   checked?: boolean;
   onToggleCheck?: () => void;
+  /** 行下方附着的次级操作区（如归档行的领域徽标与直达入口）；批量模式不渲染。 */
+  extra?: ReactNode;
   compact?: boolean;
 }) {
   const title = paper.titleZh || paper.title;
   const english = paper.titleZh ? paper.title : "";
   const hasDraft = useField((s) => paperHasDraft(s, paper.id));
+  const openDialog = useField((s) => s.openDialog);
   const className = [
     "ef-row",
     "pf-stagger",
@@ -43,7 +72,7 @@ export function PaperRow({
   ]
     .filter(Boolean)
     .join(" ");
-  return (
+  const row = (
     <button
       type="button"
       className={className}
@@ -62,7 +91,12 @@ export function PaperRow({
           {READING_STATUS_LABELS[paper.readingStatus]}
         </span>
       </div>
-      <h3>{title}</h3>
+      <div className="ef-row-titleline">
+        <h3>{title}</h3>
+        {titleStillFromFile(paper.fieldSources) ? (
+          <TitlePendingBadge onEdit={() => openDialog("edit-paper", paper.id)} />
+        ) : null}
+      </div>
       {english ? <p className="ef-row-en">{english}</p> : null}
       <div className="ef-row-meta">
         <span>{[paper.venue, paper.year].filter(Boolean).join(" · ") || "会议 / 期刊待补充"}</span>
@@ -70,9 +104,19 @@ export function PaperRow({
         {paper.mineruStatus && paper.mineruStatus !== "done" ? (
           <span>{MINERU_STATUS_LABELS[paper.mineruStatus]}</span>
         ) : null}
+        {paper.notesFilled != null && paper.notesFilled < 5 ? (
+          <span className="ef-row-notes-count">笔记 {paper.notesFilled}/5</span>
+        ) : null}
         {hasDraft ? <span className="ef-row-draft">笔记草稿未保存</span> : null}
       </div>
     </button>
+  );
+  if (!extra || batch) return row;
+  return (
+    <div className="ef-row-shell">
+      {row}
+      {extra}
+    </div>
   );
 }
 
@@ -83,6 +127,7 @@ export function PaperMatrix({
   batch = false,
   checkedIds = [],
   onToggleCheck,
+  rowExtra,
 }: {
   papers: PaperListItem[];
   selectedId: string | null;
@@ -90,6 +135,8 @@ export function PaperMatrix({
   batch?: boolean;
   checkedIds?: string[];
   onToggleCheck?: (id: string) => void;
+  /** 每行的次级操作区（归档模式用）；批量模式自动忽略。 */
+  rowExtra?: (paper: PaperListItem) => ReactNode;
   compact?: boolean;
 }) {
   return (
@@ -104,6 +151,7 @@ export function PaperMatrix({
           batch={batch}
           checked={checkedIds.includes(paper.id)}
           onToggleCheck={() => onToggleCheck?.(paper.id)}
+          extra={rowExtra?.(paper)}
         />
       ))}
     </div>

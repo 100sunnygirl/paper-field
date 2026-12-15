@@ -9,7 +9,7 @@ import {
   type MineruTier,
   type ProviderHealth,
 } from "../lib/mineru";
-import { providerLabel, summarizeHealths } from "../lib/mineruPlan";
+import { providerLabel, mineruFixHint, summarizeHealths } from "../lib/mineruPlan";
 import {
   hasUsableProvider,
   LLM_PRESETS,
@@ -18,6 +18,7 @@ import {
   testLlmProvider,
   type LlmSaveInput,
 } from "../lib/settings";
+import { loadAutoBackfill, loadTaskPrimary, saveAutoBackfill, saveTaskPrimary, type AiTask } from "../lib/aiPrefs";
 import type { LlmProviderView } from "../lib/types";
 import { MODE_LABELS } from "../lib/types";
 import { biblioEmailConfigured, type BiblioSaveInput } from "../lib/biblio";
@@ -39,6 +40,7 @@ import { openExternal } from "../lib/urls";
 import { formatDate, isTauri, modLabel, pad2, uid } from "../lib/util";
 import { useField } from "../store";
 import { LogPanel } from "./LogPanel";
+import { DomainTrashCard } from "./DomainTrashCard";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
 import { Button, Dialog, Field, Icon } from "./ui";
@@ -138,6 +140,7 @@ const SYSTEM_CARDS = [
   },
   { id: "export", title: "数据导出", keywords: ["导出", "Markdown", "分享", "md"] },
   { id: "backup", title: "备份与恢复", keywords: ["备份", "恢复", "zip", "原数据", "文库"] },
+  { id: "domain-trash", title: "领域回收站", keywords: ["回收站", "领域", "恢复", "删除", "误删", "快照"] },
   { id: "shortcuts", title: "快捷键", keywords: ["快捷键", "键盘", "⌘", "shortcut"] },
   { id: "update", title: "软件更新", keywords: ["更新", "版本", "升级", "重启"] },
   {
@@ -922,7 +925,8 @@ function BackupBlock({ focused }: { focused: boolean }) {
   }
 
   return (
-    <article
+    <>
+      <article
       id="settings-backup"
       className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
       style={{ "--pf-i": 4 } as CSSProperties}
@@ -987,7 +991,9 @@ function BackupBlock({ focused }: { focused: boolean }) {
         </div>
       ) : null}
       <PreRestoreList />
+      <DomainTrashCard />
     </article>
+    </>
   );
 }
 
@@ -1510,6 +1516,9 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         </p>
       ) : null}
 
+      <AutoBackfillRow />
+      <TaskPrimaryRow />
+
       {saved.providers.length ? (
         <div className="ef-usage">
           <span className="ef-params-label">用量小结</span>
@@ -1801,6 +1810,8 @@ function MineruSettings({ focused }: { focused: boolean }) {
   const saved = useField((s) => s.mineru);
   const healths = useField((s) => s.mineruHealth);
   const effective = useField((s) => s.effectiveProvider);
+  const storeProbing = useField((s) => s.mineruProbing);
+  const probedAt = useField((s) => s.mineruProbedAt);
   const saveMineru = useField((s) => s.saveMineruSettings);
   const probeMineru = useField((s) => s.probeMineru);
 
@@ -1830,6 +1841,12 @@ function MineruSettings({ focused }: { focused: boolean }) {
   // 「测试连接」保存了配置但不静默续跑解析；测试通过后提供显式续跑入口。
   const [deferredResume, setDeferredResume] = useState(false);
   const [pendingParseCount, setPendingParseCount] = useState<number | null>(null);
+  // 「一键自检」：逐个测试已启用的源（复用单源测试连接，含脏表单先落盘的语义）。
+  const [selfTesting, setSelfTesting] = useState(false);
+  const [selfTestNote, setSelfTestNote] = useState<string | null>(null);
+  // 测试成功后的「用一篇 PDF 试解析」引导：待解析篇数（读不到为 null）。
+  const tryParseOnePaper = useField((s) => s.tryParseOnePaper);
+  const [tryParseCount, setTryParseCount] = useState<number | null | undefined>(undefined);
 
   function resetFromSaved(): void {
     writeSettingsDraft(MINERU_DRAFT_KEY, null);
@@ -2004,7 +2021,12 @@ function MineruSettings({ focused }: { focused: boolean }) {
           .catch(() => setPendingParseCount(null));
       }
     } catch (err) {
-      setTestResults((prev) => ({ ...prev, [provider]: { tone: "error", text: errText(err) } }));
+      const text = errText(err);
+      const hint = mineruFixHint(text);
+      setTestResults((prev) => ({
+        ...prev,
+        [provider]: { tone: "error", text: hint ? `${text}。建议：${hint}` : text },
+      }));
     } finally {
       setTesting(null);
     }
@@ -2016,6 +2038,31 @@ function MineruSettings({ focused }: { focused: boolean }) {
       setDeferredResume(false);
     } catch (err) {
       setMessage({ tone: "error", text: `续跑解析失败：${errText(err)}。` });
+    }
+  }
+
+  /** 一键自检：逐个测试已启用的源（未启用的跳过并说明），结果与修复建议就地展示。 */
+  async function selfCheck() {
+    if (selfTesting) return;
+    setSelfTesting(true);
+    setSelfTestNote(null);
+    setMessage(null);
+    try {
+      const targets: MineruProviderKind[] = [];
+      if (localEnabled) targets.push("local");
+      if (sshEnabled) targets.push("ssh");
+      if (saved.api.hasToken || apiToken.trim()) targets.push("api");
+      if (!targets.length) {
+        setSelfTestNote("尚未启用任何解析源：先在下方勾选本地 CLI / 配置 SSH / 填入官方 API Token。");
+        return;
+      }
+      for (const provider of targets) await testProvider(provider);
+      const skipped = 3 - targets.length;
+      setSelfTestNote(
+        skipped ? `已测试 ${targets.length} 个启用的源；未启用的 ${skipped} 个跳过。` : "三个源都已逐个测试。",
+      );
+    } finally {
+      setSelfTesting(false);
     }
   }
 
@@ -2073,8 +2120,20 @@ function MineruSettings({ focused }: { focused: boolean }) {
 
   const enabledCount = [localEnabled, sshEnabled, saved.api.hasToken || Boolean(apiToken.trim())].filter(Boolean).length;
   const failureSummary = saved.configured && !effective && healths.length ? summarizeHealths(saved.order, healths) : "";
-  const statusTone = probing ? "is-busy" : effective ? "is-ok" : saved.configured ? "is-error" : "is-idle";
+  // 探测中 = 本页的「重新探测」或启动/保存触发的全局探测任一在进行（五态的「探测中」）。
+  const probingAny = probing || storeProbing;
+  // 五态：未配置 / 尚未探测 / 探测中 / 可用 / 暂不可用（状态条同一口径）。
+  const notProbedYet = saved.configured && !healths.length && !probingAny;
+  const statusTone = probingAny ? "is-busy" : effective ? "is-ok" : saved.configured ? (notProbedYet ? "" : "is-error") : "is-idle";
   const apiEnabled = saved.api.hasToken || Boolean(apiToken.trim());
+  /** 最近探测时间的可读写法：今天只给时分，跨天带月日。 */
+  const probedAtText = (() => {
+    if (!probedAt) return null;
+    const d = new Date(probedAt);
+    const now = new Date();
+    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    return d.toDateString() === now.toDateString() ? `今天 ${hm}` : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`;
+  })();
 
   return (
     <article
@@ -2097,9 +2156,9 @@ function MineruSettings({ focused }: { focused: boolean }) {
       ) : null}
       <SettingsLoadError which="mineru" />
 
-      <div className={`ef-statusbar ${statusTone}`} aria-live="polite">
+      <div className={`ef-statusbar ${statusTone}`.trim()} aria-live="polite">
         <span className="ef-statusbar-dot" aria-hidden="true" />
-        {probing ? (
+        {probingAny ? (
           <span className="ef-statusbar-text">正在探测各解析源…</span>
         ) : effective ? (
           <span className="ef-statusbar-text">
@@ -2107,14 +2166,51 @@ function MineruSettings({ focused }: { focused: boolean }) {
             <span className="ef-probe-ms">按回退顺序自动选择</span>
           </span>
         ) : saved.configured ? (
-          <span className="ef-statusbar-text is-error">已启用的解析源均未通过探测，导入将只入库、不解析。</span>
+          notProbedYet ? (
+            <span className="ef-statusbar-text">已启用解析源，尚未探测——点「重新探测全部」查看可用性。</span>
+          ) : (
+            <span className="ef-statusbar-text is-error">已启用的解析源均未通过探测，导入将只入库、不解析。</span>
+          )
         ) : (
           <span className="ef-statusbar-text">尚未启用任何解析源，导入将只入库、不解析。</span>
         )}
-        <Button type="button" size="sm" disabled={probing} onClick={() => void reprobe()}>
-          {probing ? "探测中…" : "重新探测全部"}
+        {probedAtText ? <span className="ef-probe-ms">上次探测 {probedAtText}</span> : null}
+        <Button type="button" size="sm" disabled={probingAny} onClick={() => void reprobe()}>
+          {probingAny ? "探测中…" : "重新探测全部"}
+        </Button>
+        {/* 一键自检：逐个测试启用的源并给修复建议——新人不用猜先测哪个。 */}
+        <Button type="button" size="sm" disabled={selfTesting || probingAny} onClick={() => void selfCheck()}>
+          {selfTesting ? "自检中…" : "一键自检"}
         </Button>
       </div>
+      {selfTestNote ? <p className="ef-probe-line">{selfTestNote}</p> : null}
+      {/* 测试通过后的下一步引导：用一篇 PDF 试解析，验证完整链路。 */}
+      {deferredResume ? (
+        <p className="ef-probe-line">
+          测试通过，配置已保存。未自动续跑解析{pendingParseCount === null ? "" : `（待解析 ${pendingParseCount} 篇）`}。
+          <Button type="button" size="sm" onClick={() => void enableParses()}>
+            继续未完成的解析
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="text"
+            onClick={() => {
+              // 现读待解析篇数给引导文案；没有可试的论文也会给出导入指引。
+              void repo
+                .listPendingMineru()
+                .then((ids) => {
+                  setTryParseCount(ids.length);
+                  void tryParseOnePaper();
+                })
+                .catch(() => void tryParseOnePaper());
+            }}
+          >
+            用一篇 PDF 试解析
+          </Button>
+          {tryParseCount === 0 ? <span className="ef-probe-ms">没有待解析的论文，先导入一篇（⌘N）。</span> : null}
+        </p>
+      ) : null}
       {failureSummary ? (
         <p className="ef-probe-line is-error ef-probe-summary">
           {failureSummary}。可修正配置后点击「测试连接」，或到 mineru.net 申请官方 API Token 作为兜底。
@@ -2369,24 +2465,26 @@ function MineruSettings({ focused }: { focused: boolean }) {
               <option value="advanced">advanced</option>
             </select>
           </Field>
-          <Field label="页码范围（默认 all；官方 API 非 all 时按页码提交）">
-            <input value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="all" />
-          </Field>
           </AdvancedFields>
         </div>
       ) : null}
 
+      {/* 公共解析参数：各启用源都可见（只配官方 API 或只配本地时同样找得到页码范围），
+          不藏进「高级」——这是长论文省配额的主要手段。 */}
+      <div className="ef-params">
+        <span className="ef-params-label">公共解析参数（全部启用源）</span>
+        <Field label="页码范围（默认 all；写法如 1-3,5）">
+          <input value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="all" aria-label="页码范围" />
+        </Field>
+        <p className="ef-advanced-hint">
+          官方 API 非 all 时随提交带上 page_ranges（逗号分隔区间与单页，如 1-3,5）；本地 / SSH
+          在取回全文时按该范围截取。解析档位仅作用于本地 / SSH（官方 API 用模型版本替代）。
+        </p>
+      </div>
+
       <p className="ef-save-rules">
         生效规则：字段修改需点「保存设置」；回退顺序调整、测试连接与清除 Token 立即生效并落盘。
       </p>
-      {deferredResume ? (
-        <p className="ef-probe-line">
-          测试通过，配置已保存。未自动续跑解析{pendingParseCount === null ? "" : `（待解析 ${pendingParseCount} 篇）`}。
-          <Button type="button" size="sm" onClick={() => void enableParses()}>
-            继续未完成的解析
-          </Button>
-        </p>
-      ) : null}
 
       <footer className="ef-block-foot">
         <Button
@@ -2495,5 +2593,117 @@ function UpdateBlock({ focused }: { focused: boolean }) {
       )}
       {installMessage ? <p className="ef-update-install-msg">{installMessage}</p> : null}
     </article>
+  );
+}
+
+
+/**
+ * 「自动补全旧论文」开关与待处理篇数预览：关闭后保存设置 / 启动不再自动排回填
+ * （显式「启用自动补全」与单篇手动补全不受影响）。篇数是实时预览（读不到不显示）。
+ */
+function AutoBackfillRow() {
+  const [on, setOn] = useState(loadAutoBackfill);
+  const [count, setCount] = useState<number | null>(null);
+  const settings = useField((s) => s.settings);
+  const usable = hasUsableProvider(settings);
+  useEffect(() => {
+    let alive = true;
+    // 引擎不可用（如部分测试环境只提供部分 repo）时安静地不显示篇数。
+    if (typeof repo.listReadyForMeta === "function") {
+      void repo
+        .listReadyForMeta()
+        .then((ids) => {
+          if (alive) setCount(ids.length);
+        })
+        .catch(() => {
+          if (alive) setCount(null);
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return (
+    <div className="ef-auto-backfill">
+      <label>
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            setOn(e.target.checked);
+            saveAutoBackfill(e.target.checked);
+          }}
+        />
+        自动补全旧论文
+      </label>
+      <span className="ef-auto-backfill-info">
+        {usable
+          ? `开启后保存设置与启动时会自动为旧论文排队补全（当前待补全 ${count === null ? "…" : count} 篇）。关闭后仍可单篇「补全论文信息」或显式启用。`
+          : "配置可用的 AI 服务后此开关才会生效。"}
+      </span>
+    </div>
+  );
+}
+
+
+/**
+ * 任务模型分配：元数据补全与笔记起草分别选首选模型（本机偏好）。
+ * 回退链派生为「首选之后按全局顺序」；桌面端实际请求顺序由 Rust 决定，
+ * 此处选择在浏览器预览端生效并在 AI 助手的事前展示中呈现。
+ */
+function TaskPrimaryRow() {
+  const providers = useField((s) => s.settings.providers).filter(
+    (provider) => provider.enabled && (!provider.requiresKey || provider.hasKey),
+  );
+  const [meta, setMeta] = useState<string | null>(() => loadTaskPrimary("meta"));
+  const [notes, setNotes] = useState<string | null>(() => loadTaskPrimary("notes"));
+  const labelOf = (id: string | null): string =>
+    id ? (providers.find((provider) => provider.id === id)?.label ?? id) : "跟随全局回退顺序";
+  function select(task: AiTask, id: string | null) {
+    if (task === "meta") {
+      setMeta(id);
+      saveTaskPrimary("meta", id);
+    } else {
+      setNotes(id);
+      saveTaskPrimary("notes", id);
+    }
+  }
+  function row(task: AiTask, name: string, value: string | null) {
+    return (
+      <label className="ef-task-primary-row">
+        <span>{name}</span>
+        <select
+          aria-label={`${name}首选模型`}
+          value={value ?? ""}
+          onChange={(e) => select(task, e.target.value || null)}
+        >
+          <option value="">跟随全局回退顺序</option>
+          {providers.map((provider) => (
+            <option key={provider.id} value={provider.id}>
+              {provider.label}
+              {provider.model ? `（${provider.model}）` : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (!providers.length) {
+    return (
+      <div className="ef-task-primary">
+        <p className="ef-task-primary-note">配置可用的 AI 服务后，可分别为元数据补全与笔记起草选择首选模型。</p>
+      </div>
+    );
+  }
+  return (
+    <div className="ef-task-primary">
+      <p className="ef-task-primary-note">
+        两类任务可分别选首选模型；回退链 = 首选之后按上方全局顺序。浏览器预览端按此顺序请求，桌面端的实际请求顺序由后端执行。
+      </p>
+      {row("meta", "补全论文信息", meta)}
+      <small>当前：{labelOf(meta)}；回退：其余按全局顺序</small>
+      {row("notes", "起草阅读笔记", notes)}
+      <small>当前：{labelOf(notes)}；回退：其余按全局顺序</small>
+    </div>
   );
 }

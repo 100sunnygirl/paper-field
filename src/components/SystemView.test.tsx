@@ -11,6 +11,7 @@ vi.mock("../lib/repo", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/repo")>();
   return { repo: { ...actual.repo, pdfCount: vi.fn(async () => { throw new Error("no engine in jsdom"); }) } };
 });
+import { repo } from "../lib/repo";
 import { SystemView } from "./SystemView";
 import * as mineruModule from "../lib/mineru";
 import * as updater from "../lib/updater";
@@ -138,6 +139,33 @@ describe("SystemView · MinerU 三源卡片", () => {
     expect(screen.getByText("尚未启用任何解析源，导入将只入库、不解析。")).toBeInTheDocument();
   });
 
+  it("五态：已启用但尚未探测时提示「尚未探测」，不再直接判不可用", () => {
+    useField.setState({ mineru: mineruState(), effectiveProvider: null, mineruHealth: [], mineruProbing: false });
+    render(<SystemView />);
+    expect(screen.getByText(/已启用解析源，尚未探测/)).toBeInTheDocument();
+    expect(screen.queryByText(/已启用的解析源均未通过探测/)).toBeNull();
+  });
+
+  it("五态：全局探测进行中（启动 / 保存触发）状态条显示探测中", () => {
+    useField.setState({ mineru: mineruState(), effectiveProvider: null, mineruHealth: [], mineruProbing: true });
+    render(<SystemView />);
+    expect(screen.getByText("正在探测各解析源…")).toBeInTheDocument();
+    expect(screen.queryByText(/尚未探测/)).toBeNull();
+  });
+
+  it("五态：显示最近一次探测时间", () => {
+    const at = new Date();
+    at.setHours(9, 5, 0, 0);
+    useField.setState({
+      mineru: mineruState(),
+      effectiveProvider: "local",
+      mineruProbedAt: at.getTime(),
+      mineruHealth: healths([["local", true, "doclib 可达"]]),
+    });
+    render(<SystemView />);
+    expect(screen.getByText(/上次探测 今天 09:05/)).toBeInTheDocument();
+  });
+
   it("探测成功的源显示延迟毫秒数", () => {
     useField.setState({
       mineru: mineruState(),
@@ -146,6 +174,98 @@ describe("SystemView · MinerU 三源卡片", () => {
     });
     render(<SystemView />);
     expect(screen.getByText(/doclib 可达/)).toHaveTextContent("15ms");
+  });
+});
+
+describe("SystemView · MinerU 一键自检与试解析引导", () => {
+  beforeEach(() => {
+    useField.setState(useField.getInitialState(), true);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("一键自检逐个测试已启用的源并汇总跳过数", async () => {
+    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
+    const spy = vi.spyOn(mineruModule, "testMineru").mockResolvedValue("连接正常");
+    render(<SystemView />);
+    fireEvent.click(screen.getByRole("button", { name: "一键自检" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
+    for (const provider of ["local", "ssh", "api"]) {
+      expect(spy).toHaveBeenCalledWith(provider);
+    }
+    expect(await screen.findByText(/三个源都已逐个测试/)).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("未启用任何源：自检给配置指引而不是空转", async () => {
+    useField.setState({ mineru: mineruState({ configured: false, local: { enabled: false, socketPath: "~/.mineru/doclib.sock" }, ssh: { ...DEFAULT_MINERU.ssh }, api: { ...DEFAULT_MINERU.api } }) });
+    render(<SystemView />);
+    fireEvent.click(screen.getByRole("button", { name: "一键自检" }));
+    expect(await screen.findByText(/尚未启用任何解析源：先在下方勾选/)).toBeInTheDocument();
+  });
+
+  it("测试失败时在卡片上给出修复建议", async () => {
+    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
+    const spy = vi.spyOn(mineruModule, "testMineru").mockRejectedValue(new Error("Token 无效或已过期"));
+    render(<SystemView />);
+    const apiCard = screen.getByRole("region", { name: "官方 API" });
+    fireEvent.click(within(apiCard).getByRole("button", { name: "测试连接" }));
+    expect(await within(apiCard).findByText(/建议：到 mineru\.net 重新获取 Token/)).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("测试成功后提供「用一篇 PDF 试解析」，点击提交最早一篇", async () => {
+    const saveMineruSettings = vi.fn(async (_input: MineruSaveInput, _options?: { deferJobs?: boolean }) => undefined);
+    useField.setState({
+      mineru: mineruState(),
+      effectiveProvider: "local",
+      saveMineruSettings,
+      tryParseOnePaper: vi.fn(async () => undefined),
+    });
+    const listPendingMineru = vi.spyOn(repo, "listPendingMineru").mockResolvedValue(["p-earliest", "p-later"]);
+    vi.spyOn(mineruModule, "testMineru").mockResolvedValue("连接正常");
+    render(<SystemView />);
+    // 与既有 deferJobs 流程一致：先改脏一个字段（测试连接会先落盘），成功后给试解析引导。
+    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
+    fireEvent.change(within(ssh).getByLabelText("主机"), { target: { value: "new-imac" } });
+    fireEvent.click(within(ssh).getByRole("button", { name: "测试连接" }));
+    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析源" }).closest("article") as HTMLElement;
+    expect(await within(block).findByText(/未自动续跑解析/)).toBeInTheDocument();
+    fireEvent.click(within(block).getByRole("button", { name: "用一篇 PDF 试解析" }));
+    await waitFor(() => expect(listPendingMineru).toHaveBeenCalled());
+    expect(useField.getState().tryParseOnePaper).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SystemView · 页码范围为公共设置", () => {
+  beforeEach(() => {
+    useField.setState(useField.getInitialState(), true);
+    localStorage.clear();
+  });
+
+  it("只启用官方 API（无本地 / SSH）时页码范围同样可见，无需展开高级项", () => {
+    useField.setState({
+      mineru: mineruState({
+        local: { enabled: false, socketPath: "~/.mineru/doclib.sock" },
+        ssh: { ...DEFAULT_MINERU.ssh, enabled: false },
+      }),
+      effectiveProvider: "api",
+    });
+    render(<SystemView />);
+    expect(screen.getByLabelText("页码范围")).toBeInTheDocument();
+    // 解析档位仍只在本地 / SSH 启用时出现。
+    expect(screen.queryByLabelText("解析档位")).toBeNull();
+  });
+
+  it("页码范围标注各源接受的写法", () => {
+    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
+    render(<SystemView />);
+    expect(screen.getByText(/官方 API 非 all 时随提交带上 page_ranges/)).toBeInTheDocument();
+    expect(screen.getByText(/在取回全文时按该范围截取/)).toBeInTheDocument();
   });
 });
 
@@ -436,8 +556,12 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     fireEvent.click(within(first).getByRole("button", { name: "获取模型列表" }));
     expect(await within(first).findByText(/已获取 2 个模型/)).toBeInTheDocument();
     expect(fetchMock.mock.calls[0]![0]).toBe("https://api.deepseek.com/v1/models");
-    fireEvent.click(within(first).getByRole("button", { name: "展开模型列表" }));
-    const options = within(within(first).getByRole("listbox", { name: "候选模型" }))
+    const toggle = within(first).getByRole("button", { name: "展开模型列表" });
+    // 按钮用 mousedown preventDefault 保住输入框焦点，否则 blur 会立刻把列表关掉。
+    fireEvent.mouseDown(toggle);
+    fireEvent.click(toggle);
+    const list = await within(first).findByRole("listbox", { name: "候选模型" });
+    const options = within(list)
       .getAllByRole("option")
       .map((option) => option.textContent);
     // 拉取列表由 lib 侧排序（chat 在 coder 前），∪ 预设推荐去重后追加 reasoner。
@@ -703,6 +827,7 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
         "密钥与令牌",
         "数据导出",
         "备份与恢复",
+        "领域回收站",
         "快捷键",
         "软件更新",
         "MinerU 解析源",
@@ -710,7 +835,7 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
         "运行日志",
       ]);
       // 每张卡片都带锚点 id
-      for (const id of ["setup", "llm", "secrets", "export", "backup", "shortcuts", "update", "mineru", "biblio", "logs"]) {
+      for (const id of ["setup", "llm", "secrets", "export", "backup", "domain-trash", "shortcuts", "update", "mineru", "biblio", "logs"]) {
         expect(document.getElementById(`settings-${id}`)).not.toBeNull();
       }
       fireEvent.click(within(nav).getByRole("link", { name: "备份与恢复" }));
@@ -1443,5 +1568,81 @@ describe("SystemView · 设置读取失败提示", () => {
     render(<SystemView />);
     const alerts = screen.queryAllByRole("alert").map((a) => a.textContent ?? "");
     expect(alerts.filter((t) => t.includes("设置文件无法读取"))).toHaveLength(0);
+  });
+});
+
+describe("自动补全开关与待处理篇数预览", () => {
+  it("显示开关与待补全篇数；切换写进本机记忆", async () => {
+    localStorage.removeItem("paper-field.auto-backfill");
+    const listReady = vi.spyOn(repo, "listReadyForMeta").mockResolvedValue(["p1", "p2", "p3"]);
+    // 配置可用（hasKey 的启用提供商）时开关行显示篇数预览与自动排队说明。
+    useField.setState({
+      settings: {
+        version: 2,
+        usage: {},
+        providers: [llmProviderViews()[0]!],
+      },
+    });
+    render(<SystemView />);
+    const checkbox = await screen.findByRole("checkbox", { name: "自动补全旧论文" });
+    expect(checkbox).toBeChecked();
+    const info = await screen.findByText(/当前待补全/);
+    expect(info.textContent).toContain("3 篇");
+
+    fireEvent.click(checkbox);
+    expect(localStorage.getItem("paper-field.auto-backfill")).toBe("0");
+    expect(screen.getByText(/关闭后仍可单篇/)).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    expect(localStorage.getItem("paper-field.auto-backfill")).toBeNull();
+    listReady.mockRestore?.();
+  });
+
+  it("篇数读不到时显示省略号占位，不阻塞开关", async () => {
+    localStorage.setItem("paper-field.auto-backfill", "0");
+    const listReady = vi.spyOn(repo, "listReadyForMeta").mockRejectedValue(new Error("no engine"));
+    useField.setState({
+      settings: {
+        version: 2,
+        usage: {},
+        providers: [llmProviderViews()[0]!],
+      },
+    });
+    render(<SystemView />);
+    const checkbox = await screen.findByRole("checkbox", { name: "自动补全旧论文" });
+    expect(checkbox).not.toBeChecked();
+    const info = await screen.findByText(/当前待补全/);
+    expect(info.textContent).toContain("… 篇");
+    localStorage.removeItem("paper-field.auto-backfill");
+    listReady.mockRestore?.();
+  });
+});
+
+describe("任务模型分配（元数据/笔记分别选模型）", () => {
+  it("为两类任务分别选择首选模型并写进本机记忆；可恢复跟随全局", async () => {
+    localStorage.removeItem("paper-field.task-primary.meta");
+    localStorage.removeItem("paper-field.task-primary.notes");
+    useField.setState({
+      settings: {
+        version: 2,
+        usage: {},
+        providers: [
+          { id: "p-1", presetId: "deepseek", label: "DeepSeek", baseUrl: "u", model: "m1", enabled: true, hasKey: true, requiresKey: true },
+          { id: "p-2", presetId: null, label: "Kimi", baseUrl: "u", model: "m2", enabled: true, hasKey: true, requiresKey: true },
+        ],
+      },
+    });
+    render(<SystemView />);
+    const metaSelect = screen.getByLabelText("补全论文信息首选模型");
+    const notesSelect = screen.getByLabelText("起草阅读笔记首选模型");
+    expect(metaSelect).toHaveValue("");
+    fireEvent.change(metaSelect, { target: { value: "p-2" } });
+    fireEvent.change(notesSelect, { target: { value: "p-1" } });
+    expect(localStorage.getItem("paper-field.task-primary.meta")).toBe("p-2");
+    expect(localStorage.getItem("paper-field.task-primary.notes")).toBe("p-1");
+    // 恢复跟随全局。
+    fireEvent.change(metaSelect, { target: { value: "" } });
+    expect(localStorage.getItem("paper-field.task-primary.meta")).toBeNull();
+    localStorage.removeItem("paper-field.task-primary.notes");
   });
 });

@@ -1,8 +1,10 @@
-import { ConflictError, getEngine, type BatchStep } from "./engine";
+import { captureDomainDelete, capturePaperDelete, restoreDeleteUndo, type DeleteUndoEntry } from "./deleteUndo";
+import { ConflictError, getEngine, type BatchStep, type SqlEngine } from "./engine";
 import { planPreparedMeta } from "./mergeMeta";
 import { seedIfEmpty } from "./seed";
 import type {
   Domain,
+  DomainCensus,
   DraftedNotes,
   FieldProviders,
   FieldSource,
@@ -13,6 +15,7 @@ import type {
   Lab,
   MineruStatus,
   LlmJob,
+  MetaField,
   NoteBlock,
   NoteKind,
   OpenSource,
@@ -23,7 +26,7 @@ import type {
   PreparedMeta,
   ReadingStatus,
 } from "./types";
-import { NOTE_KINDS } from "./types";
+import { NOTE_DISPLAY_ORDER, NOTE_KINDS } from "./types";
 import { safeHttpUrl, withDefaultScheme } from "./urls";
 import { isTauri, nowIso, parseJsonArray, uid } from "./util";
 
@@ -65,6 +68,8 @@ interface PaperRow {
   mineru_provider?: string | null;
   mineru_cred_fingerprint?: string | null;
   mineru_job_id?: string | null;
+  notes_revised_at?: string | null;
+  notes_filled?: number;
   tags: string;
   labs: string;
   field_sources?: string | null;
@@ -121,7 +126,9 @@ interface JobRow {
   domain_code?: string;
 }
 
-const PAPER_LIST_SQL = `
+/** 论文列表共用 SELECT：extraColumns 让个别查询附带自己的派生列（归档的最近改笔记时间）。 */
+function paperListSql(extraColumns = ""): string {
+  return `
   SELECT p.*,
          d.name AS domain_name,
          d.code AS domain_code,
@@ -129,10 +136,18 @@ const PAPER_LIST_SQL = `
             JOIN authors a ON a.id = pa.author_id
            WHERE pa.paper_id = p.id
            ORDER BY pa.sort_order ASC LIMIT 1) AS first_author,
-         (SELECT COUNT(*) FROM paper_authors pa WHERE pa.paper_id = p.id) AS author_count
+         (SELECT COUNT(*) FROM paper_authors pa WHERE pa.paper_id = p.id) AS author_count${extraColumns}
     FROM papers p
     JOIN domains d ON d.id = p.domain_id
 `;
+}
+
+const PAPER_LIST_SQL = paperListSql();
+
+/** 归档专用的派生列：最近改笔记时间 + 已写笔记块数（只挂在归档查询上，其他列表不碰 notes 表）。 */
+const ARCHIVE_NOTES_COLUMN = `,
+         (SELECT MAX(n.revised_at) FROM notes n WHERE n.paper_id = p.id) AS notes_revised_at,
+         (SELECT COUNT(*) FROM notes n WHERE n.paper_id = p.id AND TRIM(n.content) != '') AS notes_filled`;
 
 // 三种模式（现场 / 归档 / 入库）与跨域搜索共用的匹配条件：
 // 标题、中文标题、摘要、期刊、DOI、arXiv、标签、实验室 JSON 文本 + 作者名。
@@ -156,6 +171,16 @@ function searchParams(like: string): unknown[] {
   return [like, like, like, like, like, like, like, like, like];
 }
 
+/** 命中片段：在 content 里定位 q（不区分大小写）并截取前后各约 24 字。 */
+export function hitSnippet(content: string, q: string, radius = 24): string {
+  const flat = content.replace(/\s+/g, " ").trim();
+  const at = flat.toLowerCase().indexOf(q.trim().toLowerCase());
+  if (!q.trim() || at < 0) return flat.slice(0, radius * 2);
+  const start = Math.max(0, at - radius);
+  const end = Math.min(flat.length, at + q.trim().length + radius);
+  return `${start > 0 ? "…" : ""}${flat.slice(start, end).trim()}${end < flat.length ? "…" : ""}`;
+}
+
 function mapDomain(row: DomainRow): Domain {
   return {
     id: row.id,
@@ -165,6 +190,53 @@ function mapDomain(row: DomainRow): Domain {
     sortOrder: row.sort_order,
     createdAt: row.created_at,
   };
+}
+
+/**
+ * 领域附加字段（关键问题 / 强调色）存在 app_meta 的一个 JSON 键里：不动 domains 表
+ * 结构（schema 版本与桌面端恢复逻辑锁步），且随数据库一起进备份、跨设备保留。
+ */
+const DOMAIN_EXTRA_KEY = "domain-extra";
+
+export interface DomainExtraPatch {
+  keyQuestion?: string | null;
+  accent?: string | null;
+}
+
+type DomainExtras = Record<string, DomainExtraPatch>;
+
+async function readDomainExtras(engine: SqlEngine): Promise<DomainExtras> {
+  const rows = await engine.select<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = ?",
+    [DOMAIN_EXTRA_KEY],
+  );
+  const raw = rows[0]?.value;
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as DomainExtras) : {};
+  } catch {
+    return {};
+  }
+}
+
+function applyDomainExtra(domain: Domain, extra: DomainExtraPatch | undefined): Domain {
+  // 总是归一化出两个可选字段（空一律为 null），调用方不区分 undefined / null。
+  return {
+    ...domain,
+    keyQuestion:
+      typeof extra?.keyQuestion === "string" && extra.keyQuestion.trim() ? extra.keyQuestion.trim() : null,
+    accent: typeof extra?.accent === "string" && extra.accent.trim() ? extra.accent.trim() : null,
+  };
+}
+
+/** 读出全部领域（含附加字段）。 */
+async function domainsWithExtras(engine: SqlEngine, where = ""): Promise<Domain[]> {
+  const rows = await engine.select<DomainRow>(
+    `SELECT * FROM domains ${where} ORDER BY sort_order ASC, created_at ASC`,
+  );
+  const extras = await readDomainExtras(engine);
+  return rows.map((row) => applyDomainExtra(mapDomain(row), extras[row.id]));
 }
 
 function mapPaper(row: PaperRow): Paper {
@@ -208,6 +280,42 @@ function mapPaper(row: PaperRow): Paper {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+
+/**
+ * 回收站重插 papers 行：直接按「SELECT * 行对象的键」生成列清单（键序即快照时的
+ * 表列序），与当前库的实际列自然一致，不手工维护列清单。
+ */
+function paperInsertStep(row: Record<string, unknown>): BatchStep {
+  const columns = Object.keys(row);
+  return {
+    sql: `INSERT OR IGNORE INTO papers (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    params: columns.map((column) => row[column] ?? null),
+  };
+}
+
+/** 把领域附加字段的一个补丁合并进 app_meta 的 JSON 键（读-合-写，单键低频操作）。 */
+async function writeDomainExtra(engine: SqlEngine, id: string, patch: DomainExtraPatch): Promise<void> {
+  const extras = await readDomainExtras(engine);
+  const current = extras[id] ?? {};
+  const next: DomainExtraPatch = { ...current };
+  for (const key of Object.keys(patch) as Array<keyof DomainExtraPatch>) {
+    const value = patch[key];
+    next[key] = value && typeof value === "string" && value.trim() ? value.trim() : null;
+  }
+  // accent 可能未定义（undefined）：用真值判断，两者都空才删条目。
+  if (!next.keyQuestion && !next.accent) delete extras[id];
+  else extras[id] = next;
+  // 全空时顺手删掉键，app_meta 不残留 "{}" 空行。
+  if (Object.keys(extras).length) {
+    await engine.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)", [
+      DOMAIN_EXTRA_KEY,
+      JSON.stringify(extras),
+    ]);
+  } else {
+    await engine.execute("DELETE FROM app_meta WHERE key = ?", [DOMAIN_EXTRA_KEY]);
+  }
 }
 
 function titleFromPdf(path: string): string {
@@ -280,6 +388,8 @@ function mapListItem(row: PaperRow): PaperListItem {
     authorCount: Number(row.author_count ?? 0),
     domainName: row.domain_name ?? "",
     domainCode: row.domain_code ?? "",
+    notesRevisedAt: row.notes_revised_at ?? null,
+    notesFilled: row.notes_filled == null ? undefined : Number(row.notes_filled),
   };
 }
 
@@ -375,19 +485,58 @@ export const repo = {
 
   async listDomains(): Promise<Domain[]> {
     const engine = await getEngine();
-    const rows = await engine.select<DomainRow>(
-      "SELECT * FROM domains ORDER BY sort_order ASC, created_at ASC",
+    return domainsWithExtras(engine);
+  },
+
+  /** 各领域论文概览（总数 / 三态 / 最近已读 / 最近活跃 / 本周新增）：一次 GROUP BY 读全。 */
+  async domainCensus(): Promise<DomainCensus[]> {
+    const engine = await getEngine();
+    const weekSince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const rows = await engine.select<{
+      domain_id: string;
+      total: number;
+      unread: number;
+      reading: number;
+      read: number;
+      last_read_at: string | null;
+      last_activity_at: string | null;
+      week_count: number;
+    }>(
+      `SELECT domain_id,
+              COUNT(*) AS total,
+              SUM(CASE WHEN reading_status = 'unread' THEN 1 ELSE 0 END) AS unread,
+              SUM(CASE WHEN reading_status = 'reading' THEN 1 ELSE 0 END) AS reading,
+              SUM(CASE WHEN reading_status = 'read' THEN 1 ELSE 0 END) AS read,
+              MAX(read_at) AS last_read_at,
+              MAX(updated_at) AS last_activity_at,
+              SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS week_count
+         FROM papers
+        GROUP BY domain_id`,
+      [weekSince],
     );
-    return rows.map(mapDomain);
+    return rows.map((row) => ({
+      domainId: row.domain_id,
+      total: Number(row.total ?? 0),
+      unread: Number(row.unread ?? 0),
+      reading: Number(row.reading ?? 0),
+      read: Number(row.read ?? 0),
+      lastReadAt: row.last_read_at ?? null,
+      lastActivityAt: row.last_activity_at ?? null,
+      weekCount: Number(row.week_count ?? 0),
+    }));
   },
 
   async getDomain(id: string): Promise<Domain | null> {
     const engine = await getEngine();
     const rows = await engine.select<DomainRow>("SELECT * FROM domains WHERE id = ?", [id]);
-    return rows[0] ? mapDomain(rows[0]) : null;
+    if (!rows[0]) return null;
+    const extras = await readDomainExtras(engine);
+    return applyDomainExtra(mapDomain(rows[0]), extras[id]);
   },
 
-  async createDomain(input: { name: string; code: string; summary?: string }): Promise<Domain> {
+  async createDomain(
+    input: { name: string; code: string; summary?: string; keyQuestion?: string | null; accent?: string | null },
+  ): Promise<Domain> {
     const engine = await getEngine();
     const existing = await engine.select<{ max_order: number | null }>(
       "SELECT MAX(sort_order) AS max_order FROM domains",
@@ -399,6 +548,8 @@ export const repo = {
       // 短码可选：留空时按排序自动生成（D-01 递增），保证界面恒有短码可显示。
       code: domainCodeOf(input.code, sortOrder),
       summary: input.summary?.trim() || null,
+      keyQuestion: input.keyQuestion?.trim() || null,
+      accent: input.accent?.trim() || null,
       sortOrder,
       createdAt: nowIso(),
     };
@@ -406,10 +557,19 @@ export const repo = {
       "INSERT INTO domains (id, name, code, summary, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       [domain.id, domain.name, domain.code, domain.summary, domain.sortOrder, domain.createdAt],
     );
+    if (domain.keyQuestion || domain.accent) {
+      await writeDomainExtra(engine, domain.id, {
+        keyQuestion: domain.keyQuestion,
+        accent: domain.accent,
+      });
+    }
     return domain;
   },
 
-  async updateDomain(id: string, input: { name: string; code: string; summary?: string }): Promise<void> {
+  async updateDomain(
+    id: string,
+    input: { name: string; code: string; summary?: string; keyQuestion?: string | null; accent?: string | null },
+  ): Promise<void> {
     const engine = await getEngine();
     const code = domainCodeOf(input.code, 0);
     // 编辑时清空短码 → 保留原短码而不是写空串，列表/标题处恒有值。
@@ -424,6 +584,24 @@ export const repo = {
       input.summary?.trim() || null,
       id,
     ]);
+    if (input.keyQuestion !== undefined || input.accent !== undefined) {
+      await writeDomainExtra(engine, id, {
+        ...(input.keyQuestion !== undefined ? { keyQuestion: input.keyQuestion?.trim() || null } : {}),
+        ...(input.accent !== undefined ? { accent: input.accent?.trim() || null } : {}),
+      });
+    }
+  },
+
+  /** 手动排序：把给定顺序写回 sort_order（1 起连续编号，同一事务）。 */
+  async reorderDomains(orderedIds: string[]): Promise<void> {
+    if (!orderedIds.length) return;
+    const engine = await getEngine();
+    await engine.batch(
+      orderedIds.map((id, index) => ({
+        sql: "UPDATE domains SET sort_order = ? WHERE id = ?",
+        params: [index + 1, id],
+      })),
+    );
   },
 
   async deleteDomain(id: string): Promise<void> {
@@ -457,6 +635,41 @@ export const repo = {
     return rows.map(mapListItem);
   },
 
+  /**
+   * 结构化检索（tag:/domain:/year: 前缀，可组合 + 自由文本）。
+   * domain: 同时匹配领域名称与短码；tag: 精确匹配标签；year: 匹配年份。
+   */
+  async searchStructured(
+    query: { tags: string[]; domains: string[]; years: number[]; text: string },
+  ): Promise<PaperListItem[]> {
+    const engine = await getEngine();
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    for (const tag of query.tags) {
+      clauses.push("EXISTS (SELECT 1 FROM json_each(p.tags) WHERE json_each.value = ?)");
+      params.push(tag);
+    }
+    for (const domain of query.domains) {
+      clauses.push("(d.name LIKE ? ESCAPE '\\' OR d.code LIKE ? ESCAPE '\\')");
+      const like = likePattern(domain);
+      params.push(like, like);
+    }
+    for (const year of query.years) {
+      clauses.push("p.year = ?");
+      params.push(year);
+    }
+    if (query.text.trim()) {
+      clauses.push(PAPER_SEARCH_MATCH_SQL);
+      params.push(...searchParams(likePattern(query.text.trim())));
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = await engine.select<PaperRow>(
+      `${PAPER_LIST_SQL} ${where} ORDER BY p.updated_at DESC`,
+      params,
+    );
+    return rows.map(mapListItem);
+  },
+
   async searchAll(search: string): Promise<PaperListItem[]> {
     const engine = await getEngine();
     const q = search.trim();
@@ -474,6 +687,10 @@ export const repo = {
   async listArchive(filter: {
     search?: string;
     openSource?: OpenSource | "all";
+    /** 搜索范围扩展：把「我的笔记」内容也纳入匹配（与元数据命中取并集）。 */
+    searchNotes?: boolean;
+    /** 搜索范围扩展：把 MinerU 解析全文也纳入匹配。 */
+    searchFulltext?: boolean;
   }): Promise<PaperListItem[]> {
     const engine = await getEngine();
     const clauses = ["p.reading_status = 'read'"];
@@ -484,11 +701,23 @@ export const repo = {
     }
     if (filter.search?.trim()) {
       const like = likePattern(filter.search.trim());
-      clauses.push(PAPER_SEARCH_MATCH_SQL);
+      // 范围开关把笔记 / 解析全文以 EXISTS 并进匹配条件（与元数据命中取并集）。
+      const parts = [PAPER_SEARCH_MATCH_SQL];
+      if (filter.searchNotes) {
+        parts.push(`EXISTS (SELECT 1 FROM notes n WHERE n.paper_id = p.id AND n.content LIKE ? ESCAPE '\\')`);
+      }
+      if (filter.searchFulltext) {
+        parts.push(
+          `EXISTS (SELECT 1 FROM paper_parse m WHERE m.paper_id = p.id AND m.markdown LIKE ? ESCAPE '\\')`,
+        );
+      }
+      clauses.push(parts.length > 1 ? `(${parts.join(" OR ")})` : PAPER_SEARCH_MATCH_SQL);
       params.push(...searchParams(like));
+      if (filter.searchNotes) params.push(like);
+      if (filter.searchFulltext) params.push(like);
     }
     const rows = await engine.select<PaperRow>(
-      `${PAPER_LIST_SQL} WHERE ${clauses.join(" AND ")} ORDER BY IFNULL(p.read_at, p.updated_at) DESC`,
+      `${paperListSql(ARCHIVE_NOTES_COLUMN)} WHERE ${clauses.join(" AND ")} ORDER BY IFNULL(p.read_at, p.updated_at) DESC`,
       params,
     );
     return rows.map(mapListItem);
@@ -516,6 +745,61 @@ export const repo = {
       searchParams(like),
     );
     return rows.map(mapListItem);
+  },
+
+  /**
+   * 笔记命中片段：在给定论文里找第一块包含 q 的笔记（按展示顺序优先），
+   * 返回命中的块类型与前后文片段（归档搜索范围「含笔记」的行内展示）。
+   */
+  async noteHitExcerpts(
+    q: string,
+    paperIds: string[],
+  ): Promise<Array<{ paperId: string; kind: NoteKind; snippet: string }>> {
+    const unique = [...new Set(paperIds)].filter(Boolean);
+    const query = q.trim();
+    if (!query || !unique.length) return [];
+    const engine = await getEngine();
+    const like = likePattern(query);
+    const priority = new Map(NOTE_DISPLAY_ORDER.map((kind, index) => [kind, index]));
+    const first = new Map<string, { paperId: string; kind: NoteKind; snippet: string }>();
+    for (let start = 0; start < unique.length; start += 400) {
+      const chunk = unique.slice(start, start + 400);
+      const rows = await engine.select<{ paper_id: string; kind: NoteKind; content: string }>(
+        `SELECT paper_id, kind, content FROM notes
+          WHERE content LIKE ? ESCAPE '\\'
+            AND paper_id IN (${chunk.map(() => "?").join(", ")})`,
+        [like, ...chunk],
+      );
+      for (const row of rows) {
+        const current = first.get(row.paper_id);
+        const candidate = { paperId: row.paper_id, kind: row.kind, snippet: hitSnippet(row.content, query) };
+        if (!current || (priority.get(candidate.kind) ?? 99) < (priority.get(current.kind) ?? 99)) {
+          first.set(row.paper_id, candidate);
+        }
+      }
+    }
+    return [...first.values()];
+  },
+
+  /** 解析全文命中片段：给定论文里 MinerU 全文包含 q 时返回前后文片段。 */
+  async fulltextHitExcerpts(q: string, paperIds: string[]): Promise<Array<{ paperId: string; snippet: string }>> {
+    const unique = [...new Set(paperIds)].filter(Boolean);
+    const query = q.trim();
+    if (!query || !unique.length) return [];
+    const engine = await getEngine();
+    const like = likePattern(query);
+    const out: Array<{ paperId: string; snippet: string }> = [];
+    for (let start = 0; start < unique.length; start += 400) {
+      const chunk = unique.slice(start, start + 400);
+      const rows = await engine.select<{ paper_id: string; markdown: string }>(
+        `SELECT paper_id, markdown FROM paper_parse
+          WHERE markdown LIKE ? ESCAPE '\\'
+            AND paper_id IN (${chunk.map(() => "?").join(", ")})`,
+        [like, ...chunk],
+      );
+      for (const row of rows) out.push({ paperId: row.paper_id, snippet: hitSnippet(row.markdown, query) });
+    }
+    return out;
   },
 
   async getPaper(id: string): Promise<PaperDetail | null> {
@@ -591,6 +875,68 @@ export const repo = {
        SELECT pdf_original_path AS path FROM papers WHERE pdf_original_path IS NOT NULL AND pdf_original_path != ''`,
     );
     return rows.map((row) => row.path);
+  },
+
+  /**
+   * 导入去重用的全库轻量引用：每篇论文的标题 / 标识符 / 所属领域 / PDF 路径。
+   * 导入预览用它做两件事——按路径定位「已在库中」的原条目（省逐条查询），
+   * 以及 DOI/arXiv/标题的跨领域重复候选（同一论文换文件名/路径也能对上）。
+   */
+  async paperRefsForDedup(): Promise<
+    Array<{
+      id: string;
+      title: string;
+      titleZh: string | null;
+      arxivId: string | null;
+      doi: string | null;
+      domainId: string;
+      domainName: string;
+      pdfPath: string | null;
+      pdfOriginalPath: string | null;
+    }>
+  > {
+    const engine = await getEngine();
+    const rows = await engine.select<PaperRow>(PAPER_LIST_SQL);
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      titleZh: row.title_zh ?? null,
+      arxivId: row.arxiv_id ?? null,
+      doi: row.doi ?? null,
+      domainId: row.domain_id,
+      domainName: row.domain_name ?? "",
+      pdfPath: row.pdf_path ?? null,
+      pdfOriginalPath: row.pdf_original_path ?? null,
+    }));
+  },
+
+  /**
+   * 为已有论文补充本地 PDF：把文库副本路径写进 pdf_path / pdf_original_path。
+   * 论文已有关联 PDF 时不替换（返回 has-pdf，由调用方解释）；原本没有 PDF 的论文
+   * 顺带进入待解析（mineru_status 仍为空时记 pending，由既有解析队列接手）。
+   */
+  async attachPdfToPaper(
+    paperId: string,
+    adopted: { libraryPath: string; originalPath: string },
+  ): Promise<"attached" | "has-pdf"> {
+    const engine = await getEngine();
+    const rows = await engine.select<PaperRow>("SELECT * FROM papers WHERE id = ?", [paperId]);
+    const paper = rows[0];
+    if (!paper) throw new Error("论文不存在");
+    if (paper.pdf_path && paper.pdf_path.trim()) return "has-pdf";
+    const at = nowIso();
+    await engine.batch([
+      {
+        sql: `UPDATE papers
+              SET pdf_path = ?, pdf_original_path = ?,
+                  mineru_status = COALESCE(mineru_status, 'pending'),
+                  updated_at = ?
+              WHERE id = ?`,
+        params: [adopted.libraryPath, adopted.originalPath, at, paperId],
+        expect: "one",
+      },
+    ]);
+    return "attached";
   },
 
   /** 库内带 PDF 的论文数（设置页备份预检显示用）。 */
@@ -813,6 +1159,40 @@ export const repo = {
     await engine.execute("DELETE FROM papers WHERE id = ?", [id]);
   },
 
+  // ---- 删除的限时撤销：应用层快照入口（快照/恢复的实现见 lib/deleteUndo.ts） ----
+
+  async snapshotPapersForUndo(paperIds: string[], label: string): Promise<DeleteUndoEntry> {
+    return capturePaperDelete(paperIds, label);
+  },
+
+  async snapshotDomainForUndo(domainId: string, label: string): Promise<DeleteUndoEntry> {
+    return captureDomainDelete(domainId, label);
+  },
+
+  async restoreDeleted(entry: DeleteUndoEntry): Promise<void> {
+    await restoreDeleteUndo(entry);
+  },
+
+  /**
+   * 为已有论文关联 / 替换本机 PDF（编辑对话框「关联/替换文件」与拖入正文舞台共用）。
+   * 文件先经 adoptManualPdf 复制进文库；这里只写路径。从未解析过的论文补 pending，
+   * 让批量解析入口能看到它。
+   */
+  async attachPdf(paperId: string, pdf: { libraryPath: string; originalPath: string }): Promise<void> {
+    const engine = await getEngine();
+    await engine.batch([
+      {
+        sql: `UPDATE papers
+               SET pdf_path = ?, pdf_original_path = ?,
+                   mineru_status = COALESCE(mineru_status, 'pending'),
+                   updated_at = ?
+             WHERE id = ?`,
+        params: [pdf.libraryPath, pdf.originalPath, nowIso(), paperId],
+        expect: "one",
+      },
+    ]);
+  },
+
   async deletePapers(ids: string[]): Promise<void> {
     // 同 deletePaper（触发器级联），按 500 个分块：一条 IN (…) 的绑定参数
     // 不能超过 SQLite 的变量上限，整库勾选删除时单语句会炸。
@@ -826,6 +1206,84 @@ export const repo = {
       steps.push({ sql: `DELETE FROM papers WHERE id IN (${placeholders})`, params: chunk });
     }
     await engine.batch(steps);
+  },
+
+  /** 批量移动：把多篇论文改到同一领域（同一事务；IN 列表按 500 分块）。 */
+  async movePapers(ids: string[], domainId: string): Promise<void> {
+    if (!ids.length) return;
+    const engine = await getEngine();
+    const at = nowIso();
+    const steps: BatchStep[] = [];
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const placeholders = chunk.map(() => "?").join(", ");
+      steps.push({
+        sql: `UPDATE papers SET domain_id = ?, updated_at = ? WHERE id IN (${placeholders})`,
+        params: [domainId, at, ...chunk],
+      });
+    }
+    await engine.batch(steps);
+  },
+
+  /** 这批论文现有哪些标签、各覆盖几篇（批量标签对话框的移除候选）。 */
+  async tagsOfPapers(ids: string[]): Promise<Array<{ tag: string; count: number }>> {
+    const unique = [...new Set(ids)].filter(Boolean);
+    if (!unique.length) return [];
+    const engine = await getEngine();
+    const counts = new Map<string, number>();
+    for (let start = 0; start < unique.length; start += 400) {
+      const chunk = unique.slice(start, start + 400);
+      const rows = await engine.select<{ tags: string }>(
+        `SELECT tags FROM papers WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+        chunk,
+      );
+      for (const row of rows) {
+        for (const tag of parseJsonArray<string>(row.tags, [])) {
+          counts.set(tag, (counts.get(tag) ?? 0) + 1);
+        }
+      }
+    }
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  },
+
+  /**
+   * 批量增删标签：与各篇现有 tags 合并 / 剔除后整批写回（同一事务）。
+   * 与单篇编辑同一口径：tags 来源记 user、bump meta_rev，AI 不会覆盖这些标签。
+   */
+  async applyTagsToPapers(ids: string[], tags: string[], mode: "add" | "remove"): Promise<void> {
+    const unique = [...new Set(ids)].filter(Boolean);
+    const wanted = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
+    if (!unique.length || !wanted.length) return;
+    const engine = await getEngine();
+    const at = nowIso();
+    const rows: Array<{ id: string; tags: string }> = [];
+    for (let start = 0; start < unique.length; start += 400) {
+      const chunk = unique.slice(start, start + 400);
+      rows.push(
+        ...(await engine.select<{ id: string; tags: string }>(
+          `SELECT id, tags FROM papers WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+          chunk,
+        )),
+      );
+    }
+    const steps: BatchStep[] = rows.map((row) => {
+      const current = parseJsonArray<string>(row.tags, []);
+      const next =
+        mode === "add"
+          ? [...new Set([...current, ...wanted])]
+          : current.filter((tag) => !wanted.includes(tag));
+      return {
+        sql: `UPDATE papers SET tags = ?,
+                field_sources = json_set(COALESCE(field_sources, '{}'), '$.tags', 'user'),
+                field_providers = json_remove(COALESCE(field_providers, '{}'), '$.tags'),
+                user_meta_touched = 1, meta_rev = meta_rev + 1, updated_at = ?
+              WHERE id = ?`,
+        params: [JSON.stringify(next), at, row.id],
+      };
+    });
+    if (steps.length) await engine.batch(steps);
   },
 
   async replaceAuthors(
@@ -912,6 +1370,11 @@ export const repo = {
       source?: FieldSource;
       jobId?: string;
       replaceApi?: boolean;
+      /**
+       * 字段级覆盖白名单（确认对话框逐项勾选）：只允许替换勾选的手动字段。
+       * 只收窄整批 overwrite 的作用面，不放宽；缺省沿用整批语义。
+       */
+      allowFields?: ReadonlySet<MetaField>;
       /** 与这次写入同一个事务提交的一步（通常是作业 → done）；它的前提不成立时整批不写。 */
       finish?: BatchStep;
     },
@@ -940,6 +1403,7 @@ export const repo = {
         source,
         ctx?.startedRev,
         ctx?.replaceApi ?? false,
+        ctx?.allowFields,
       );
       const at = nowIso();
       const sets: string[] = [];
@@ -1001,7 +1465,9 @@ export const repo = {
   /**
    * AI 起草的笔记逐块写入。`revs` 是作业开始（或用户确认覆盖）时每块的版本号：
    * 请求期间被用户改过的块版本号已变，整块跳过。不覆盖时用户改过的块一律保留。
-   * 返回被保留下来的块。
+   * `kinds` 限定这次只写哪些块（确认对话框逐项勾选的结果）；缺省 = 全部五块，
+   * 未列出的块既不写也不计入「被保留」的返回值。
+   * 返回本次请求范围内被保留下来的块。
    */
   async applyDraftedNotes(
     paperId: string,
@@ -1010,6 +1476,7 @@ export const repo = {
     revs?: Partial<Record<NoteKind, number>>,
     /** 与笔记同一个事务提交的一步（作业 → done）；作业已被取消时整批不写，返回 null。 */
     finish?: BatchStep,
+    kinds?: NoteKind[],
   ): Promise<NoteKind[] | null> {
     const engine = await getEngine();
     const paper = await engine.select<PaperRow>("SELECT * FROM papers WHERE id = ?", [paperId]);
@@ -1018,7 +1485,7 @@ export const repo = {
     const at = nowIso();
     const steps: BatchStep[] = [];
     const candidates: NoteKind[] = [];
-    for (const kind of NOTE_KINDS) {
+    for (const kind of kinds ?? NOTE_KINDS) {
       const block = blocks.find((row) => row.kind === kind);
       if (block) {
         if (block.user_edited && !overwrite) continue;
@@ -1047,7 +1514,7 @@ export const repo = {
       throw err;
     }
     const written = new Set(candidates.filter((_, index) => rows[index] > 0));
-    return NOTE_KINDS.filter((kind) => !written.has(kind));
+    return (kinds ?? NOTE_KINDS).filter((kind) => !written.has(kind));
   },
 
   /**
@@ -1235,6 +1702,227 @@ export const repo = {
     const engine = await getEngine();
     const rows = await engine.select<{ id: string }>("SELECT id FROM papers WHERE domain_id = ?", [domainId]);
     return rows.map((row) => row.id);
+  },
+
+  /** 删除确认的损失清单：领域内论文数 / 笔记数 / 已读数（一次聚合查询）。 */
+  async domainDeletionStats(domainId: string): Promise<{ papers: number; notes: number; read: number }> {
+    const engine = await getEngine();
+    const rows = await engine.select<{ papers: number; notes: number; read: number }>(
+      `SELECT
+         (SELECT COUNT(*) FROM papers WHERE domain_id = ?) AS papers,
+         (SELECT COUNT(*) FROM notes n JOIN papers p ON p.id = n.paper_id WHERE p.domain_id = ?) AS notes,
+         (SELECT COUNT(*) FROM papers WHERE domain_id = ? AND reading_status = 'read') AS read`,
+      [domainId, domainId, domainId],
+    );
+    const row = rows[0];
+    return {
+      papers: Number(row?.papers ?? 0),
+      notes: Number(row?.notes ?? 0),
+      read: Number(row?.read ?? 0),
+    };
+  },
+
+  // ---- 领域回收站（app_meta 快照方案，不动 schema 版本）----
+  //
+  // pf_domain_cascade 触发器在 DELETE 单语句内删光论文/笔记，无法在 SQL 层拦截；
+  // 升 schema 版本会破坏桌面端（restore.rs SCHEMA_VERSION=6 与 schema.ts 锁步，
+  // 拒绝恢复更新版本的库）。因此删除前把整域数据序列化为一份 JSON 快照存进
+  // app_meta（与库同文件：进备份、跨设备保留），30 天后过期。恢复时重建领域并
+  // 逐行重插论文/笔记/作者/链接，id 全部沿用，解析全文随论文行一起恢复。
+  /** 快照行类型（与各表列一一对应的小驼峰映射太宽，直接存原始行）。 */
+  async trashDomain(id: string): Promise<{ snapshotId: string; paperCount: number } | null> {
+    const engine = await getEngine();
+    const domains = await engine.select<DomainRow>("SELECT * FROM domains WHERE id = ?", [id]);
+    const domain = domains[0];
+    if (!domain) return null;
+    const papers = await engine.select<Record<string, unknown>>("SELECT * FROM papers WHERE domain_id = ?", [id]);
+    const notes: Record<string, unknown>[] = [];
+    const authors: Record<string, unknown>[] = [];
+    const links: Record<string, unknown>[] = [];
+    const parses: Record<string, unknown>[] = [];
+    const authorIds = new Set<string>();
+    for (const paper of papers) {
+      const paperId = String(paper.id);
+      notes.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM notes WHERE paper_id = ?", [paperId])));
+      parses.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_parse WHERE paper_id = ?", [paperId])));
+      const rows = await engine.select<{ author_id: string }>("SELECT author_id FROM paper_authors WHERE paper_id = ?", [paperId]);
+      for (const row of rows) authorIds.add(row.author_id);
+      links.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_authors WHERE paper_id = ?", [paperId])));
+    }
+    for (const authorId of authorIds) {
+      authors.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM authors WHERE id = ?", [authorId])));
+    }
+    const snapshot = {
+      domain: domain,
+      papers,
+      notes,
+      authors,
+      links,
+      parses,
+      deletedAt: nowIso(),
+    };
+    const snapshotId = `domain-trash:${id}`;
+    await engine.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)", [
+      snapshotId,
+      JSON.stringify(snapshot),
+    ]);
+    return { snapshotId, paperCount: papers.length };
+  },
+
+  /** 回收站里的领域（30 天内）；附带可恢复的论文数与剩余天数。 */
+  async listTrashedDomains(): Promise<Array<{ id: string; name: string; code: string; deletedAt: string; papers: number; daysLeft: number }>> {
+    const engine = await getEngine();
+    const rows = await engine.select<{ key: string; value: string }>(
+      "SELECT key, value FROM app_meta WHERE key LIKE 'domain-trash:%'",
+    );
+    const out: Array<{ id: string; name: string; code: string; deletedAt: string; papers: number; daysLeft: number }> = [];
+    for (const row of rows) {
+      try {
+        const snapshot = JSON.parse(row.value) as {
+          domain?: { id: string; name: string; code: string };
+          deletedAt?: string;
+          papers?: unknown[];
+        };
+        if (!snapshot.domain || !snapshot.deletedAt) continue;
+        const daysLeft = 30 - Math.floor((Date.now() - new Date(snapshot.deletedAt).getTime()) / 86400000);
+        if (daysLeft <= 0) continue; // 过期条目不再展示（下次写入时物理清理）。
+        out.push({
+          id: snapshot.domain.id,
+          name: snapshot.domain.name,
+          code: snapshot.domain.code,
+          deletedAt: snapshot.deletedAt,
+          papers: snapshot.papers?.length ?? 0,
+          daysLeft,
+        });
+      } catch {
+        // 坏快照跳过。
+      }
+    }
+    return out.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
+  },
+
+  /** 从快照恢复整域（领域、论文、笔记、作者、关联、解析全文，id 全部沿用）。 */
+  async restoreTrashedDomain(id: string): Promise<number> {
+    const engine = await getEngine();
+    const rows = await engine.select<{ value: string }>("SELECT value FROM app_meta WHERE key = ?", [
+      `domain-trash:${id}`,
+    ]);
+    if (!rows[0]) throw new Error("回收站里没有这个领域");
+    const snapshot = JSON.parse(rows[0].value) as {
+      domain: Record<string, unknown>;
+      papers: Array<Record<string, unknown>>;
+      notes: Array<Record<string, unknown>>;
+      authors: Array<Record<string, unknown>>;
+      links: Array<Record<string, unknown>>;
+      parses: Array<Record<string, unknown>>;
+    };
+    // 领域行沿用原 id 重建（论文行的 domain_id 无需改写）。
+    const steps: BatchStep[] = [];
+    steps.push({
+      sql: "INSERT OR IGNORE INTO domains (id, name, code, summary, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      params: [
+        snapshot.domain.id,
+        snapshot.domain.name,
+        snapshot.domain.code,
+        snapshot.domain.summary ?? null,
+        snapshot.domain.sort_order ?? 999,
+        snapshot.domain.created_at ?? nowIso(),
+      ],
+    });
+    for (const author of snapshot.authors) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO authors (id, name, name_zh, affiliation, lab, homepage, orcid) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params: [author.id, author.name, author.name_zh ?? null, author.affiliation ?? null, author.lab ?? null, author.homepage ?? null, author.orcid ?? null],
+      });
+    }
+    for (const paper of snapshot.papers) {
+      steps.push(paperInsertStep(paper));
+    }
+    for (const note of snapshot.notes) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO notes (id, paper_id, kind, content, source, user_edited, rev, revised_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params: [note.id, note.paper_id, note.kind, note.content, note.source, note.user_edited ?? 0, note.rev ?? 0, note.revised_at ?? null],
+      });
+    }
+    for (const parse of snapshot.parses) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO paper_parse (paper_id, markdown, updated_at) VALUES (?, ?, ?)",
+        params: [parse.paper_id, parse.markdown, parse.updated_at],
+      });
+    }
+    for (const link of snapshot.links) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO paper_authors (paper_id, author_id, sort_order, is_corresponding) VALUES (?, ?, ?, ?)",
+        params: [link.paper_id, link.author_id, link.sort_order, link.is_corresponding ?? 0],
+      });
+    }
+    await engine.batch(steps);
+    await engine.execute("DELETE FROM app_meta WHERE key = ?", [`domain-trash:${id}`]);
+    return snapshot.papers.length;
+  },
+
+  /** 彻底删除回收站里的快照（不可再恢复）。 */
+  async purgeTrashedDomain(id: string): Promise<void> {
+    const engine = await getEngine();
+    await engine.execute("DELETE FROM app_meta WHERE key = ?", [`domain-trash:${id}`]);
+  },
+
+  /** 合并预览：两个领域的论文数与同名论文（标题完全一致视为同一工作）。 */
+  async mergePreview(fromDomainId: string, intoDomainId: string): Promise<{
+    fromName: string;
+    intoName: string;
+    fromCount: number;
+    intoCount: number;
+    duplicates: Array<{ title: string }>;
+  } | null> {
+    const engine = await getEngine();
+    const domains = await engine.select<DomainRow>(
+      "SELECT * FROM domains WHERE id IN (?, ?)",
+      [fromDomainId, intoDomainId],
+    );
+    const from = domains.find((row) => row.id === fromDomainId);
+    const into = domains.find((row) => row.id === intoDomainId);
+    if (!from || !into) return null;
+    const fromTitles = await engine.select<{ title: string }>("SELECT title FROM papers WHERE domain_id = ?", [fromDomainId]);
+    const intoTitles = await engine.select<{ title: string }>("SELECT title FROM papers WHERE domain_id = ?", [intoDomainId]);
+    const intoSet = new Set(intoTitles.map((row) => row.title));
+    const duplicates = fromTitles.filter((row) => intoSet.has(row.title)).map((row) => ({ title: row.title }));
+    return {
+      fromName: from.name,
+      intoName: into.name,
+      fromCount: fromTitles.length,
+      intoCount: intoTitles.length,
+      duplicates,
+    };
+  },
+
+  /**
+   * 合并执行：A 域全部论文（含笔记、解析、作者关联）迁入 B 域后删除 A。
+   * 与 migrateDomainPapers 的差别：迁移前把在途作业清理由调用方负责，本方法只搬数据。
+   */
+  async mergeDomains(fromDomainId: string, intoDomainId: string): Promise<number> {
+    const moved = await this.migrateDomainPapers(fromDomainId, intoDomainId);
+    await this.deleteDomain(fromDomainId);
+    return moved;
+  },
+
+  /** 迁移后删除：把整域论文改挂到目标领域（迁移前先取消在途作业由 store 层处理）。 */
+  async migrateDomainPapers(fromDomainId: string, toDomainId: string): Promise<number> {
+    const engine = await getEngine();
+    const at = nowIso();
+    const rows = await engine.select<{ id: string }>("SELECT id FROM papers WHERE domain_id = ?", [fromDomainId]);
+    const ids = rows.map((row) => row.id);
+    const steps: BatchStep[] = [];
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const placeholders = chunk.map(() => "?").join(", ");
+      steps.push({
+        sql: `UPDATE papers SET domain_id = ?, updated_at = ? WHERE id IN (${placeholders})`,
+        params: [toDomainId, at, ...chunk],
+      });
+    }
+    if (steps.length) await engine.batch(steps);
+    return ids.length;
   },
 
   /** 重新解析：重置解析状态并收回所有权，旧的一轮写入不再生效。多篇在同一个事务里。 */
