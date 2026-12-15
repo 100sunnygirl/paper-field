@@ -265,8 +265,8 @@ xattr -dr com.apple.quarantine "/Applications/Paper Field.app"
 4. 再推一个 `v*` tag。带私钥的构建会多出：
 
    - macOS：`*.app.tar.gz` 和同名 `.sig`（通用二进制同时给 `darwin-aarch64` 和 `darwin-x86_64`）
-   - Windows：`*.nsis.zip` 和同名 `.sig`
-   - 发布任务把这些收成 `latest.json`，地址是  
+   - Windows：`*-setup.exe` 的同名 `.sig`（更新直接用安装包，没有单独的更新包）
+   - 发布任务把这些收成 `latest.json`，缺任何一个平台就失败，发布后再逐个下载核对。地址是  
      `https://github.com/100sunnygirl/paper-field/releases/latest/download/latest.json`
 
 ### 3. 用户如何更新
