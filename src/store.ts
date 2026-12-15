@@ -59,6 +59,7 @@ import {
   noteWriteNeeded,
   partitionTitles,
   readingUndoPlan,
+  restoreRowLabel,
   RESTORE_TITLE_CAP,
   stageFieldsInPatch,
   stageProseFrom,
@@ -696,7 +697,7 @@ async function liveLibraryTitles(): Promise<Array<{ id: string; label: string }>
   const rows: Array<{ id: string; label: string }> = [];
   for (const domain of domains) {
     const papers = await repo.listPapers(domain.id);
-    for (const item of papers) rows.push({ id: item.id, label: libraryLabel(item.title, item.titleZh) });
+    for (const item of papers) rows.push({ id: item.id, label: restoreRowLabel(item) });
   }
   return rows;
 }
@@ -2428,14 +2429,39 @@ export const useField = create<FieldState>((set, get) => ({
     const ids = [...new Set(get().checkedPaperIds)].filter(Boolean);
     if (!ids.length) return;
     const labels = { unread: "未读", reading: "在读", read: "已读" };
+    const changed: ReadingUndo[] = [];
+    const undo = async () => {
+      try {
+        let restored = 0;
+        for (const before of changed) {
+          // 批量标记之后又改过状态的论文保持现状。
+          if ((await repo.getPaper(before.paperId))?.readingStatus !== status) continue;
+          await repo.setReadingStatus(before.paperId, before.status, before.readAt);
+          noteReadingStatus(before.paperId, before.status);
+          restored += 1;
+        }
+        await get().refresh();
+        get().setFlash({ tone: "ok", text: `已撤销 ${restored} 篇论文的阅读状态。` });
+      } catch (err) {
+        get().setFlash({ tone: "error", text: `撤销批量标记失败：${errText(err)}` });
+      }
+    };
+    set({ pendingReadingUndo: null });
     try {
       for (const id of ids) {
+        const before = await repo.getPaper(id);
         // 只有用户入口走到这里（AI 永远不会批量标已读）；repo 内维护 read_at 往返语义。
         await repo.setReadingStatus(id, status);
         noteReadingStatus(id, status);
+        if (before && before.readingStatus !== status)
+          changed.push({ paperId: id, status: before.readingStatus, readAt: before.readAt });
       }
       await get().refresh();
-      get().setFlash({ tone: "ok", text: `已将 ${ids.length} 篇论文标为${labels[status]}。` });
+      get().setFlash({
+        tone: "ok",
+        text: `已将 ${ids.length} 篇论文标为${labels[status]}。`,
+        ...(changed.length ? { action: { label: "撤销", run: () => void undo() } } : {}),
+      });
     } catch (err) {
       get().setFlash({ tone: "error", text: `批量标记失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -3203,14 +3229,14 @@ export const useField = create<FieldState>((set, get) => ({
       const summary = await invoke<{ papers: number } | null>("restore_library_backup");
       if (!summary) return;
       try {
-        const backup = await invoke<Array<{ id: string; title: string; titleZh?: string | null }>>("restore_staged_titles");
+        const backup = await invoke<Array<{ id: string } & Parameters<typeof restoreRowLabel>[0]>>("restore_staged_titles");
         const current = await liveLibraryTitles();
         set({
           restorePreview: {
             phase: "previewed",
             diff: partitionTitles(
               current,
-              backup.map((row) => ({ id: row.id, label: libraryLabel(row.title, row.titleZh) })),
+              backup.map((row) => ({ id: row.id, label: restoreRowLabel(row) })),
               RESTORE_TITLE_CAP,
             ),
           },
