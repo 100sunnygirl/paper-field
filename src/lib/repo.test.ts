@@ -211,6 +211,11 @@ describe("replaceAuthors（缺陷 10：同名作者隔离）", () => {
 });
 
 describe("seedIfEmpty（缺陷 5：持久播种标记）", () => {
+  it("并发初始化只播种一次", async () => {
+    await Promise.all([repo.init(), repo.init()]);
+    expect(await repo.listDomains()).toHaveLength(2);
+  });
+
   it("全新空库首启播种演示数据并写入 seeded 标记", async () => {
     await repo.init();
     const domains = await repo.listDomains();

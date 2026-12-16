@@ -91,12 +91,7 @@ export function PaperRow({
           {READING_STATUS_LABELS[paper.readingStatus]}
         </span>
       </div>
-      <div className="ef-row-titleline">
-        <h3>{title}</h3>
-        {titleStillFromFile(paper.fieldSources) ? (
-          <TitlePendingBadge onEdit={() => openDialog("edit-paper", paper.id)} />
-        ) : null}
-      </div>
+      <h3>{title}</h3>
       {english ? <p className="ef-row-en">{english}</p> : null}
       <div className="ef-row-meta">
         <span>{[paper.venue, paper.year].filter(Boolean).join(" · ") || "会议 / 期刊待补充"}</span>
@@ -111,10 +106,16 @@ export function PaperRow({
       </div>
     </button>
   );
-  if (!extra || batch) return row;
+  const titlePending = titleStillFromFile(paper.fieldSources);
+  if (batch || (!extra && !titlePending)) return row;
   return (
     <div className="ef-row-shell">
       {row}
+      {titlePending ? (
+        <div className="ef-row-extra">
+          <TitlePendingBadge onEdit={() => openDialog("edit-paper", paper.id)} />
+        </div>
+      ) : null}
       {extra}
     </div>
   );

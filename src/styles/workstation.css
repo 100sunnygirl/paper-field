@@ -1416,7 +1416,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 归档行的次级操作区：挂在主行下方，含领域短码徽标（可点筛选）与「在所属领域中打开」。
    保留主行的发丝线分隔：shell 承接 border，主行自身透明。 */
 .ef-row-shell { border-bottom: 1px solid var(--pf-divider); }
-.ef-row-shell > .ef-row { border-bottom-color: transparent; }
+.ef-row-shell > .ef-row:not(.is-selected) { border-bottom-color: transparent; }
+.ef-row.is-selected + .ef-row-extra { padding-top: 10px; }
 .ef-row-extra {
   display: flex;
   flex-wrap: wrap;
@@ -4710,14 +4711,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 「标题待确认」徽标放在标题旁边，不写进 h1/h3，标题的可访问文本保持只有题名。 */
 .ef-read-title-line,
-.ef-row-titleline {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-.ef-row-titleline h3 { margin: 0; }
 .ef-title-pending {
   margin-left: 0;
   padding: 1px 6px;
