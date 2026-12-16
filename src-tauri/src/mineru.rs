@@ -282,12 +282,10 @@ pub struct ProviderHealth {
     pub message: String,
 }
 
-/// pick_provider 的注入探针（与前端 mineruPlan.pickProviderFromHealths 同义）。
 #[derive(Clone, Debug)]
 pub struct HealthProbe {
     pub provider: String,
     pub ok: bool,
-    pub message: String,
 }
 
 fn default_socket() -> String {
@@ -964,31 +962,6 @@ fn build_provider(file: &MineruFileV2, name: &str, home: &Path) -> Result<Provid
 
 // ---------- fallback：provider 选择（纯函数，可注入探针） ----------
 
-/// 按顺序取第一个探测通过的来源；全失败返回聚合中文错误（每源一行原因）。
-pub fn pick_provider(order: &[String], probes: &[HealthProbe]) -> Result<String, String> {
-    for name in order {
-        if let Some(probe) = probes.iter().find(|p| &p.provider == name) {
-            if probe.ok {
-                return Ok(name.clone());
-            }
-        }
-    }
-    let failures: Vec<(String, String)> = order
-        .iter()
-        .filter_map(|name| {
-            probes
-                .iter()
-                .find(|p| &p.provider == name)
-                .map(|p| (name.clone(), p.message.clone()))
-        })
-        .collect();
-    if failures.is_empty() {
-        Err("没有启用任何 MinerU 来源".into())
-    } else {
-        Err(aggregate_failures(&failures))
-    }
-}
-
 fn aggregate_failures(failures: &[(String, String)]) -> String {
     failures
         .iter()
@@ -1092,17 +1065,13 @@ async fn probe_providers(file: &MineruFileV2, home: &Path, order: &[String]) -> 
     }
     let mut probes = Vec::with_capacity(order.len());
     for name in order {
-        let (ok, message) = match build_provider(file, name, home) {
-            Err(message) => (false, message),
-            Ok(provider) => match provider.health().await {
-                Ok(message) => (true, message),
-                Err(message) => (false, message),
-            },
+        let ok = match build_provider(file, name, home) {
+            Err(_) => false,
+            Ok(provider) => provider.health().await.is_ok(),
         };
         probes.push(HealthProbe {
             provider: name.clone(),
             ok,
-            message,
         });
     }
     if let Ok(mut guard) = cache.lock() {
@@ -1427,20 +1396,6 @@ fn stamp_submit(book: &MineruCredBook, file: &MineruFileV2, paper_id: &str, resu
     let snap = snapshot_from_file(file, &result.provider)?;
     result.cred_fingerprint = cred_fingerprint(&snap);
     book.insert(paper_id, snap);
-    Ok(())
-}
-
-/// Records the credentials a status/markdown call would send. Mismatch never pushes.
-fn record_poll(
-    book: &MineruCredBook,
-    paper_id: &str,
-    provider: &str,
-    expected_fingerprint: &str,
-    disk: &CredSnapshot,
-    log: &mut Vec<(String, String)>,
-) -> Result<(), String> {
-    let creds = resolve_poll_creds(book, paper_id, provider, expected_fingerprint, disk)?;
-    log.push((creds.token, creds.host));
     Ok(())
 }
 
@@ -1862,32 +1817,6 @@ mod tests {
     }
 
     #[test]
-    fn pick_provider_takes_first_healthy_in_order() {
-        let order: Vec<String> = vec!["local".into(), "ssh".into(), "api".into()];
-        let probes = vec![
-            HealthProbe {
-                provider: "local".into(),
-                ok: false,
-                message: "找不到 socket".into(),
-            },
-            HealthProbe {
-                provider: "ssh".into(),
-                ok: true,
-                message: "已连接".into(),
-            },
-            HealthProbe {
-                provider: "api".into(),
-                ok: true,
-                message: "已连接".into(),
-            },
-        ];
-        assert_eq!(pick_provider(&order, &probes).unwrap(), "ssh");
-
-        let reordered: Vec<String> = vec!["api".into(), "ssh".into(), "local".into()];
-        assert_eq!(pick_provider(&reordered, &probes).unwrap(), "api");
-    }
-
-    #[test]
     fn order_candidates_puts_healthy_first_and_keeps_unhealthy_tail() {
         let order: Vec<String> = vec!["local".into(), "ssh".into(), "api".into()];
         // ssh 探测失败（如远端忙导致 /status 超时）时仍要排在候选里，靠真实提交定成败。
@@ -1895,17 +1824,14 @@ mod tests {
             HealthProbe {
                 provider: "local".into(),
                 ok: true,
-                message: "已连接".into(),
             },
             HealthProbe {
                 provider: "ssh".into(),
                 ok: false,
-                message: "curl: (28) timed out".into(),
             },
             HealthProbe {
                 provider: "api".into(),
                 ok: true,
-                message: "已连接".into(),
             },
         ];
         let candidates = order_candidates(&order, &probes);
@@ -2008,11 +1934,8 @@ mod tests {
         let book = MineruCredBook::default();
         book.insert("p1", old.clone());
         let disk = snap_api("token-plain-sk-new", "b.example");
-        let mut log = Vec::new();
-        record_poll(&book, "p1", "api", &cred_fingerprint(&old), &disk, &mut log).unwrap();
-        assert_eq!(log, vec![("sk-old".into(), "a.example".into())]);
-        assert!(!log[0].0.contains("token-plain-"));
-        assert!(!log[0].0.contains("sk-new"));
+        let creds = resolve_poll_creds(&book, "p1", "api", &cred_fingerprint(&old), &disk).unwrap();
+        assert_eq!((creds.token.as_str(), creds.host.as_str()), ("sk-old", "a.example"));
     }
 
     #[test]
@@ -2020,10 +1943,8 @@ mod tests {
         let old = snap_api("sk-old", "a.example");
         let disk = snap_api("token-plain-sk-new", "b.example");
         let book = MineruCredBook::default();
-        let mut log = Vec::new();
-        let err = record_poll(&book, "p1", "api", &cred_fingerprint(&old), &disk, &mut log).unwrap_err();
-        assert_eq!(err, "CRED_FINGERPRINT_MISMATCH");
-        assert!(log.is_empty(), "new token must not reach the request");
+        let creds = resolve_poll_creds(&book, "p1", "api", &cred_fingerprint(&old), &disk);
+        assert_eq!(creds.err().as_deref(), Some("CRED_FINGERPRINT_MISMATCH"));
     }
 
     #[test]
@@ -2040,35 +1961,15 @@ mod tests {
     }
 
     #[test]
-    fn pick_provider_aggregates_failures_in_chinese() {
-        let order: Vec<String> = vec!["local".into(), "ssh".into(), "api".into()];
-        let probes = vec![
-            HealthProbe {
-                provider: "local".into(),
-                ok: false,
-                message: "找不到 MinerU socket".into(),
-            },
-            HealthProbe {
-                provider: "ssh".into(),
-                ok: false,
-                message: "连接超时".into(),
-            },
-            HealthProbe {
-                provider: "api".into(),
-                ok: false,
-                message: "当日额度已用尽".into(),
-            },
+    fn aggregate_failures_lists_each_provider_in_chinese() {
+        let failures = [
+            ("local".into(), "找不到 MinerU socket".into()),
+            ("ssh".into(), "连接超时".into()),
+            ("api".into(), "当日额度已用尽".into()),
         ];
-        let err = pick_provider(&order, &probes).unwrap_err();
-        assert!(err.contains("本地 CLI：找不到 MinerU socket"), "{err}");
-        assert!(err.contains("SSH 远程：连接超时"), "{err}");
-        assert!(err.contains("官方 API：当日额度已用尽"), "{err}");
-        assert_eq!(err.matches('；').count(), 2);
-
-        // 无探针 → 明确提示
         assert_eq!(
-            pick_provider(&order, &[]).unwrap_err(),
-            "没有启用任何 MinerU 来源"
+            aggregate_failures(&failures),
+            "本地 CLI：找不到 MinerU socket；SSH 远程：连接超时；官方 API：当日额度已用尽"
         );
     }
 
@@ -2194,22 +2095,14 @@ mod tests {
             let mut probes = Vec::new();
             for name in &order {
                 let provider = build_provider(&file, name, &platform_home()).unwrap();
-                let result = provider.health().await;
-                let ok = result.is_ok();
-                let message = result.unwrap_or_else(|err| err);
                 probes.push(HealthProbe {
                     provider: name.clone(),
-                    ok,
-                    message,
+                    ok: provider.health().await.is_ok(),
                 });
             }
-            assert!(
-                !probes[0].ok,
-                "本机不应有 MinerU socket（否则回退场景不成立）：{}",
-                probes[0].message
-            );
-            assert!(probes[1].ok, "SSH 探测应成功：{}", probes[1].message);
-            assert_eq!(pick_provider(&order, &probes).unwrap(), "ssh");
+            assert!(!probes[0].ok, "本机不应有 MinerU socket（否则回退场景不成立）");
+            assert!(probes[1].ok, "SSH 探测应成功");
+            assert_eq!(order_candidates(&order, &probes)[0], "ssh");
         }
 
         #[tokio::test]

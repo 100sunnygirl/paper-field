@@ -39,7 +39,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// Like `atomic_write`, for secrets: the temp file is created fresh with mode
 /// 0600 (never through a planted symlink or an existing inode), the directory
 /// is made 0700, and any permission failure is an error.
-#[cfg(unix)]
+#[cfg(all(unix, any(test, feature = "desktop-e2e", not(target_os = "macos"))))]
 pub fn atomic_write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let parent = path.parent().ok_or_else(|| "密钥文件缺少目录".to_string())?;

@@ -10,9 +10,9 @@ Its stable aggregate check is **CI Gate**.
 | --- | --- | --- |
 | Frontend | `ubuntu-24.04` | `npm ci`, ESLint hook rules, Vitest unit tests, TypeScript checking and Vite build |
 | Browser journeys | `ubuntu-24.04` | `npm run verify -- all` in Chromium; uploads screenshots and traces |
-| Rust (Windows x64) | `windows-2022` | Native `x86_64-pc-windows-msvc` tests and string-slice lint |
-| Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests and string-slice lint |
-| Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests and string-slice lint |
+| Rust (Windows x64) | `windows-2022` | Native `x86_64-pc-windows-msvc` tests, string-slice and dead-code lint |
+| Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests, string-slice and dead-code lint |
+| Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests, string-slice and dead-code lint |
 
 The frontend is built once within this workflow. Its real `dist` artifact is
 passed to each Rust job for the Tauri context; Rust jobs do not install Node or
@@ -21,8 +21,8 @@ native libraries. Each Rust job verifies the compiler host before running the
 native tests; cross-compilation alone is not execution coverage.
 
 Node 24 and stable Rust follow the existing Desktop workflow/toolchain. The
-existing clippy scope is retained: `--all-targets -- -A clippy::all -D
-clippy::string_slice`, not a new all-warnings policy. Cargo uses `--locked`.
+clippy scope is `--all-targets -- -A clippy::all -D clippy::string_slice
+-D dead_code -D unused_imports`, not an all-warnings policy. Cargo uses `--locked`.
 Frontend caching is keyed by setup-node's OS/architecture and package lock;
 Rust caching separates OS, architecture, target, compiler and Cargo lock inputs.
 Actions are pinned to the same full commit SHAs used by Desktop. Permissions
@@ -64,7 +64,7 @@ npm run build
 npx playwright install chromium
 npm run verify -- all
 cargo test --locked --manifest-path src-tauri/Cargo.toml
-cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice -D dead_code -D unused_imports
 ```
 
 Run the Rust commands on a supported native Windows/macOS development machine
