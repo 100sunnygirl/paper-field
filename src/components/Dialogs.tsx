@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
 import { loadPreviewFirst } from "../lib/aiPrefs";
 import { splitAuthorList } from "../lib/authorList";
 import { DOMAIN_ACCENTS } from "../lib/domainExtras";
@@ -808,8 +808,7 @@ export function DomainDialog() {
   const [migrateTarget, setMigrateTarget] = useState("");
   const open = dialog === "domain" || dialog === "edit-domain";
 
-  useEffect(() => {
-    if (!open) return;
+  const resetForm = useEffectEvent(() => {
     if (editing && current) {
       setName(current.name);
       setCode(current.code);
@@ -827,6 +826,9 @@ export function DomainDialog() {
     setConfirmDelete(false);
     setMigrateMode(false);
     setMigrateTarget("");
+  });
+  useEffect(() => {
+    if (open) resetForm();
   }, [open, editing, selectedDomainId]);
 
   useEffect(() => {
@@ -2076,13 +2078,13 @@ export function ConfirmNotesDialog() {
     [paper],
   );
   const [checked, setChecked] = useState<Set<NoteKind>>(new Set());
-  useEffect(() => {
-    if (!open) return;
+  // 打开 / 换目标论文时重置勾选：未改过的块默认勾上（替换），你改过的块默认保留。
+  const resetChecked = useEffectEvent(() => {
     setBusy(false);
-    // 打开 / 换目标论文时重置勾选：未改过的块默认勾上（替换），你改过的块默认保留。
     setChecked(new Set(rows.filter((row) => !row.userEdited).map((row) => row.key)));
-    // rows 依赖 paper，重置只应跟随打开事件与目标论文变化。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (open) resetChecked();
   }, [open, paper?.id]);
 
   function toggle(kind: NoteKind, on: boolean) {

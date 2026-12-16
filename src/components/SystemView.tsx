@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ModelCombobox } from "./ModelCombobox";
 import {
   testMineru,
@@ -91,8 +91,7 @@ function useSettingsGuard(
       discard: () => ref.current.discard(),
     };
     return registerSettingsGuard(entry);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, title]);
 }
 
 // ---------- 非敏感草稿：dirty 时写 localStorage（不含 Key / Token），挂载时恢复 ----------
@@ -1069,8 +1068,6 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
       }),
     );
     setDraftRestored(true);
-    // 只在挂载时执行一次。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function updateRow(id: string, patch: Partial<ProviderRow>) {
@@ -1635,10 +1632,15 @@ function BiblioSettings({ focused }: { focused: boolean }) {
     setMessage(null);
   }
 
-  useEffect(() => {
+  const appliedSaved = useRef(saved);
+  const applySaved = useEffectEvent(() => {
     resetFromSaved();
     setDraftRestored(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (appliedSaved.current === saved) return;
+    appliedSaved.current = saved;
+    applySaved();
   }, [saved]);
 
   // 恢复上次未保存的邮箱草稿（Key 不落盘，没有草稿）。必须在草稿写入效果之前声明：
@@ -1649,8 +1651,6 @@ function BiblioSettings({ focused }: { focused: boolean }) {
       setEmail(draft.email);
       setDraftRestored(true);
     }
-    // 只在挂载时执行一次。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function isDirty(): boolean {
@@ -1871,10 +1871,15 @@ function MineruSettings({ focused }: { focused: boolean }) {
     setMessage(null);
   }
 
-  useEffect(() => {
+  const appliedSaved = useRef(saved);
+  const applySaved = useEffectEvent(() => {
     resetFromSaved();
     setDraftRestored(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (appliedSaved.current === saved) return;
+    appliedSaved.current = saved;
+    applySaved();
   }, [saved]);
 
   // 恢复上次未保存的非敏感草稿（不含 Token）。
@@ -1903,8 +1908,6 @@ function MineruSettings({ focused }: { focused: boolean }) {
       if (next.length) setOrder(next);
     }
     setDraftRestored(true);
-    // 只在挂载时执行一次。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function currentInput(nextOrder?: MineruProviderKind[]): MineruSaveInput {

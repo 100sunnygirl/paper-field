@@ -292,6 +292,11 @@ export function SourceBadge({
   if (!source) return null;
   const database = source === "api" ? biblioProviderLabel(provider) : null;
   const label = database ? `${FIELD_SOURCE_LABELS.api} · ${database}` : FIELD_SOURCE_LABELS[source];
+  if (!detail) return <span className="ef-source-badge">{label}</span>;
+  return <SourceBadgeDetails label={label} detail={detail} />;
+}
+
+function SourceBadgeDetails({ label, detail }: { label: string; detail: SourceBadgeDetail }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -309,7 +314,6 @@ export function SourceBadge({
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  if (!detail) return <span className="ef-source-badge">{label}</span>;
   return (
     <span className="ef-source-wrap" ref={rootRef}>
       <button

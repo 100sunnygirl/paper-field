@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { getActivity, subscribeActivity, type JobStage } from "../lib/activity";
 import { bindingLabel, currentKeymap, eventMatchesBinding } from "../lib/keymap";
 import {
@@ -602,13 +602,9 @@ function FulltextDoc({
   useEffect(() => {
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
   }, [paper.id, paper.parsedMarkdown]);
-  // 校正过的文本版本号：保存 / 删除校正后刷新渲染。
-  const [correctionsVersion, setCorrectionsVersion] = useState(0);
   const shownMarkdown = useMemo(
     () => applyCorrections(paper.parsedMarkdown, correctionRecord),
-    // correctionsVersion 参与依赖：校正变化即重新应用。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [paper.parsedMarkdown, correctionRecord, correctionsVersion],
+    [paper.parsedMarkdown, correctionRecord],
   );
   // 编辑中的校正（小节锚点 + 草稿）。
   const [editingCorrection, setEditingCorrection] = useState<{ sectionId: string; note: string; fixed: string } | null>(null);
@@ -634,7 +630,6 @@ function FulltextDoc({
       fixed: editingCorrection.fixed,
     });
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
-    setCorrectionsVersion((v) => v + 1);
     setEditingCorrection(null);
     setFlash({ tone: "ok", text: "已保存本地校正：仅本机展示层生效，原始解析结果保留；重新解析后自动作废。" });
   }
@@ -642,7 +637,6 @@ function FulltextDoc({
   function deleteCorrection(sectionId: string) {
     removeCorrection(paper.id, sectionId);
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
-    setCorrectionsVersion((v) => v + 1);
     setEditingCorrection(null);
     setFlash({ tone: "ok", text: "已删除这条校正，恢复显示原始解析结果。" });
   }
@@ -816,7 +810,6 @@ function FulltextDoc({
             onClick={() => {
               clearCorrections(paper.id);
               setCorrectionRecord(null);
-              setCorrectionsVersion((v) => v + 1);
               setFlash({ tone: "ok", text: "已放弃全部本地校正，恢复原始解析结果。" });
             }}
           >
@@ -967,9 +960,12 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
   const [doi, setDoi] = useState(paper.doi ?? "");
   const [busy, setBusy] = useState(false);
   // 查询落空之后用户改了论文（换了目标或重查成功）：表单随最新状态重置。
-  useEffect(() => {
+  const resetForm = useEffectEvent(() => {
     setArxivId(paper.arxivId ?? "");
     setDoi(paper.doi ?? "");
+  });
+  useEffect(() => {
+    resetForm();
   }, [paper.id, lookupOutcome?.at]);
 
   async function retry() {
@@ -2047,10 +2043,9 @@ export function ReadingStage({
   const [appearanceStore, setAppearanceStore] = useState<AppearanceStore>(() => loadAppearanceStore());
   // 全文并读（半高分屏）：上半屏解析全文、下半屏摘要与笔记，边读全文边写笔记。
   const [fulltextSplit, setFulltextSplit] = useState(false);
-  const fulltextHeadings = useMemo(
-    () => (paper ? extractFulltextHeadings(paper.parsedMarkdown) : []),
-    [paper?.parsedMarkdown],
-  );
+  const paperId = paper?.id ?? null;
+  const parsedMarkdown = paper?.parsedMarkdown ?? "";
+  const fulltextHeadings = useMemo(() => extractFulltextHeadings(parsedMarkdown), [parsedMarkdown]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // 拖入本机 PDF 关联当前论文：桌面端走 Tauri 的拖放事件（dragDropEnabled 默认开启，
@@ -2135,7 +2130,7 @@ export function ReadingStage({
     setPaperAnnounce(
       index >= 0 ? `已切换到第 ${index + 1} 篇（共 ${list.length} 篇）：《${title}》` : `已切换论文：《${title}》`,
     );
-  }, [paper?.id]);
+  }, [paper]);
 
   /** 跳转链接的落点：移动焦点并滚动到目标（键盘与读屏共用同一路径）。 */
   function skipTo(target: "paper-title" | "notes-heading") {
@@ -2153,13 +2148,13 @@ export function ReadingStage({
   // 滚动时节流记现场（400ms 一次，不做逐帧写 localStorage）。
   useEffect(() => {
     const root = scrollRef.current;
-    if (!root || !paper) return;
+    if (!root || !paperId) return;
     let lastSave = 0;
     const persist = (force: boolean) => {
       const now = Date.now();
       if (!force && now - lastSave < 400) return;
       lastSave = now;
-      saveReadingSpot(paper.id, {
+      saveReadingSpot(paperId, {
         top: root.scrollTop,
         section: spotRef.current.section,
         fulltextOpen: Boolean(document.getElementById("fulltext")?.hasAttribute("open")),
@@ -2176,13 +2171,13 @@ export function ReadingStage({
       // 离开这篇论文前兜底存一次（切论文 / 切模式 / 关窗前的最后一次位置）。
       persist(true);
     };
-  }, [paper?.id]);
+  }, [paperId]);
 
   // 打开论文：恢复上次的滚动位置与小节（目录高亮该节），并短暂提示可回到顶部。
   useEffect(() => {
     setSpotChip(false);
-    if (!paper) return;
-    const spot = loadReadingSpots()[paper.id];
+    if (!paperId) return;
+    const spot = loadReadingSpots()[paperId];
     if (!spot) return;
     spotRef.current = { top: spot.top, section: spot.section };
     const root = scrollRef.current;
@@ -2193,7 +2188,7 @@ export function ReadingStage({
       if (spot.top > 0) setSpotChip(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [paper?.id]);
+  }, [paperId]);
 
   // 浮标 8 秒后自动收起（不依赖 timer 的显式按钮路径见渲染处）。
   useEffect(() => {
@@ -2226,7 +2221,7 @@ export function ReadingStage({
       return () => window.clearTimeout(timer);
     }
     lastNotesSeen.current = { paperId: id, written };
-  }, [paper]);
+  }, [paper, setFlash]);
 
   function backToTop() {
     setSpotChip(false);
@@ -2280,7 +2275,7 @@ export function ReadingStage({
 
   useEffect(() => {
     const root = scrollRef.current;
-    if (!root || !paper) return;
+    if (!root || !paperId) return;
     const nodes = Array.from(root.querySelectorAll<HTMLElement>(".ef-abstract, .ef-fulltext, .ef-note"));
     const observer = new IntersectionObserver(
       (entries) => {
@@ -2295,7 +2290,7 @@ export function ReadingStage({
     );
     nodes.forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [paper?.id]);
+  }, [paperId]);
 
   // 滚动动态：仅当阅读滚动越过 0 时在 .ef-read 上写 data-scrolled（跨界才写，
   // 不做逐帧 DOM 写入），工具条据此提白加深分隔线。passive 监听，无滚动逻辑负担。
