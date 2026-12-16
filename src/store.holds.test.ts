@@ -6,6 +6,8 @@ import { useField } from "./store";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const relaunch = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
 
 const holder = vi.hoisted(() => ({ engine: null as SqlEngine | null }));
 vi.mock("./lib/engine", async (importOriginal) => ({
@@ -130,5 +132,58 @@ describe("reading holds on the store", () => {
     expect(preview.diff.both.rows).toMatchObject([
       { label: "LLaVA · NeurIPS · 2023", backupLabel: "LLaVA · CVPR · 2024", renamed: true },
     ]);
+  });
+});
+
+describe("restore on the store", () => {
+  const summary = { papers: 0, latestUpdatedAt: null, pdfs: 0, zipBytes: 10 };
+  const commands = () => invoke.mock.calls.map(([command]) => command);
+
+  beforeEach(() => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    relaunch.mockClear();
+    invoke.mockReset();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "restore_library_backup") return summary;
+      if (command === "restore_staged_titles") return [];
+    });
+  });
+
+  it("previews the paper loss, then commits before relaunching", async () => {
+    relaunch.mockImplementation(async () => expect(commands()).toContain("restore_commit_preview"));
+    await useField.getState().restoreLibrary();
+    expect(useField.getState().dialog).toBe("restore-diff");
+    expect(useField.getState().restorePreview).toMatchObject({
+      phase: "previewed",
+      summary: expect.arrayContaining([expect.stringContaining("备份比当前少 1 篇")]),
+    });
+    expect(relaunch).not.toHaveBeenCalled();
+    await useField.getState().confirmRestore();
+    expect(commands()).toEqual(["restore_library_backup", "restore_staged_titles", "restore_commit_preview"]);
+    expect(relaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it("abandons the staged copy on cancel and never relaunches", async () => {
+    await useField.getState().restoreLibrary();
+    await useField.getState().cancelRestore();
+    expect(commands().at(-1)).toBe("restore_abandon");
+    expect(useField.getState()).toMatchObject({ dialog: null, restorePreview: { phase: "idle" } });
+    await useField.getState().confirmRestore();
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the file dialog is cancelled", async () => {
+    invoke.mockResolvedValue(null);
+    await useField.getState().restoreLibrary();
+    expect(commands()).toEqual(["restore_library_backup"]);
+    expect(useField.getState().restorePreview.phase).toBe("idle");
+  });
+
+  it("stays on the current library when the commit fails", async () => {
+    await useField.getState().restoreLibrary();
+    invoke.mockRejectedValue(new Error("marker locked"));
+    await useField.getState().confirmRestore();
+    expect(relaunch).not.toHaveBeenCalled();
+    expect(useField.getState().restorePreview.phase).toBe("previewed");
   });
 });

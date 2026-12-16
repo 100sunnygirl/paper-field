@@ -2347,6 +2347,7 @@ export function RestoreDiffDialog() {
         </>
       }
     >
+      {preview.phase === "idle" ? null : preview.summary.map((line) => <p key={line}>{line}</p>)}
       {columns.map(([label, bucket]) => (
         <section key={label}>
           <h3>
