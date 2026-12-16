@@ -2073,31 +2073,23 @@ export const repo = {
     owner?: string,
   ): Promise<boolean> {
     const engine = await getEngine();
-    const rows = await engine.select<PaperRow>("SELECT * FROM papers WHERE id = ?", [id]);
-    if (!rows[0]) return false;
-    const prev = mapPaper(rows[0]);
-    const nextStatus = patch.status === undefined ? prev.mineruStatus : patch.status;
-    // 取消和认领完成不得盖住已经结束的状态：只有还在等待/排队/已提交/解析中才能写成这两态。
-    const inflightGuard =
-      nextStatus === "done" || nextStatus === "cancelled"
-        ? " AND mineru_status IN ('pending','queued','submitted','parsing')"
-        : "";
+    const columns = Object.entries({
+      mineru_status: patch.status,
+      mineru_parse_id: patch.parseId,
+      mineru_doc_ref: patch.docRef,
+      mineru_error: patch.error,
+      mineru_parse_ids: patch.parseIds && JSON.stringify(patch.parseIds),
+      mineru_provider: patch.provider,
+      mineru_cred_fingerprint: patch.credFingerprint,
+      mineru_job_id: patch.jobId,
+    }).filter(([, value]) => value !== undefined);
+    // 取消、完成和作业自身的进度写入都不得盖住已经结束的状态。
+    const inflightOnly = owner !== undefined || patch.status === "done" || patch.status === "cancelled";
+    const inflightGuard = inflightOnly ? " AND mineru_status IN ('pending','queued','submitted','parsing')" : "";
     const ownerGuard = owner === undefined ? "" : " AND mineru_job_id IS ?";
     const changed = await engine.execute(
-      `UPDATE papers SET mineru_status = ?, mineru_parse_id = ?, mineru_doc_ref = ?, mineru_error = ?, mineru_parse_ids = ?, mineru_provider = ?, mineru_cred_fingerprint = ?, mineru_job_id = ?, updated_at = ? WHERE id = ?${inflightGuard}${ownerGuard}`,
-      [
-        nextStatus,
-        patch.parseId === undefined ? prev.mineruParseId : patch.parseId,
-        patch.docRef === undefined ? prev.mineruDocRef : patch.docRef,
-        patch.error === undefined ? prev.mineruError : patch.error,
-        JSON.stringify(patch.parseIds === undefined ? prev.mineruParseIds : patch.parseIds),
-        patch.provider === undefined ? (rows[0].mineru_provider ?? null) : patch.provider,
-        patch.credFingerprint === undefined ? (rows[0].mineru_cred_fingerprint ?? null) : patch.credFingerprint,
-        patch.jobId === undefined ? (rows[0].mineru_job_id ?? null) : patch.jobId,
-        nowIso(),
-        id,
-        ...(owner === undefined ? [] : [owner]),
-      ],
+      `UPDATE papers SET ${columns.map(([name]) => `${name} = ?, `).join("")}updated_at = ? WHERE id = ?${inflightGuard}${ownerGuard}`,
+      [...columns.map(([, value]) => value), nowIso(), id, ...(owner === undefined ? [] : [owner])],
     );
     return changed > 0;
   },
