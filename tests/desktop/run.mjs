@@ -39,7 +39,7 @@ try {
     while (alive(pid) && Date.now() < deadline) await delay(100);
     assert.equal(alive(pid), false, 'WDIO teardown left the native process alive');
     previousPid = pid;
-    await run('python', ['tests/desktop/verify.py', root]);
+    await run(process.platform === 'win32' ? 'python' : 'python3', ['tests/desktop/verify.py', root]);
   }
   await writeFile(join(results, 'result.json'), JSON.stringify({
     passed: true, phases: ['create', 'reopen'], backend: 'native Tauri / SQLite',

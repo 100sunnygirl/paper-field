@@ -8,7 +8,8 @@ Its stable aggregate check is **CI Gate**.
 
 | Job | Runner | What it checks |
 | --- | --- | --- |
-| Frontend | `ubuntu-24.04` | `npm ci`, Vitest unit tests, TypeScript checking and Vite build |
+| Frontend | `ubuntu-24.04` | `npm ci`, ESLint hook rules, Vitest unit tests, TypeScript checking and Vite build |
+| Browser journeys | `ubuntu-24.04` | `npm run verify -- all` in Chromium; uploads screenshots and traces |
 | Rust (Windows x64) | `windows-2022` | Native `x86_64-pc-windows-msvc` tests and string-slice lint |
 | Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests and string-slice lint |
 | Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests and string-slice lint |
@@ -30,7 +31,7 @@ new runs cancel obsolete runs for the same ref. Matrix fail-fast is disabled
 so one platform failure does not hide the other platform results.
 
 `CI Gate` runs even after a dependency failure and accepts only `success` from
-both Frontend and the complete Rust matrix. Failed, canceled, or skipped
+Frontend, Browser journeys and the complete Rust matrix. Failed, canceled, or skipped
 prerequisites do not pass. A canceled workflow itself is not a successful gate.
 Keep this job name stable when configuring branch protection. Adding this file
 **does not change branch protection**; only adopt this check after it has run
@@ -43,9 +44,10 @@ successfully, and do not remove existing required checks prematurely.
   This first phase temporarily duplicates some checks across workflows rather
   than changing release behavior in the same PR.
 - Building installers is **not** an installation or application-launch test.
-  Installed Windows/macOS smoke tests, real Tauri/webview desktop E2E, native
-  dialogs, updater behavior, and interactive keychain access remain pending.
-- Frontend tests run in Vitest, not a real desktop webview. Native Rust unit and
+  Installed Windows/macOS smoke tests, native dialogs, updater behavior, and
+  interactive keychain access remain pending. `native-smoke.yml` covers the real
+  Tauri webview, SQLite persistence and process restart.
+- Frontend tests run in Vitest and Chromium, not a real desktop webview. Native Rust unit and
   local mock HTTP tests do not prove a real provider is available or compatible.
 - Optional live-provider tests are **not enabled**. PR validation must not need
   API keys, paid services, or external provider uptime. A future opt-in live
@@ -56,8 +58,11 @@ successfully, and do not remove existing required checks prematurely.
 
 ```sh
 npm ci
+npm run lint
 npm test
 npm run build
+npx playwright install chromium
+npm run verify -- all
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice
 ```

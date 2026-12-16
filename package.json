@@ -12,6 +12,7 @@
     "postinstall": "node scripts/copy-sql-wasm.mjs",
     "test:desktop": "node tests/desktop/run.mjs",
     "test:desktop:guard": "node tests/desktop/guard-production.mjs",
+    "verify": "node tests/browser/run.mjs",
     "lint": "eslint src --max-warnings 0"
   },
   "dependencies": {

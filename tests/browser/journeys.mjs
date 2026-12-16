@@ -1,0 +1,266 @@
+const CLIP_TITLE = "从自然语言监督中学习可迁移视觉模型";
+const LLAVA_TITLE = "视觉指令微调";
+const INSTRUCT_TITLE = "用人类反馈训练语言模型遵循指令";
+const MANUAL_TITLE = "浏览器预览验收条目";
+const FILENAME_TITLE = "visual-instruction-tuning.pdf";
+
+async function openWorkstation(page) {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const storageError = page.getByRole("heading", { name: "存储无法打开" });
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  await nav.or(storageError).first().waitFor({ timeout: 45000 });
+  if (await storageError.count()) {
+    throw new Error(`浏览器预览无法打开存储：\n${await page.locator("body").innerText()}`);
+  }
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
+}
+
+async function clickMode(page, label) {
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: label, exact: true }).click();
+}
+
+function statusStrip(page) {
+  return page.locator("footer.ef-status");
+}
+
+function paperList(page) {
+  return page.getByRole("listbox", { name: "论文列表" });
+}
+
+async function readingShell(page) {
+  await openWorkstation(page);
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "阅读", exact: true }).waitFor();
+  await page.locator("header.ef-dock").filter({ hasText: "论文阅读工作台" }).waitFor();
+  await page.getByRole("button", { name: /切换研究领域：多模态/ }).waitFor();
+  await statusStrip(page).filter({ hasText: /已读\s*1\s*\/\s*4/ }).waitFor();
+  await statusStrip(page).filter({ hasText: "队列空闲" }).waitFor();
+  await statusStrip(page).filter({ hasText: "尚未配置 AI 服务" }).waitFor();
+  await statusStrip(page).filter({ hasText: "MinerU 未配置" }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
+
+  await clickMode(page, "归档");
+  await page.getByRole("heading", { name: "归档", exact: true }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
+  if (await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).count()) {
+    throw new Error("归档 listed a paper that is still 在读");
+  }
+
+  await clickMode(page, "入库");
+  await page.getByRole("heading", { name: "入库", exact: true }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(INSTRUCT_TITLE) }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
+  if (await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).count()) {
+    throw new Error("入库 listed a paper already marked 已读");
+  }
+
+  await clickMode(page, "设置");
+  await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
+
+  await clickMode(page, "阅读");
+  await page.getByRole("button", { name: /切换研究领域：多模态/ }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
+  await page.getByRole("heading", { name: LLAVA_TITLE, level: 1 }).waitFor();
+  await page.getByRole("heading", { name: "阅读笔记" }).waitFor();
+}
+
+async function paperListAndNotes(page) {
+  await openWorkstation(page);
+  await page.getByRole("textbox", { name: "搜索论文" }).fill("CLIP");
+  const scope = page.locator('[aria-label="跨领域搜索结果"]');
+  await scope.filter({ hasText: "全部领域共匹配" }).waitFor();
+  await scope.getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  await page.getByRole("heading", { name: CLIP_TITLE, level: 1 }).waitFor();
+  await page.getByRole("button", { name: "写总结" }).click();
+  const editor = page.getByRole("textbox", { name: "总结内容" });
+  await editor.waitFor();
+  const sentence = "浏览器验收：对照实验要记下训练数据规模。";
+  await editor.fill(sentence);
+  await page.getByText("编辑中 · 尚未保存").waitFor();
+  await page.getByRole("button", { name: "保存笔记" }).click();
+  await page.locator("#note-summary").filter({ hasText: sentence }).waitFor();
+  await page.locator("#note-summary").filter({ hasText: "手动笔记" }).waitFor();
+}
+
+async function addPaperManual(page) {
+  await openWorkstation(page);
+  await page.getByRole("button", { name: /添加论文/ }).click();
+  const dialog = page.getByRole("dialog", { name: "添加论文" });
+  await dialog.waitFor();
+  await dialog.getByText("浏览器预览不能读取本机 PDF").waitFor();
+  await dialog.getByRole("textbox", { name: "标题（必填）" }).fill(MANUAL_TITLE);
+  const created = page.getByText(/已创建「浏览器预览验收条目」/).waitFor();
+  await dialog.getByRole("button", { name: "创建论文" }).click();
+  await created;
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: MANUAL_TITLE, level: 1 }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(MANUAL_TITLE) }).waitFor();
+}
+
+async function markReadingStatus(page) {
+  await openWorkstation(page);
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  await page.getByRole("heading", { name: CLIP_TITLE, level: 1 }).waitFor();
+  const select = page.getByLabel("修改阅读状态");
+  await select.waitFor();
+  if ((await select.inputValue()) !== "reading") {
+    throw new Error(`expected CLIP to start as 在读, select value was ${await select.inputValue()}`);
+  }
+  await select.selectOption({ label: "已读" });
+  await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
+  await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
+  await clickMode(page, "归档");
+  await page.getByRole("heading", { name: "归档", exact: true }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
+}
+
+async function systemSettings(page) {
+  await openWorkstation(page);
+  await clickMode(page, "设置");
+  await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
+  for (const heading of ["AI 服务设置", "数据导出", "备份与恢复", "快捷键", "MinerU 解析源", "文献库"]) {
+    await page.getByRole("heading", { name: heading, exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+  }
+  await page.getByText("尚未配置任何 AI 服务").waitFor();
+  await page.getByRole("region", { name: "本地 CLI" }).waitFor();
+  await page.getByRole("region", { name: "SSH 远程" }).waitFor();
+  await page.getByRole("region", { name: "官方 API" }).waitFor();
+  await page.getByText("添加论文（导入 PDF / 手动录入）").waitFor();
+  await page.getByText("标记已读", { exact: true }).waitFor();
+
+  const biblio = page.locator("article").filter({ has: page.getByRole("heading", { name: "文献库", exact: true }) });
+  await biblio.getByRole("textbox", { name: "联系邮箱" }).fill("verify-paper-field@example.com");
+  await biblio.getByRole("button", { name: "保存文献库设置" }).click();
+  await page.getByText("文献库设置已保存。", { exact: true }).waitFor();
+  await biblio.locator("li").filter({ hasText: "Crossref" }).filter({ hasText: "已配置" }).waitFor();
+}
+
+async function readingHolds(page, capture) {
+  await openWorkstation(page);
+  await paperList(page).getByRole("button", { name: new RegExp(FILENAME_TITLE) }).click();
+  await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
+  await page.getByText("文件名", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "认领标题" }).waitFor();
+  await capture("filename");
+  await page.getByRole("button", { name: "认领标题" }).click();
+  await page.getByRole("status").filter({ hasText: "标题已记为你的。" }).waitFor();
+  await page.getByRole("button", { name: "认领标题" }).waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
+  if (await page.getByText("文件名", { exact: true }).count()) {
+    throw new Error("filename badge stayed after the reader claimed the title");
+  }
+  await capture("claim");
+
+  await page.getByRole("button", { name: "写总结" }).click();
+  await page.getByRole("textbox", { name: "总结内容" }).waitFor();
+  await page.getByRole("button", { name: "保存笔记" }).click();
+  await page.getByRole("status").filter({ hasText: "笔记已保存。" }).waitFor();
+  await page.locator("#note-summary").getByRole("button", { name: "写总结" }).waitFor();
+  if (await page.locator("#note-summary").getByText("手动笔记").count()) {
+    throw new Error("unchanged empty note was labeled 手动笔记");
+  }
+
+  await page.getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("button", { name: "移动到其他领域", exact: true }).click();
+  const move = page.getByRole("dialog", { name: "移动到其他领域" });
+  const createRow = move.getByRole("button", { name: "新建领域并移入" });
+  if (await createRow.count()) await createRow.click();
+  await move.getByRole("textbox", { name: "新领域名称" }).fill("对齐验收");
+  await move.getByRole("button", { name: "创建并移入" }).click();
+  await page.getByRole("button", { name: "切换研究领域：对齐验收" }).waitFor();
+  await move.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
+  await capture("moved");
+
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "r", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  const marked = page.getByRole("status").filter({ hasText: `已将「${FILENAME_TITLE}」标为已读。` });
+  await marked.waitFor();
+  await marked.getByRole("button", { name: "撤销" }).click();
+  await page.getByRole("status").filter({ hasText: "已撤销标记已读。" }).waitFor();
+  if ((await page.getByLabel("修改阅读状态").inputValue()) !== "unread") {
+    throw new Error("undo did not return the filename paper to 未读");
+  }
+  await statusStrip(page).filter({ hasText: /已读\s*1\s*\/\s*4/ }).waitFor();
+  await capture("undo");
+
+  await clickMode(page, "设置");
+  await page.getByRole("heading", { name: "AI 服务设置", exact: true }).scrollIntoViewIfNeeded();
+  await page.getByLabel("提供商预设").selectOption({ label: "Ollama 本地（免 Key）" });
+  await page.getByRole("button", { name: "添加提供商" }).click();
+  const ai = page.locator("article").filter({ has: page.getByRole("heading", { name: "AI 服务设置", exact: true }) });
+  await ai.getByRole("button", { name: "保存设置" }).click();
+  await page.getByText("AI 服务设置已保存（已启用 1 个提供商）。").waitFor();
+  await clickMode(page, "阅读");
+  await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
+  await page.getByRole("button", { name: "起草阅读笔记" }).click();
+  const draft = page.locator(".ef-draft-controls");
+  await draft.waitFor();
+  for (const label of ["总结", "亮点", "不足", "启示", "备注"]) {
+    await draft.getByText(label, { exact: true }).waitFor();
+  }
+  await draft.getByRole("button", { name: /起草选中/ }).waitFor();
+  await capture("permit");
+  await page.getByRole("button", { name: "起草阅读笔记" }).click();
+  await draft.waitFor({ state: "hidden" });
+
+  await clickMode(page, "设置");
+  await page.getByRole("heading", { name: "备份与恢复", exact: true }).scrollIntoViewIfNeeded();
+  const restore = page.getByRole("button", { name: "恢复", exact: true });
+  await restore.waitFor();
+  if (await restore.isEnabled()) throw new Error("browser preview left restore enabled");
+  await page.getByText("浏览器预览不能备份 / 恢复").waitFor();
+  if (await page.getByRole("dialog", { name: "恢复前的文献" }).count()) {
+    throw new Error("browser restore opened a title diff");
+  }
+  await capture("restore");
+}
+
+export const journeys = [
+  {
+    name: "reading-shell",
+    entry: "主导航：阅读、归档、入库、设置",
+    proves: "四个模式可切换，状态栏计数正确，归档只列已读论文",
+    sources: ["src/App.tsx", "src/components/Shell.tsx", "src/components/FieldView.tsx", "src/lib/seed.ts"],
+    run: readingShell,
+  },
+  {
+    name: "paper-list-and-notes",
+    entry: "阅读 → 搜索论文 → 写总结 → 保存笔记",
+    proves: "跨领域搜索能打开论文，手动笔记保存后显示来源",
+    sources: ["src/components/PaperSearch.tsx", "src/components/Dossier.tsx", "src/lib/searchQuery.ts"],
+    run: paperListAndNotes,
+  },
+  {
+    name: "add-paper-manual",
+    entry: "阅读 → 添加论文 → 创建论文",
+    proves: "没有 PDF 也能创建论文，标题保持用户输入",
+    sources: ["src/components/Dialogs.tsx", "src/store.ts"],
+    run: addPaperManual,
+  },
+  {
+    name: "mark-reading-status",
+    entry: "阅读 → 资料栏 → 修改阅读状态",
+    proves: "改为已读后状态栏计数增加，论文进入归档",
+    sources: ["src/components/Dossier.tsx", "src/components/FieldView.tsx", "src/store.ts"],
+    run: markReadingStatus,
+  },
+  {
+    name: "system-settings",
+    entry: "主导航 → 设置",
+    proves: "设置分区完整，文献库联系邮箱可保存",
+    sources: ["src/components/SystemView.tsx", "src/lib/biblio.ts", "src/lib/settings.ts"],
+    run: systemSettings,
+  },
+  {
+    name: "reading-holds",
+    entry: "打开文件名论文 → 认领标题 → 移动领域 → Ctrl R → 设置",
+    proves: "认领标题、空笔记、移动领域、撤销已读、起草清单和浏览器内禁用恢复",
+    sources: ["src/components/Dossier.tsx", "src/components/Dialogs.tsx", "src/components/SystemView.tsx", "src/store.ts"],
+    run: readingHolds,
+  },
+];
