@@ -6,9 +6,17 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
-#[cfg(any(test, feature = "desktop-e2e", not(any(target_os = "macos", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    feature = "desktop-e2e",
+    not(any(target_os = "macos", target_os = "windows"))
+))]
 mod file_store;
-#[cfg(any(test, feature = "desktop-e2e", not(any(target_os = "macos", target_os = "windows"))))]
+#[cfg(any(
+    test,
+    feature = "desktop-e2e",
+    not(any(target_os = "macos", target_os = "windows"))
+))]
 use file_store::FileSecretStore;
 
 pub trait SecretStore: Send + Sync {
@@ -67,13 +75,22 @@ pub const MINERU_ACCOUNT: &str = "mineru:token";
 /// in `secrets.json`, which the app-support copy migrates with the other files.
 pub const KEYCHAIN_SERVICE: &str = "paper-field";
 
-#[cfg(all(any(target_os = "macos", target_os = "windows"), not(test), not(feature = "desktop-e2e")))]
+#[cfg(all(
+    any(target_os = "macos", target_os = "windows"),
+    not(test),
+    not(feature = "desktop-e2e")
+))]
 pub struct KeyringStore;
 
-#[cfg(all(any(target_os = "macos", target_os = "windows"), not(test), not(feature = "desktop-e2e")))]
+#[cfg(all(
+    any(target_os = "macos", target_os = "windows"),
+    not(test),
+    not(feature = "desktop-e2e")
+))]
 impl SecretStore for KeyringStore {
     fn get(&self, account: &str) -> Result<Option<String>, String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, account).map_err(|err| err.to_string())?;
+        let entry =
+            keyring::Entry::new(KEYCHAIN_SERVICE, account).map_err(|err| err.to_string())?;
         match entry.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -82,7 +99,8 @@ impl SecretStore for KeyringStore {
     }
 
     fn set(&self, account: &str, secret: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, account).map_err(|err| err.to_string())?;
+        let entry =
+            keyring::Entry::new(KEYCHAIN_SERVICE, account).map_err(|err| err.to_string())?;
         if secret.is_empty() {
             return match entry.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -100,12 +118,20 @@ impl SecretStore for KeyringStore {
 /// under `tests/`, other features, or bins calling `store_for` still compile
 /// without `cfg(test)` and would hit the real keychain on macOS/Windows.
 pub fn store_for(dir: &Path) -> Box<dyn SecretStore> {
-    #[cfg(all(any(target_os = "macos", target_os = "windows"), not(test), not(feature = "desktop-e2e")))]
+    #[cfg(all(
+        any(target_os = "macos", target_os = "windows"),
+        not(test),
+        not(feature = "desktop-e2e")
+    ))]
     {
         let _ = dir;
         Box::new(KeyringStore)
     }
-    #[cfg(any(test, feature = "desktop-e2e", not(any(target_os = "macos", target_os = "windows"))))]
+    #[cfg(any(
+        test,
+        feature = "desktop-e2e",
+        not(any(target_os = "macos", target_os = "windows"))
+    ))]
     {
         Box::new(FileSecretStore::new(dir))
     }
@@ -135,7 +161,10 @@ pub fn redact_secrets(input: &str) -> String {
         // JWT：三段 base64url，头部 `{"` 编码后固定以 eyJ 开头（MinerU Token 即此形状）。
         if has_prefix(&chars[index..], "eyJ") && (index == 0 || !is_token_char(chars[index - 1])) {
             let first = token_len(&chars[index..], true);
-            let second = chars.get(index + first).filter(|ch| **ch == '.').map(|_| token_len(&chars[index + first + 1..], true));
+            let second = chars
+                .get(index + first)
+                .filter(|ch| **ch == '.')
+                .map(|_| token_len(&chars[index + first + 1..], true));
             if first >= 11 && second.is_some_and(|len| len >= 8) {
                 let mut end = index + first + 1 + second.unwrap_or(0);
                 if chars.get(end) == Some(&'.') {
@@ -159,7 +188,10 @@ pub fn redact_secrets(input: &str) -> String {
         // 查询参数：?api_key=…、&X-Amz-Signature=…
         if matches!(chars[index], '?' | '&') {
             if let Some(name) = secret_param_len(&chars[index + 1..]) {
-                let value = chars[index + 1 + name..].iter().take_while(|ch| !is_param_end(**ch)).count();
+                let value = chars[index + 1 + name..]
+                    .iter()
+                    .take_while(|ch| !is_param_end(**ch))
+                    .count();
                 if value > 0 {
                     out.extend(&chars[index..=index + name]);
                     out.push('…');
@@ -173,7 +205,10 @@ pub fn redact_secrets(input: &str) -> String {
             let info = chars[index + 3..]
                 .iter()
                 .take(USERINFO_MAX + 1)
-                .take_while(|ch| !matches!(ch, '/' | '?' | '#' | '@' | '"' | '\'' | '<' | '>') && !ch.is_whitespace())
+                .take_while(|ch| {
+                    !matches!(ch, '/' | '?' | '#' | '@' | '"' | '\'' | '<' | '>')
+                        && !ch.is_whitespace()
+                })
                 .count();
             if info > 0 && info <= USERINFO_MAX && chars.get(index + 3 + info) == Some(&'@') {
                 out.push_str("://***@");
@@ -195,7 +230,10 @@ fn has_prefix(chars: &[char], prefix: &str) -> bool {
 
 fn has_prefix_ignore_case(chars: &[char], prefix: &str) -> bool {
     let mut rest = chars.iter();
-    prefix.chars().all(|want| rest.next().is_some_and(|got| got.eq_ignore_ascii_case(&want)))
+    prefix.chars().all(|want| {
+        rest.next()
+            .is_some_and(|got| got.eq_ignore_ascii_case(&want))
+    })
 }
 
 /// userinfo 的扫描上限：每个 `://` 最多往后看这么远，避免一长串 `://` 变成平方级。
@@ -211,19 +249,42 @@ fn is_param_end(ch: char) -> bool {
 
 /// 值是凭据或请求签名的查询参数名（预签名 S3/OSS 链接带 X-Amz-Signature、Signature 等）。
 const SECRET_PARAMS: &[&str] = &[
-    "key", "api_key", "apikey", "api-key", "token", "access_token", "refresh_token", "id_token", "auth",
-    "signature", "sig", "x-amz-signature", "x-amz-credential", "x-amz-security-token", "x-goog-signature",
-    "x-goog-credential", "client_secret", "secret", "password",
+    "key",
+    "api_key",
+    "apikey",
+    "api-key",
+    "token",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "auth",
+    "signature",
+    "sig",
+    "x-amz-signature",
+    "x-amz-credential",
+    "x-amz-security-token",
+    "x-goog-signature",
+    "x-goog-credential",
+    "client_secret",
+    "secret",
+    "password",
 ];
 
 /// 返回参数名长度（含 `=`）。
 fn secret_param_len(chars: &[char]) -> Option<usize> {
     // 参数名最多 32 个字符、遇 `?` 即停：否则一长串 `?` / `&` 会让每个位置都扫到行尾（平方级）。
-    let name = chars.iter().take(33).take_while(|ch| !matches!(ch, '=' | '?') && !is_param_end(**ch)).count();
+    let name = chars
+        .iter()
+        .take(33)
+        .take_while(|ch| !matches!(ch, '=' | '?') && !is_param_end(**ch))
+        .count();
     if name > 32 || chars.get(name) != Some(&'=') {
         return None;
     }
-    let lower: String = chars[..name].iter().collect::<String>().to_ascii_lowercase();
+    let lower: String = chars[..name]
+        .iter()
+        .collect::<String>()
+        .to_ascii_lowercase();
     SECRET_PARAMS.contains(&lower.as_str()).then_some(name + 1)
 }
 
@@ -278,7 +339,13 @@ pub fn scrub_json_secrets(raw: &str) -> String {
 fn scrub_value(value: &mut Value) {
     match value {
         Value::Object(map) => {
-            for key in ["apiKey", "api_key", "token", "authorization", "Authorization"] {
+            for key in [
+                "apiKey",
+                "api_key",
+                "token",
+                "authorization",
+                "Authorization",
+            ] {
                 if map.contains_key(key) {
                     map.insert(key.to_string(), Value::String(String::new()));
                 }
@@ -323,7 +390,10 @@ mod tests {
         let cleaned = redact_secrets(raw);
         assert!(!cleaned.contains("sk-abcDEF123456"), "{cleaned}");
         assert!(cleaned.contains("sk-…"), "{cleaned}");
-        assert!(!cleaned.to_ascii_lowercase().contains("bearer sk"), "{cleaned}");
+        assert!(
+            !cleaned.to_ascii_lowercase().contains("bearer sk"),
+            "{cleaned}"
+        );
         assert!(cleaned.contains("Bearer …"), "{cleaned}");
     }
 
@@ -352,7 +422,11 @@ mod tests {
             let raw = unit.repeat(200_000);
             let started = std::time::Instant::now();
             redact_secrets(&raw);
-            assert!(started.elapsed() < std::time::Duration::from_secs(15), "{unit} 太慢：{:?}", started.elapsed());
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(15),
+                "{unit} 太慢：{:?}",
+                started.elapsed()
+            );
         }
     }
 
@@ -392,7 +466,11 @@ mod tests {
         fn tester_secrets_final_mode_is_0600() {
             let d = dir("mode");
             FileSecretStore::new(&d).set("k", "sk-secret").unwrap();
-            let m = std::fs::metadata(d.join("secrets.json")).unwrap().permissions().mode() & 0o777;
+            let m = std::fs::metadata(d.join("secrets.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(m, 0o600);
         }
 
@@ -406,7 +484,10 @@ mod tests {
             std::os::unix::fs::symlink(&bait, d.join("secrets.json.tmp")).unwrap();
             let _ = FileSecretStore::new(&d).set("k", "sk-secret");
             let leaked = std::fs::read_to_string(&bait).unwrap();
-            assert!(!leaked.contains("sk-secret"), "secret written through symlink into 0644 file: {leaked}");
+            assert!(
+                !leaked.contains("sk-secret"),
+                "secret written through symlink into 0644 file: {leaked}"
+            );
         }
 
         #[test]
@@ -422,20 +503,31 @@ mod tests {
             let _ = FileSecretStore::new(&d).set("k", "sk-secret");
             let data = std::fs::read_to_string(&keep).unwrap_or_default();
             let m = std::fs::metadata(&keep).unwrap().permissions().mode() & 0o777;
-            assert!(!(data.contains("sk-secret") && m & 0o077 != 0),
-                "secret sat in mode {m:o} inode (create_new should refuse an existing tmp)");
+            assert!(
+                !(data.contains("sk-secret") && m & 0o077 != 0),
+                "secret sat in mode {m:o} inode (create_new should refuse an existing tmp)"
+            );
         }
     }
 
     #[test]
     fn store_for_in_tests_stays_inside_dir_on_every_platform() {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let d = std::env::temp_dir().join(format!("pf-store-for-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let store = store_for(&d);
         store.set("llm:guard", "sk-guard-value").unwrap();
-        assert_eq!(store.get("llm:guard").unwrap().as_deref(), Some("sk-guard-value"));
-        assert!(std::fs::read_dir(&d).unwrap().next().is_some(), "secret must be written under the test dir");
+        assert_eq!(
+            store.get("llm:guard").unwrap().as_deref(),
+            Some("sk-guard-value")
+        );
+        assert!(
+            std::fs::read_dir(&d).unwrap().next().is_some(),
+            "secret must be written under the test dir"
+        );
         store.set("llm:guard", "").unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }

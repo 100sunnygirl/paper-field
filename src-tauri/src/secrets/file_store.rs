@@ -164,7 +164,8 @@ impl FileSecretStore {
         if !self.path.exists() {
             return Ok(HashMap::new());
         }
-        let raw = fs::read_to_string(&self.path).map_err(|err| format!("secrets.json 无法读取：{err}"))?;
+        let raw = fs::read_to_string(&self.path)
+            .map_err(|err| format!("secrets.json 无法读取：{err}"))?;
         serde_json::from_str(&raw).map_err(|err| format!("secrets.json 无法解析：{err}"))
     }
 
@@ -207,7 +208,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("pf-secret-lock-{}-{nanos}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pf-secret-lock-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("secrets.json");
         test_pause::arm(&path);

@@ -1,0 +1,63 @@
+name: Release published
+
+# The Desktop workflow saves each tagged release as a draft. When someone publishes
+# the draft on GitHub, check that the public download URLs the updater uses work
+# and match SHA256SUMS.txt.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the published update
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download every published file and check it
+        shell: bash
+        env:
+          DOWNLOADS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}
+          HAS_MANIFEST: ${{ contains(github.event.release.assets.*.name, 'latest.json') }}
+        run: |
+          set -euo pipefail
+          mkdir published
+          cd published
+          fetch() { curl -fsSL --retry 5 --retry-all-errors -O "$1"; }
+          fetch "$DOWNLOADS/SHA256SUMS.txt"
+          # sha256sum lines are "<64 hex>  <name>"; names can contain spaces.
+          cut -c67- SHA256SUMS.txt | while IFS= read -r name; do
+            fetch "$DOWNLOADS/$(jq -rn --arg n "$name" '$n|@uri')"
+          done
+          sha256sum --check SHA256SUMS.txt
+          if [ "$HAS_MANIFEST" = true ]; then
+            fetch "$DOWNLOADS/latest.json"
+            # Every update package the manifest points at must download and be one of the checked files.
+            jq -r '.platforms[].url' latest.json | sort -u | while read -r url; do
+              mkdir -p via-manifest
+              (cd via-manifest && fetch "$url")
+            done
+            for f in via-manifest/*; do
+              grep -qF "$(sha256sum "$f" | cut -c1-64)" SHA256SUMS.txt || { echo "::error::$(basename "$f") from latest.json is not in SHA256SUMS.txt"; exit 1; }
+            done
+          else
+            echo "This release has no latest.json (built without the updater key); checked installers only."
+          fi
+
+      - name: The updater endpoint serves this release
+        if: ${{ contains(github.event.release.assets.*.name, 'latest.json') && !github.event.release.prerelease }}
+        shell: bash
+        env:
+          LATEST: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download/latest.json
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version=$(curl -fsSL --retry 5 --retry-all-errors "$LATEST" | jq -r .version)
+          echo "releases/latest serves $version"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::releases/latest/download/latest.json serves $version, not $TAG, so the in-app updater won't offer it. Mark this release as Latest."
+            exit 1
+          fi

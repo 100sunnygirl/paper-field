@@ -15,8 +15,107 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 发布前检查：版本文件一致；tag 发布时还要求 tag 与版本号一致、提交在 main 上、该提交的 CI Gate 已通过。
+  verify-release:
+    name: Verify release source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version files agree
+        if: github.ref_type != 'tag'
+        run: python3 scripts/check_version.py
+
+      - name: Tag matches the app version
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 scripts/check_version.py --tag "$RELEASE_TAG"
+
+      - name: Resolve the tagged commit
+        if: github.ref_type == 'tag'
+        id: commit
+        # git rev-parse gives the commit for both lightweight and annotated tags.
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Tagged commit is on main
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          api() {
+            for try in 1 2 3; do
+              if gh api "$@"; then return 0; fi
+              echo "gh api failed (try $try of 3); retrying." >&2
+              sleep $((try * 10))
+            done
+            return 1
+          }
+          # identical / behind: the tagged commit is main itself or one of its ancestors.
+          status=$(api "repos/$REPO/compare/main...$SHA" --jq .status)
+          echo "main...$SHA: $status"
+          if [ "$status" != identical ] && [ "$status" != behind ]; then
+            echo "::error::Tag $RELEASE_TAG points at $SHA, which is not on main. Merge it to main first, then tag the merged commit."
+            exit 1
+          fi
+
+      - name: CI passed for the tagged commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          api() {
+            for try in 1 2 3; do
+              if gh api "$@"; then return 0; fi
+              echo "gh api failed (try $try of 3); retrying." >&2
+              sleep $((try * 10))
+            done
+            return 1
+          }
+          # Only the newest ci.yml run on main for this exact commit counts (push or manual run),
+          # so an older success can't stand in for a later failure or a rerun that's still going.
+          # A rerun updates the same run, so its newest attempt decides.
+          for attempt in $(seq 1 45); do
+            latest=$(api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&per_page=100" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")]
+                    | sort_by(.created_at) | last // empty
+                    | {id, event, status, conclusion, run_attempt, html_url}')
+            if [ -z "$latest" ]; then
+              if [ "$attempt" -ge 20 ]; then
+                echo "::error::No CI run on main exists for $SHA after 20 minutes. Push the commit to main before tagging; only a commit that CI ran on can be released."
+                exit 1
+              fi
+              echo "No CI run on main yet for $SHA; waiting."
+            elif [ "$(jq -r .status <<<"$latest")" != completed ]; then
+              echo "Newest CI run for $SHA is still running: $latest"
+            elif [ "$(jq -r .conclusion <<<"$latest")" = success ]; then
+              echo "Newest CI run for $SHA succeeded: $latest"
+              exit 0
+            else
+              echo "::error::The newest CI run on main for $SHA did not succeed: $latest"
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "::error::CI for $SHA did not finish within 45 minutes."
+          exit 1
+
   build:
     name: Build ${{ matrix.name }}
+    needs: verify-release
     permissions:
       contents: read
     strategy:
@@ -73,11 +172,11 @@ jobs:
         run: npm run build
 
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       # 字符串按字节切片在多字节输入上会 panic（如中文输入法的全角冒号）：全仓库禁止。
       - name: Rust string-slice lint
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice -D dead_code -D unused_imports
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice -D dead_code -D unused_imports
 
       - name: Build ${{ matrix.name }} installer
         shell: bash
@@ -111,7 +210,7 @@ jobs:
           else
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD || true
           fi
-          npm run tauri build -- --target "${{ matrix.tauri-target }}" --config "{\"bundle\":{\"createUpdaterArtifacts\":${updater_flag}}}"
+          npm run tauri build -- --target "${{ matrix.tauri-target }}" --config "{\"bundle\":{\"createUpdaterArtifacts\":${updater_flag}}}" -- --locked
 
           stage="bundle-upload"
           rm -rf "$stage"
@@ -137,9 +236,90 @@ jobs:
           path: bundle-upload/*
           if-no-files-found: error
 
+  # 安装包不只是能打出来：在干净的 runner 上装好、启动，进程能稳定跑 20 秒。
+  # Intel 与 Apple 芯片分别启动通用 .dmg，各自验证一个架构切片。
+  install-smoke:
+    name: Install and launch (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact-name: release-assets-Windows
+          - os: macos-15
+            artifact-name: release-assets-macOS
+          - os: macos-15-intel
+            artifact-name: release-assets-macOS
+    steps:
+      - name: Download installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: installer
+
+      - name: Install and launch the macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(installer/*.dmg)
+          if (( ${#dmgs[@]} != 1 )); then echo "::error::Expected one .dmg, found ${#dmgs[@]}"; exit 1; fi
+          mount="$RUNNER_TEMP/pf-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmgs[0]}"
+          apps=("$mount"/*.app)
+          if (( ${#apps[@]} != 1 )); then echo "::error::Expected one .app in the .dmg"; exit 1; fi
+          name=$(basename "${apps[0]}")
+          rm -rf "/Applications/$name"
+          ditto "${apps[0]}" "/Applications/$name"
+          hdiutil detach "$mount"
+          app="/Applications/$name"
+          bin=$(defaults read "$app/Contents/Info" CFBundleExecutable)
+          archs=$(lipo -archs "$app/Contents/MacOS/$bin")
+          echo "Installed $app ($archs)"
+          # The .dmg is universal; Rosetta would hide a missing arm64 slice on an Intel-only build.
+          for arch in arm64 x86_64; do
+            if [[ " $archs " != *" $arch "* ]]; then echo "::error::$bin has no $arch slice (has: $archs)"; exit 1; fi
+          done
+          codesign -dv "$app" 2>&1 | head -5 || true
+          open -n "$app"
+          sleep 20
+          if ! pgrep -f "$app/Contents/MacOS/" >/dev/null; then
+            echo "::error::$name exited within 20 seconds of launch."
+            log show --last 2m --style compact --predicate 'process CONTAINS "Paper Field" OR eventMessage CONTAINS "Paper Field"' 2>/dev/null | tail -50 || true
+            exit 1
+          fi
+          echo "$name is running after 20 seconds."
+          pkill -f "$app/Contents/MacOS/" || true
+
+      - name: Install and launch the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-ChildItem installer -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { Write-Error "Expected one -setup.exe, found $($setup.Count)" }
+          $install = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { Write-Error "Installer exited with $($install.ExitCode)" }
+          $dirs = @(@("$env:LOCALAPPDATA\Paper Field", "$env:LOCALAPPDATA\Programs\Paper Field") | Where-Object { Test-Path $_ })
+          if ($dirs.Count -eq 0) { Write-Error 'Install folder not found under LOCALAPPDATA' }
+          $exe = @(Get-ChildItem $dirs[0] -Filter '*.exe' | Where-Object { $_.Name -notmatch '^uninstall' })
+          if ($exe.Count -ne 1) { Write-Error "Expected one app executable in $($dirs[0]), found $($exe.Count)" }
+          Write-Host "Installed $($exe[0].FullName)"
+          $app = Start-Process -FilePath $exe[0].FullName -PassThru
+          Start-Sleep -Seconds 20
+          if ($app.HasExited) { Write-Error "App exited within 20 seconds with code $($app.ExitCode)" }
+          Write-Host 'App is running after 20 seconds.'
+          Stop-Process -Id $app.Id -Force
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, install-smoke]
     # Match the dry-run behavior used by CC Switch: manual tag dispatch never publishes.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -163,6 +343,24 @@ jobs:
           set -euo pipefail
           ls -la release-assets
 
+      # GitHub 按 .github/release.yml 的分类，从上一个已公开的版本起列出合并的 PR。
+      - name: Generate release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Notes are optional: if GitHub can't generate them, release with the version
+          # heading only (updater_manifest.py and the release body both handle a missing file).
+          if gh api "repos/$RELEASE_REPO/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body > generated-notes.md; then
+            cat generated-notes.md
+          else
+            rm -f generated-notes.md
+            echo "::warning::Could not generate release notes for $RELEASE_TAG; releasing without them."
+          fi
+
       - name: Validate installers, updater manifest, and checksum
         shell: bash
         env:
@@ -182,7 +380,7 @@ jobs:
             exit 1
           fi
 
-          python3 scripts/updater_manifest.py release-assets "$RELEASE_TAG" "$RELEASE_REPO"
+          python3 scripts/updater_manifest.py release-assets "$RELEASE_TAG" "$RELEASE_REPO" generated-notes.md
 
           python3 - << 'PY'
           import json, pathlib
@@ -227,6 +425,9 @@ jobs:
               "macOS and Windows installers are built from the same tagged commit.",
               "",
           ])
+          generated = pathlib.Path("generated-notes.md")
+          if generated.is_file() and generated.read_text(encoding="utf-8").strip():
+              body += "\n" + generated.read_text(encoding="utf-8").strip() + "\n"
           pathlib.Path("release-body.md").write_text(body, encoding="utf-8")
           PY
 
@@ -238,6 +439,41 @@ jobs:
           fi
           sha256sum -- "${hash_files[@]}" > SHA256SUMS.txt
 
+      - name: Stop if this tag's release is already published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Re-running this workflow would turn a published release back into a draft
+          # (the upload step sets draft: true), hiding it from the updater.
+          # A draft, or no release yet (404), is fine to (re)upload.
+          # Only a 404 means "no published release"; any other failure stops the release
+          # after three tries, so an API outage can't let a published release be re-drafted.
+          tag_path=$(jq -rn --arg t "$RELEASE_TAG" '$t|@uri')
+          draft=error
+          for try in 1 2 3; do
+            if out=$(gh api "repos/$REPO/releases/tags/$tag_path" --jq .draft 2>"$RUNNER_TEMP/release-err"); then
+              draft=$out; break
+            fi
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/release-err"; then draft=none; break; fi
+            cat "$RUNNER_TEMP/release-err" >&2
+            echo "Looking up the release failed (try $try of 3); retrying." >&2
+            sleep $((try * 10))
+          done
+          if [ "$draft" = error ]; then
+            echo "::error::Could not tell whether $RELEASE_TAG is already published, so not uploading."
+            exit 1
+          fi
+          echo "Existing release for $RELEASE_TAG: draft=$draft"
+          if [ "$draft" = false ]; then
+            echo "::error::$RELEASE_TAG is already published. Re-running would unpublish it; make a new tag instead, or edit the release by hand."
+            exit 1
+          fi
+          echo "$RELEASE_TAG has no published release yet."
+
       - name: Upload Release Assets
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         env:
@@ -248,18 +484,6 @@ jobs:
           body_path: release-body.md
           files: release-assets/*
           overwrite_files: true
-
-      - name: Verify the published update
-        if: hashFiles('release-assets/latest.json') != ''
-        shell: bash
-        env:
-          DOWNLOADS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          mkdir published
-          cd published
-          fetch() { curl -fsSL --retry 5 --retry-all-errors -O "$1"; }
-          fetch "$DOWNLOADS/latest.json"
-          fetch "$DOWNLOADS/SHA256SUMS.txt"
-          jq -r '.platforms[].url' latest.json | sort -u | while read -r url; do fetch "$url"; done
-          sha256sum --check --ignore-missing SHA256SUMS.txt
+          # 先存为草稿：更新地址 releases/latest 只认已公开的版本，草稿不会推给任何用户。
+          # 核对草稿后在 GitHub 上点 Publish release，release-published.yml 会再验证一遍公开的更新。
+          draft: true

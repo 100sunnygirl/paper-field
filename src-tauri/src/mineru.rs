@@ -463,7 +463,10 @@ fn read_file(app: &AppHandle) -> Result<MineruFileV2, String> {
         if migrated {
             let bak = path.with_extension("v1.bak");
             if !bak.exists() {
-                crate::io_util::atomic_write(&bak, crate::secrets::scrub_json_secrets(&raw).as_bytes())?;
+                crate::io_util::atomic_write(
+                    &bak,
+                    crate::secrets::scrub_json_secrets(&raw).as_bytes(),
+                )?;
             } else {
                 scrub_mineru_backup(&path)?;
             }
@@ -1369,7 +1372,10 @@ fn provider_from_snapshot(snap: &CredSnapshot, home: &Path) -> Result<Provider, 
             socket_path: expand_local_path(&snap.socket, home),
         }),
         "ssh" => {
-            let port = snap.port.parse::<u16>().unwrap_or_else(|_| default_ssh_port());
+            let port = snap
+                .port
+                .parse::<u16>()
+                .unwrap_or_else(|_| default_ssh_port());
             let cfg = SshCfg {
                 enabled: true,
                 host: snap.host.clone(),
@@ -1392,7 +1398,12 @@ fn provider_from_snapshot(snap: &CredSnapshot, home: &Path) -> Result<Provider, 
     }
 }
 
-fn stamp_submit(book: &MineruCredBook, file: &MineruFileV2, paper_id: &str, result: &mut SubmitResult) -> Result<(), String> {
+fn stamp_submit(
+    book: &MineruCredBook,
+    file: &MineruFileV2,
+    paper_id: &str,
+    result: &mut SubmitResult,
+) -> Result<(), String> {
     let snap = snapshot_from_file(file, &result.provider)?;
     result.cred_fingerprint = cred_fingerprint(&snap);
     book.insert(paper_id, snap);
@@ -1473,7 +1484,10 @@ pub async fn mineru_probe(app: AppHandle) -> Result<Vec<ProviderHealth>, String>
 }
 
 #[tauri::command]
-pub async fn mineru_current_fingerprint(app: AppHandle, provider: String) -> Result<String, String> {
+pub async fn mineru_current_fingerprint(
+    app: AppHandle,
+    provider: String,
+) -> Result<String, String> {
     let file = read_file(&app)?;
     let snap = snapshot_from_file(&file, &provider)?;
     Ok(cred_fingerprint(&snap))
@@ -1570,14 +1584,24 @@ pub async fn pick_pdf_files(app: AppHandle, multiple: bool) -> Result<Option<Vec
     let picked = if multiple {
         platform::pick_paths(&app, "选择 PDF", FILTER).await?
     } else {
-        platform::pick_path(&app, "选择 PDF", platform::PickKind::OpenFile { filter: FILTER })
-            .await?
-            .map(|path| vec![path])
+        platform::pick_path(
+            &app,
+            "选择 PDF",
+            platform::PickKind::OpenFile { filter: FILTER },
+        )
+        .await?
+        .map(|path| vec![path])
     };
-    let Some(picked) = picked else { return Ok(None) };
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
     let mut found = Vec::with_capacity(picked.len());
     for path in picked {
-        found.push(canonical_pdf(&path.to_string_lossy())?.to_string_lossy().to_string());
+        found.push(
+            canonical_pdf(&path.to_string_lossy())?
+                .to_string_lossy()
+                .to_string(),
+        );
     }
     grant_all(&app, &found);
     Ok(Some(found))
@@ -1586,7 +1610,9 @@ pub async fn pick_pdf_files(app: AppHandle, multiple: bool) -> Result<Option<Vec
 /// 系统对话框选文件夹，列出其中（一层）的 PDF 并记入授权表；取消时返回 None。
 #[tauri::command]
 pub async fn pick_pdf_folder(app: AppHandle) -> Result<Option<Vec<String>>, String> {
-    let Some(dir) = platform::pick_path(&app, "选择 PDF 所在文件夹", platform::PickKind::Folder).await? else {
+    let Some(dir) =
+        platform::pick_path(&app, "选择 PDF 所在文件夹", platform::PickKind::Folder).await?
+    else {
         return Ok(None);
     };
     let found = scan_pdfs_in_dir(&dir.to_string_lossy())?;
@@ -1935,7 +1961,10 @@ mod tests {
         book.insert("p1", old.clone());
         let disk = snap_api("token-plain-sk-new", "b.example");
         let creds = resolve_poll_creds(&book, "p1", "api", &cred_fingerprint(&old), &disk).unwrap();
-        assert_eq!((creds.token.as_str(), creds.host.as_str()), ("sk-old", "a.example"));
+        assert_eq!(
+            (creds.token.as_str(), creds.host.as_str()),
+            ("sk-old", "a.example")
+        );
     }
 
     #[test]
@@ -2100,7 +2129,10 @@ mod tests {
                     ok: provider.health().await.is_ok(),
                 });
             }
-            assert!(!probes[0].ok, "本机不应有 MinerU socket（否则回退场景不成立）");
+            assert!(
+                !probes[0].ok,
+                "本机不应有 MinerU socket（否则回退场景不成立）"
+            );
             assert!(probes[1].ok, "SSH 探测应成功");
             assert_eq!(order_candidates(&order, &probes)[0], "ssh");
         }
