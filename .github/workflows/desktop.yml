@@ -15,8 +15,80 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 发布前检查：版本文件一致；tag 发布时还要求 tag 与版本号一致、提交在 main 上、该提交的 CI Gate 已通过。
+  verify-release:
+    name: Verify release source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version files agree
+        if: github.ref_type != 'tag'
+        run: python3 scripts/check_version.py
+
+      - name: Tag matches the app version
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 scripts/check_version.py --tag "$RELEASE_TAG"
+
+      - name: Tagged commit is on main
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # identical / behind: the tagged commit is main itself or one of its ancestors.
+          status=$(gh api "repos/$REPO/compare/main...$SHA" --jq .status)
+          echo "main...$SHA: $status"
+          if [ "$status" != identical ] && [ "$status" != behind ]; then
+            echo "::error::Tag ${{ github.ref_name }} points at $SHA, which is not on main. Merge it to main first, then tag the merged commit."
+            exit 1
+          fi
+
+      - name: CI Gate passed for the tagged commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The tag is often pushed right after main, so wait for that push's CI to finish.
+          for attempt in $(seq 1 45); do
+            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=CI%20Gate&per_page=100" \
+              --jq '[.check_runs[] | {status, conclusion}]')
+            if [ "$(jq length <<<"$runs")" -eq 0 ]; then
+              if [ "$attempt" -ge 10 ]; then
+                echo "::error::No CI Gate run exists for $SHA. Push the commit to main (or run CI on it) before tagging."
+                exit 1
+              fi
+              echo "No CI Gate run yet for $SHA; waiting."
+            elif jq -e 'any(.[]; .status == "completed" and .conclusion == "success")' <<<"$runs" >/dev/null; then
+              echo "CI Gate succeeded for $SHA."
+              exit 0
+            elif jq -e 'all(.[]; .status == "completed")' <<<"$runs" >/dev/null; then
+              echo "::error::CI Gate did not succeed for $SHA: $runs"
+              exit 1
+            else
+              echo "CI Gate still running for $SHA; waiting."
+            fi
+            sleep 60
+          done
+          echo "::error::CI Gate for $SHA did not finish within 45 minutes."
+          exit 1
+
   build:
     name: Build ${{ matrix.name }}
+    needs: verify-release
     permissions:
       contents: read
     strategy:
