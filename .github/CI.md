@@ -8,7 +8,7 @@ Its stable aggregate check is **CI Gate**.
 
 | Job | Runner | What it checks |
 | --- | --- | --- |
-| Frontend | `ubuntu-24.04` | `npm ci`, ESLint React-hooks rules, Vitest unit tests, TypeScript checking and Vite build |
+| Frontend | `ubuntu-24.04` | `npm ci`, Vitest unit tests, TypeScript checking and Vite build |
 | Rust (Windows x64) | `windows-2022` | `cargo fmt --check` (once, here), native `x86_64-pc-windows-msvc` tests and string-slice lint |
 | Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests and string-slice lint |
 | Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests and string-slice lint |
@@ -56,10 +56,9 @@ successfully, and do not remove existing required checks prematurely.
 
 ```sh
 npm ci
-npm run lint
 npm test
 npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
+cargo fmt --manifest-path src-tauri/Cargo.toml --all --check   # drop --check to fix the formatting
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice
 ```

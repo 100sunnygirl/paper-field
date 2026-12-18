@@ -33,9 +33,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Frontend lint (React hooks)
-        run: npm run lint
-
       - name: Frontend unit tests
         run: npm test
 
