@@ -59,6 +59,8 @@ The installer is emitted under `src-tauri\target\x86_64-pc-windows-msvc\release\
 
 After merging, pushing a `v*` tag triggers the Desktop workflow. GitHub builds the Windows installer and a universal macOS `.dmg` in the cloud, then attaches both plus `SHA256SUMS.txt` to the same GitHub Release.
 
+Before building, the workflow checks the tag: it must equal the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` (check locally with `python3 scripts/check_version.py --tag vX.Y.Z`), the tagged commit must be on `main`, and the newest CI run on `main` for that exact commit must have passed (an older success doesn't count if a later run or rerun failed). The job waits up to 20 minutes for that CI run to start and up to 45 minutes for it to finish. Bump the version on `main` first, then tag that commit. Any commit on `main` that CI passed can be tagged, including an older one, so re-releasing an old version is possible and would become the latest release.
+
 ### UI-only preview (browser)
 
 `npm run dev` serves the React shell at `http://127.0.0.1:43173` with a sql.js + IndexedDB fallback. Use this when you do not want to launch the Tauri webview stack. Browser LLM calls may fail CORS; the desktop app proxies completions in Rust.

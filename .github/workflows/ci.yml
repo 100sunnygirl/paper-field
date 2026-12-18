@@ -39,6 +39,9 @@ jobs:
       - name: Updater manifest tests
         run: python3 scripts/updater_manifest_test.py
 
+      - name: Version check tests
+        run: python3 scripts/check_version_test.py
+
       # The build script runs tsc before vite build.
       - name: Frontend type check and build
         run: npm run build
