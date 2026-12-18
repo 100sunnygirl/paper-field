@@ -236,9 +236,90 @@ jobs:
           path: bundle-upload/*
           if-no-files-found: error
 
+  # 安装包不只是能打出来：在干净的 runner 上装好、启动，进程能稳定跑 20 秒。
+  # Intel 与 Apple 芯片分别启动通用 .dmg，各自验证一个架构切片。
+  install-smoke:
+    name: Install and launch (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact-name: release-assets-Windows
+          - os: macos-15
+            artifact-name: release-assets-macOS
+          - os: macos-15-intel
+            artifact-name: release-assets-macOS
+    steps:
+      - name: Download installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: installer
+
+      - name: Install and launch the macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(installer/*.dmg)
+          if (( ${#dmgs[@]} != 1 )); then echo "::error::Expected one .dmg, found ${#dmgs[@]}"; exit 1; fi
+          mount="$RUNNER_TEMP/pf-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmgs[0]}"
+          apps=("$mount"/*.app)
+          if (( ${#apps[@]} != 1 )); then echo "::error::Expected one .app in the .dmg"; exit 1; fi
+          name=$(basename "${apps[0]}")
+          rm -rf "/Applications/$name"
+          ditto "${apps[0]}" "/Applications/$name"
+          hdiutil detach "$mount"
+          app="/Applications/$name"
+          bin=$(defaults read "$app/Contents/Info" CFBundleExecutable)
+          archs=$(lipo -archs "$app/Contents/MacOS/$bin")
+          echo "Installed $app ($archs)"
+          # The .dmg is universal; Rosetta would hide a missing arm64 slice on an Intel-only build.
+          for arch in arm64 x86_64; do
+            if [[ " $archs " != *" $arch "* ]]; then echo "::error::$bin has no $arch slice (has: $archs)"; exit 1; fi
+          done
+          codesign -dv "$app" 2>&1 | head -5 || true
+          open -n "$app"
+          sleep 20
+          if ! pgrep -f "$app/Contents/MacOS/" >/dev/null; then
+            echo "::error::$name exited within 20 seconds of launch."
+            log show --last 2m --style compact --predicate 'process CONTAINS "Paper Field" OR eventMessage CONTAINS "Paper Field"' 2>/dev/null | tail -50 || true
+            exit 1
+          fi
+          echo "$name is running after 20 seconds."
+          pkill -f "$app/Contents/MacOS/" || true
+
+      - name: Install and launch the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-ChildItem installer -Filter '*-setup.exe')
+          if ($setup.Count -ne 1) { Write-Error "Expected one -setup.exe, found $($setup.Count)" }
+          $install = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { Write-Error "Installer exited with $($install.ExitCode)" }
+          $dirs = @(@("$env:LOCALAPPDATA\Paper Field", "$env:LOCALAPPDATA\Programs\Paper Field") | Where-Object { Test-Path $_ })
+          if ($dirs.Count -eq 0) { Write-Error 'Install folder not found under LOCALAPPDATA' }
+          $exe = @(Get-ChildItem $dirs[0] -Filter '*.exe' | Where-Object { $_.Name -notmatch '^uninstall' })
+          if ($exe.Count -ne 1) { Write-Error "Expected one app executable in $($dirs[0]), found $($exe.Count)" }
+          Write-Host "Installed $($exe[0].FullName)"
+          $app = Start-Process -FilePath $exe[0].FullName -PassThru
+          Start-Sleep -Seconds 20
+          if ($app.HasExited) { Write-Error "App exited within 20 seconds with code $($app.ExitCode)" }
+          Write-Host 'App is running after 20 seconds.'
+          Stop-Process -Id $app.Id -Force
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, install-smoke]
     # Match the dry-run behavior used by CC Switch: manual tag dispatch never publishes.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -358,6 +439,41 @@ jobs:
           fi
           sha256sum -- "${hash_files[@]}" > SHA256SUMS.txt
 
+      - name: Stop if this tag's release is already published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Re-running this workflow would turn a published release back into a draft
+          # (the upload step sets draft: true), hiding it from the updater.
+          # A draft, or no release yet (404), is fine to (re)upload.
+          # Only a 404 means "no published release"; any other failure stops the release
+          # after three tries, so an API outage can't let a published release be re-drafted.
+          tag_path=$(jq -rn --arg t "$RELEASE_TAG" '$t|@uri')
+          draft=error
+          for try in 1 2 3; do
+            if out=$(gh api "repos/$REPO/releases/tags/$tag_path" --jq .draft 2>"$RUNNER_TEMP/release-err"); then
+              draft=$out; break
+            fi
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/release-err"; then draft=none; break; fi
+            cat "$RUNNER_TEMP/release-err" >&2
+            echo "Looking up the release failed (try $try of 3); retrying." >&2
+            sleep $((try * 10))
+          done
+          if [ "$draft" = error ]; then
+            echo "::error::Could not tell whether $RELEASE_TAG is already published, so not uploading."
+            exit 1
+          fi
+          echo "Existing release for $RELEASE_TAG: draft=$draft"
+          if [ "$draft" = false ]; then
+            echo "::error::$RELEASE_TAG is already published. Re-running would unpublish it; make a new tag instead, or edit the release by hand."
+            exit 1
+          fi
+          echo "$RELEASE_TAG has no published release yet."
+
       - name: Upload Release Assets
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         env:
@@ -368,18 +484,6 @@ jobs:
           body_path: release-body.md
           files: release-assets/*
           overwrite_files: true
-
-      - name: Verify the published update
-        if: hashFiles('release-assets/latest.json') != ''
-        shell: bash
-        env:
-          DOWNLOADS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          mkdir published
-          cd published
-          fetch() { curl -fsSL --retry 5 --retry-all-errors -O "$1"; }
-          fetch "$DOWNLOADS/latest.json"
-          fetch "$DOWNLOADS/SHA256SUMS.txt"
-          jq -r '.platforms[].url' latest.json | sort -u | while read -r url; do fetch "$url"; done
-          sha256sum --check --ignore-missing SHA256SUMS.txt
+          # 先存为草稿：更新地址 releases/latest 只认已公开的版本，草稿不会推给任何用户。
+          # 核对草稿后在 GitHub 上点 Publish release，release-published.yml 会再验证一遍公开的更新。
+          draft: true

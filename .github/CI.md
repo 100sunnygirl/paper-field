@@ -40,13 +40,21 @@ successfully, and do not remove existing required checks prematurely.
 
 ## Intentionally unchanged / not yet covered
 
-- `desktop.yml` remains intact, including its PR/main/manual installer builds,
-  existing tests, tag-only signing secrets, and tag-push release publication.
-  This first phase temporarily duplicates some checks across workflows rather
-  than changing release behavior in the same PR.
-- Building installers is **not** an installation or application-launch test.
-  Installed Windows/macOS smoke tests, real Tauri/webview desktop E2E, native
-  dialogs, updater behavior, and interactive keychain access remain pending.
+- `desktop.yml` keeps its PR/main/manual installer builds, existing tests and
+  tag-only signing secrets. A tag push no longer publishes: it saves the release
+  as a draft after the install-and-launch jobs pass, and someone publishes it on
+  GitHub. Re-running a tag whose release is already published fails instead of
+  turning it back into a draft. `release-published.yml` then downloads every
+  public file, checks it against `SHA256SUMS.txt`, and fails if
+  `releases/latest` doesn't serve the new version.
+- The install test uses the CI artifact, which has no quarantine flag or
+  Mark-of-the-Web, so it doesn't show whether Gatekeeper or SmartScreen would
+  stop a user's first launch. Staying alive 20 seconds is a smoke signal; a
+  blank or frozen window would still pass.
+- Desktop's **Install and launch** jobs install each built installer (silent
+  NSIS install on Windows, `.dmg` copy on Apple-silicon and Intel macOS) and
+  check that the app is still running 20 seconds after launch. Native dialogs,
+  updater behavior and interactive keychain access remain untested.
 - Frontend tests run in Vitest, not a real desktop webview. Native Rust unit and
   local mock HTTP tests do not prove a real provider is available or compatible.
 - Optional live-provider tests are **not enabled**. PR validation must not need
