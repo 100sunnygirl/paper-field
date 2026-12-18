@@ -65,5 +65,24 @@ class CheckVersionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
 
+    def test_lockfiles_out_of_step_fail(self):
+        version = self.current_version()
+        for name in ["package-lock.json", "src-tauri/Cargo.lock"]:
+            with self.subTest(file=name):
+                root = self.copy_repo_files()
+                path = root / name
+                text = path.read_text(encoding="utf-8")
+                if name.endswith(".json"):
+                    data = json.loads(text)
+                    data["version"] = "999.0.0"
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                else:
+                    marker = 'name = "paper-field"\nversion = "%s"' % version
+                    self.assertIn(marker, text)
+                    path.write_text(text.replace(marker, 'name = "paper-field"\nversion = "999.0.0"'), encoding="utf-8")
+                result = self.run_check(root)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("disagree", result.stdout)
+
 if __name__ == "__main__":
     unittest.main()

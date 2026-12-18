@@ -38,52 +38,79 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: python3 scripts/check_version.py --tag "$RELEASE_TAG"
 
+      - name: Resolve the tagged commit
+        if: github.ref_type == 'tag'
+        id: commit
+        # git rev-parse gives the commit for both lightweight and annotated tags.
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Tagged commit is on main
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
+          api() {
+            for try in 1 2 3; do
+              if gh api "$@"; then return 0; fi
+              echo "gh api failed (try $try of 3); retrying." >&2
+              sleep $((try * 10))
+            done
+            return 1
+          }
           # identical / behind: the tagged commit is main itself or one of its ancestors.
-          status=$(gh api "repos/$REPO/compare/main...$SHA" --jq .status)
+          status=$(api "repos/$REPO/compare/main...$SHA" --jq .status)
           echo "main...$SHA: $status"
           if [ "$status" != identical ] && [ "$status" != behind ]; then
-            echo "::error::Tag ${{ github.ref_name }} points at $SHA, which is not on main. Merge it to main first, then tag the merged commit."
+            echo "::error::Tag $RELEASE_TAG points at $SHA, which is not on main. Merge it to main first, then tag the merged commit."
             exit 1
           fi
 
-      - name: CI Gate passed for the tagged commit
+      - name: CI passed for the tagged commit
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
-          # The tag is often pushed right after main, so wait for that push's CI to finish.
+          api() {
+            for try in 1 2 3; do
+              if gh api "$@"; then return 0; fi
+              echo "gh api failed (try $try of 3); retrying." >&2
+              sleep $((try * 10))
+            done
+            return 1
+          }
+          # Only the newest ci.yml run on main for this exact commit counts (push or manual run),
+          # so an older success can't stand in for a later failure or a rerun that's still going.
+          # A rerun updates the same run, so its newest attempt decides.
           for attempt in $(seq 1 45); do
-            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=CI%20Gate&per_page=100" \
-              --jq '[.check_runs[] | {status, conclusion}]')
-            if [ "$(jq length <<<"$runs")" -eq 0 ]; then
-              if [ "$attempt" -ge 10 ]; then
-                echo "::error::No CI Gate run exists for $SHA. Push the commit to main (or run CI on it) before tagging."
+            latest=$(api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&per_page=100" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")]
+                    | sort_by(.created_at) | last // empty
+                    | {id, event, status, conclusion, run_attempt, html_url}')
+            if [ -z "$latest" ]; then
+              if [ "$attempt" -ge 20 ]; then
+                echo "::error::No CI run on main exists for $SHA after 20 minutes. Push the commit to main before tagging; only a commit that CI ran on can be released."
                 exit 1
               fi
-              echo "No CI Gate run yet for $SHA; waiting."
-            elif jq -e 'any(.[]; .status == "completed" and .conclusion == "success")' <<<"$runs" >/dev/null; then
-              echo "CI Gate succeeded for $SHA."
+              echo "No CI run on main yet for $SHA; waiting."
+            elif [ "$(jq -r .status <<<"$latest")" != completed ]; then
+              echo "Newest CI run for $SHA is still running: $latest"
+            elif [ "$(jq -r .conclusion <<<"$latest")" = success ]; then
+              echo "Newest CI run for $SHA succeeded: $latest"
               exit 0
-            elif jq -e 'all(.[]; .status == "completed")' <<<"$runs" >/dev/null; then
-              echo "::error::CI Gate did not succeed for $SHA: $runs"
-              exit 1
             else
-              echo "CI Gate still running for $SHA; waiting."
+              echo "::error::The newest CI run on main for $SHA did not succeed: $latest"
+              exit 1
             fi
             sleep 60
           done
-          echo "::error::CI Gate for $SHA did not finish within 45 minutes."
+          echo "::error::CI for $SHA did not finish within 45 minutes."
           exit 1
 
   build:
