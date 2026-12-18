@@ -4710,7 +4710,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: nowrap;
 }
 /* 「标题待确认」徽标放在标题旁边，不写进 h1/h3，标题的可访问文本保持只有题名。 */
-.ef-read-title-line,
+.ef-read-title-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
 .ef-title-pending {
   margin-left: 0;
   padding: 1px 6px;
