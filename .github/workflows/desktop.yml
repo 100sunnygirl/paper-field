@@ -201,7 +201,7 @@ jobs:
           if ($setup.Count -ne 1) { Write-Error "Expected one -setup.exe, found $($setup.Count)" }
           $install = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S' -Wait -PassThru
           if ($install.ExitCode -ne 0) { Write-Error "Installer exited with $($install.ExitCode)" }
-          $dirs = @("$env:LOCALAPPDATA\Paper Field", "$env:LOCALAPPDATA\Programs\Paper Field") | Where-Object { Test-Path $_ }
+          $dirs = @(@("$env:LOCALAPPDATA\Paper Field", "$env:LOCALAPPDATA\Programs\Paper Field") | Where-Object { Test-Path $_ })
           if ($dirs.Count -eq 0) { Write-Error 'Install folder not found under LOCALAPPDATA' }
           $exe = @(Get-ChildItem $dirs[0] -Filter '*.exe' | Where-Object { $_.Name -notmatch '^uninstall' })
           if ($exe.Count -ne 1) { Write-Error "Expected one app executable in $($dirs[0]), found $($exe.Count)" }
