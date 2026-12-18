@@ -66,11 +66,17 @@ pub struct PdfGrants(Mutex<HashSet<PathBuf>>);
 
 impl PdfGrants {
     pub fn grant(&self, path: PathBuf) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(path);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path);
     }
 
     fn contains(&self, path: &Path) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(path)
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(path)
     }
 }
 
@@ -82,7 +88,11 @@ const UNAUTHORIZED_PDF: &str = "无法访问这个 PDF：请通过「添加论�
 /// 3) 升级到本版本时数据库里已有的文库外旧路径（见 [`LEGACY_FILE`]）。
 /// 网络共享 / 设备路径在碰文件系统之前就拒绝（对话框选中的除外：那是用户自己选的）。
 /// 授权判断只看字符串，不访问文件系统，免得被当成「文件是否存在」的探针。
-pub fn authorize_pdf(config_dir: &Path, grants: &PdfGrants, stored: &str) -> Result<PathBuf, String> {
+pub fn authorize_pdf(
+    config_dir: &Path,
+    grants: &PdfGrants,
+    stored: &str,
+) -> Result<PathBuf, String> {
     let stored = stored.trim();
     if stored.is_empty() || stored.contains('\0') {
         return Err("PDF 路径无效".into());
@@ -102,7 +112,9 @@ pub fn authorize_pdf(config_dir: &Path, grants: &PdfGrants, stored: &str) -> Res
         return Err(UNAUTHORIZED_PDF.into());
     }
     let path = Path::new(stored);
-    let plain = path.components().all(|c| !matches!(c, Component::ParentDir | Component::CurDir));
+    let plain = path
+        .components()
+        .all(|c| !matches!(c, Component::ParentDir | Component::CurDir));
     if plain && path.is_absolute() && path.parent() == Some(library.as_path()) {
         return Ok(path.to_path_buf());
     }
@@ -121,19 +133,28 @@ static LEGACY: Mutex<Vec<(PathBuf, HashSet<String>)>> = Mutex::new(Vec::new());
 
 fn legacy_contains(config_dir: &Path, stored: &str) -> bool {
     let guard = LEGACY.lock().unwrap_or_else(|e| e.into_inner());
-    guard.iter().any(|(dir, set)| dir == config_dir && set.contains(stored))
+    guard
+        .iter()
+        .any(|(dir, set)| dir == config_dir && set.contains(stored))
 }
 
 /// 读取（不存在时用 `current` 建立）旧路径快照并装入内存。网络共享 / 设备路径不进快照。
-fn load_legacy_snapshot(config_dir: &Path, current: impl FnOnce() -> Result<Vec<String>, String>) -> Result<(), String> {
+fn load_legacy_snapshot(
+    config_dir: &Path,
+    current: impl FnOnce() -> Result<Vec<String>, String>,
+) -> Result<(), String> {
     let file = config_dir.join(LEGACY_FILE);
     let paths: Vec<String> = match std::fs::read(&file) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{LEGACY_FILE} 无法解析：{e}"))?,
+        Ok(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|e| format!("{LEGACY_FILE} 无法解析：{e}"))?
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let paths: Vec<String> = current()?
                 .into_iter()
                 .map(|p| p.trim().to_string())
-                .filter(|p| !p.is_empty() && library_file_name(p).is_none() && !is_remote_or_device_path(p))
+                .filter(|p| {
+                    !p.is_empty() && library_file_name(p).is_none() && !is_remote_or_device_path(p)
+                })
                 .collect();
             let bytes = serde_json::to_vec_pretty(&paths).map_err(|e| e.to_string())?;
             crate::io_util::atomic_write(&file, &bytes)?;
@@ -141,7 +162,10 @@ fn load_legacy_snapshot(config_dir: &Path, current: impl FnOnce() -> Result<Vec<
         }
         Err(e) => return Err(format!("{LEGACY_FILE} 无法读取：{e}")),
     };
-    let set = paths.into_iter().filter(|p| !is_remote_or_device_path(p)).collect();
+    let set = paths
+        .into_iter()
+        .filter(|p| !is_remote_or_device_path(p))
+        .collect();
     let mut guard = LEGACY.lock().unwrap_or_else(|e| e.into_inner());
     guard.retain(|(dir, _)| dir != config_dir);
     guard.push((config_dir.to_path_buf(), set));
@@ -154,13 +178,23 @@ pub fn relativize(config_dir: &Path, stored: &str) -> Option<String> {
     if library_file_name(stored).is_some() {
         return None;
     }
-    let parts: Vec<&str> = stored.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
-    let [.., app_dir, library, name] = parts.as_slice() else { return None };
-    if *library != LIBRARY_DIR || !matches!(*app_dir, "com.paperfield.app" | "com.paperfield.notes") {
+    let parts: Vec<&str> = stored
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let [.., app_dir, library, name] = parts.as_slice() else {
+        return None;
+    };
+    if *library != LIBRARY_DIR || !matches!(*app_dir, "com.paperfield.app" | "com.paperfield.notes")
+    {
         return None;
     }
     library_file_name(&stored_name(name))?;
-    config_dir.join(LIBRARY_DIR).join(name).is_file().then(|| stored_name(name))
+    config_dir
+        .join(LIBRARY_DIR)
+        .join(name)
+        .is_file()
+        .then(|| stored_name(name))
 }
 
 /// 启动时（恢复与目录迁移之后、数据库层打开之前）把能改写的旧绝对路径改成文库相对名。
@@ -190,7 +224,9 @@ fn relativize_rows(config_dir: &Path) -> Result<(u64, Vec<String>), String> {
     tauri::async_runtime::block_on(async {
         use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
         use sqlx::Row;
-        let options = SqliteConnectOptions::new().filename(&db).create_if_missing(false);
+        let options = SqliteConnectOptions::new()
+            .filename(&db)
+            .create_if_missing(false);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(options)
@@ -255,9 +291,18 @@ mod tests {
     fn resolves_library_names_against_the_current_dir() {
         let config = dir("resolve");
         let resolve = |stored: &str| authorize_pdf(&config, &PdfGrants::default(), stored);
-        assert_eq!(resolve("library/a.pdf").unwrap(), config.join("library").join("a.pdf"));
-        assert_eq!(resolve("library\\a.pdf").unwrap(), config.join("library").join("a.pdf"));
-        assert_eq!(resolve(" library/a.pdf ").unwrap(), config.join("library").join("a.pdf"));
+        assert_eq!(
+            resolve("library/a.pdf").unwrap(),
+            config.join("library").join("a.pdf")
+        );
+        assert_eq!(
+            resolve("library\\a.pdf").unwrap(),
+            config.join("library").join("a.pdf")
+        );
+        assert_eq!(
+            resolve(" library/a.pdf ").unwrap(),
+            config.join("library").join("a.pdf")
+        );
         // 文库外的绝对路径与越界写法都不当作文库内文件
         assert!(resolve("/elsewhere/a.pdf").is_err());
         assert!(resolve("library/../secret.pdf").is_err());
@@ -273,11 +318,21 @@ mod tests {
             "/Users/bob/Library/Application Support/com.paperfield.notes/library/1700-a.pdf",
             "C:\\Users\\x\\AppData\\Roaming\\com.paperfield.notes\\library\\1700-a.pdf",
         ] {
-            assert_eq!(relativize(&config, old).as_deref(), Some("library/1700-a.pdf"), "{old}");
+            assert_eq!(
+                relativize(&config, old).as_deref(),
+                Some("library/1700-a.pdf"),
+                "{old}"
+            );
         }
         // 文件不在当前文库 / 不是 Paper Field 的文库 / 已经是相对名：不改
-        assert_eq!(relativize(&config, "/x/com.paperfield.notes/library/missing.pdf"), None);
-        assert_eq!(relativize(&config, "/Users/alice/Papers/library/1700-a.pdf"), None);
+        assert_eq!(
+            relativize(&config, "/x/com.paperfield.notes/library/missing.pdf"),
+            None
+        );
+        assert_eq!(
+            relativize(&config, "/Users/alice/Papers/library/1700-a.pdf"),
+            None
+        );
         assert_eq!(relativize(&config, "library/1700-a.pdf"), None);
     }
 
@@ -290,10 +345,17 @@ mod tests {
             use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
             let pool = SqlitePoolOptions::new()
                 .max_connections(1)
-                .connect_with(SqliteConnectOptions::new().filename(&db).create_if_missing(true))
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&db)
+                        .create_if_missing(true),
+                )
                 .await
                 .unwrap();
-            sqlx::query("CREATE TABLE papers (id TEXT PRIMARY KEY, pdf_path TEXT)").execute(&pool).await.unwrap();
+            sqlx::query("CREATE TABLE papers (id TEXT PRIMARY KEY, pdf_path TEXT)")
+                .execute(&pool)
+                .await
+                .unwrap();
             sqlx::query("INSERT INTO papers VALUES ('a', '/old/com.paperfield.app/library/p.pdf'), ('b', '/home/u/outside.pdf'), ('c', NULL)")
                 .execute(&pool)
                 .await
@@ -318,7 +380,14 @@ mod tests {
             assert!(is_remote_or_device_path(bad), "{bad}");
         }
         // `\\?\C:\…` 是本机盘符的长路径写法，按本地路径对待（旧数据里超过 260 字符的路径就是这样存的）。
-        for ok in ["/Users/a/x.pdf", r"C:\Users\a\x.pdf", "library/a.pdf", r"\Users\a.pdf", "", r"\\?\C:\x.pdf"] {
+        for ok in [
+            "/Users/a/x.pdf",
+            r"C:\Users\a\x.pdf",
+            "library/a.pdf",
+            r"\Users\a.pdf",
+            "",
+            r"\\?\C:\x.pdf",
+        ] {
             assert!(!is_remote_or_device_path(ok), "{ok}");
         }
     }
@@ -329,9 +398,15 @@ mod tests {
         let grants = PdfGrants::default();
         let library = config.join(LIBRARY_DIR);
         // 文库内：相对名与文库目录下的绝对路径
-        assert_eq!(authorize_pdf(&config, &grants, "library/a.pdf").unwrap(), library.join("a.pdf"));
+        assert_eq!(
+            authorize_pdf(&config, &grants, "library/a.pdf").unwrap(),
+            library.join("a.pdf")
+        );
         let inside = library.join("b.pdf");
-        assert_eq!(authorize_pdf(&config, &grants, &inside.to_string_lossy()).unwrap(), inside);
+        assert_eq!(
+            authorize_pdf(&config, &grants, &inside.to_string_lossy()).unwrap(),
+            inside
+        );
         // 越界与任意绝对路径：拒绝
         for bad in ["library/../x.pdf", "/etc/x.pdf", "relative.pdf", "", "a\0b"] {
             assert!(authorize_pdf(&config, &grants, bad).is_err(), "{bad}");
@@ -341,25 +416,42 @@ mod tests {
         // 网络共享：即使出现在旧路径快照里也不放行
         let unc = r"\\attacker\share\x.pdf";
         load_legacy_snapshot(&config, || Ok(vec![unc.into(), "/old/papers/x.pdf".into()])).unwrap();
-        assert!(authorize_pdf(&config, &grants, unc).unwrap_err().contains("网络共享"));
-        assert_eq!(authorize_pdf(&config, &grants, "/old/papers/x.pdf").unwrap(), PathBuf::from("/old/papers/x.pdf"));
+        assert!(authorize_pdf(&config, &grants, unc)
+            .unwrap_err()
+            .contains("网络共享"));
+        assert_eq!(
+            authorize_pdf(&config, &grants, "/old/papers/x.pdf").unwrap(),
+            PathBuf::from("/old/papers/x.pdf")
+        );
         // 对话框选中的路径：原样放行（用户自己选的网络共享也可以）
         let picked = config.join("picked.pdf");
         assert!(authorize_pdf(&config, &grants, &picked.to_string_lossy()).is_err());
         grants.grant(picked.clone());
         grants.grant(PathBuf::from(unc));
-        assert_eq!(authorize_pdf(&config, &grants, &picked.to_string_lossy()).unwrap(), picked);
-        assert_eq!(authorize_pdf(&config, &grants, unc).unwrap(), PathBuf::from(unc));
+        assert_eq!(
+            authorize_pdf(&config, &grants, &picked.to_string_lossy()).unwrap(),
+            picked
+        );
+        assert_eq!(
+            authorize_pdf(&config, &grants, unc).unwrap(),
+            PathBuf::from(unc)
+        );
     }
 
     #[test]
     fn drive_relative_names_and_verbatim_disks() {
         let config = dir("drive-relative");
         let grants = PdfGrants::default();
-        for stored in ["library/D:x.pdf", "library\\C:secret.pdf", "library/x.pdf:ads"] {
+        for stored in [
+            "library/D:x.pdf",
+            "library\\C:secret.pdf",
+            "library/x.pdf:ads",
+        ] {
             assert!(authorize_pdf(&config, &grants, stored).is_err(), "{stored}");
         }
-        assert!(!is_remote_or_device_path("\\\\?\\C:\\Users\\a\\very\\long.pdf"));
+        assert!(!is_remote_or_device_path(
+            "\\\\?\\C:\\Users\\a\\very\\long.pdf"
+        ));
         assert!(is_remote_or_device_path("\\\\?\\UNC\\evil\\share\\x.pdf"));
         assert!(is_remote_or_device_path("\\\\?\\GLOBALROOT\\Device\\x.pdf"));
         assert!(is_remote_or_device_path("/\\evil\\share\\x.pdf"));
@@ -374,7 +466,10 @@ mod tests {
         // 已有快照不被覆盖
         std::fs::write(config.join(LEGACY_FILE), br#"["/mine.pdf"]"#).unwrap();
         seal_legacy_snapshot_if_missing(&config).unwrap();
-        assert_eq!(std::fs::read(config.join(LEGACY_FILE)).unwrap(), br#"["/mine.pdf"]"#);
+        assert_eq!(
+            std::fs::read(config.join(LEGACY_FILE)).unwrap(),
+            br#"["/mine.pdf"]"#
+        );
     }
 
     #[test]
@@ -386,7 +481,11 @@ mod tests {
                 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
                 let pool = SqlitePoolOptions::new()
                     .max_connections(1)
-                    .connect_with(SqliteConnectOptions::new().filename(&db).create_if_missing(true))
+                    .connect_with(
+                        SqliteConnectOptions::new()
+                            .filename(&db)
+                            .create_if_missing(true),
+                    )
                     .await
                     .unwrap();
                 sqlx::query(sql).execute(&pool).await.unwrap();
@@ -394,9 +493,12 @@ mod tests {
             })
         };
         run("CREATE TABLE papers (id TEXT PRIMARY KEY, pdf_path TEXT)");
-        run(r"INSERT INTO papers VALUES ('a', '/home/u/old.pdf'), ('b', '\\evil\s\x.pdf'), ('c', 'library/x.pdf')");
+        run(
+            r"INSERT INTO papers VALUES ('a', '/home/u/old.pdf'), ('b', '\\evil\s\x.pdf'), ('c', 'library/x.pdf')",
+        );
         relativize_database(&config).unwrap();
-        let saved: Vec<String> = serde_json::from_slice(&fs::read(config.join(LEGACY_FILE)).unwrap()).unwrap();
+        let saved: Vec<String> =
+            serde_json::from_slice(&fs::read(config.join(LEGACY_FILE)).unwrap()).unwrap();
         assert_eq!(saved, vec!["/home/u/old.pdf".to_string()]);
         let grants = PdfGrants::default();
         assert!(authorize_pdf(&config, &grants, "/home/u/old.pdf").is_ok());

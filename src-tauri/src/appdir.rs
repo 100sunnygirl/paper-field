@@ -163,12 +163,8 @@ pub fn migrate_dir(old_dir: &Path, new_dir: &Path) -> Result<MigrationStatus, St
     if let Some(parent) = new_dir.parent() {
         fs::create_dir_all(parent).map_err(|err| format!("创建应用目录失败：{err}"))?;
     }
-    fs::rename(&staging, new_dir).map_err(|err| {
-        format!(
-            "将迁移结果放到 {} 失败：{err}",
-            new_dir.display()
-        )
-    })?;
+    fs::rename(&staging, new_dir)
+        .map_err(|err| format!("将迁移结果放到 {} 失败：{err}", new_dir.display()))?;
     Ok(MigrationStatus::Copied { files })
 }
 
@@ -177,7 +173,10 @@ fn marker_exists(dir: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     if !dir.is_dir() {
-        return Err(format!("{} 已存在但不是目录，已跳过以免覆盖", dir.display()));
+        return Err(format!(
+            "{} 已存在但不是目录，已跳过以免覆盖",
+            dir.display()
+        ));
     }
     Ok(dir.join(MARKER_NAME).is_file())
 }
@@ -193,7 +192,8 @@ fn dir_has_user_data(dir: &Path) -> Result<bool, String> {
 
 fn dir_entries(dir: &Path) -> Result<Vec<std::ffi::OsString>, String> {
     let mut names = Vec::new();
-    for entry in fs::read_dir(dir).map_err(|err| format!("读取 {} 失败：{err}", dir.display()))? {
+    for entry in fs::read_dir(dir).map_err(|err| format!("读取 {} 失败：{err}", dir.display()))?
+    {
         let entry = entry.map_err(|err| err.to_string())?;
         names.push(entry.file_name());
     }
@@ -265,7 +265,9 @@ fn symlink_at(target: &Path, dest: &Path) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         if target.is_file() {
-            fs::copy(target, dest).map(|_| ()).map_err(|err| err.to_string())
+            fs::copy(target, dest)
+                .map(|_| ())
+                .map_err(|err| err.to_string())
         } else {
             Err(format!("无法复制符号链接 {}", dest.display()))
         }
@@ -287,20 +289,29 @@ pub fn migration_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
                 if crate::instance::acquire(&dir) {
                     crate::backup::cleanup_backup_snapshots(&dir);
                     crate::restore::apply_pending_restore(&dir);
-                    if matches!(crate::restore::restore_status(), crate::restore::RestoreStatus::Restored { .. }) {
+                    if matches!(
+                        crate::restore::restore_status(),
+                        crate::restore::RestoreStatus::Restored { .. }
+                    ) {
                         if let Err(err) = crate::library::seal_legacy_snapshot_if_missing(&dir) {
                             eprintln!("[paper-field] 写入旧路径快照失败：{err}");
                         }
                     }
                     // 恢复卡住时库可能只换了一半：界面不打开它，这里也不碰（改写会让下次的回滚校验失败）。
-                    let stuck = matches!(crate::restore::restore_status(), crate::restore::RestoreStatus::Stuck { .. });
+                    let stuck = matches!(
+                        crate::restore::restore_status(),
+                        crate::restore::RestoreStatus::Stuck { .. }
+                    );
                     if !stuck {
                         if let Err(err) = crate::library::relativize_database(&dir) {
                             eprintln!("[paper-field] 改写文库 PDF 路径失败：{err}");
                         }
                     }
                 } else {
-                    eprintln!("[paper-field] 另一个 Paper Field 正在使用 {}", dir.display());
+                    eprintln!(
+                        "[paper-field] 另一个 Paper Field 正在使用 {}",
+                        dir.display()
+                    );
                 }
             }
             Ok(())
@@ -433,11 +444,13 @@ mod tests {
         };
         assert_eq!(
             support_dir(HostOs::Macos, &env, OLD_IDENTIFIER, SupportKind::Config),
-            home.join("Library/Application Support").join(OLD_IDENTIFIER)
+            home.join("Library/Application Support")
+                .join(OLD_IDENTIFIER)
         );
         assert_eq!(
             support_dir(HostOs::Macos, &env, NEW_IDENTIFIER, SupportKind::Data),
-            home.join("Library/Application Support").join(NEW_IDENTIFIER)
+            home.join("Library/Application Support")
+                .join(NEW_IDENTIFIER)
         );
         assert_eq!(
             support_dir(HostOs::Windows, &env, OLD_IDENTIFIER, SupportKind::Config),
@@ -493,7 +506,10 @@ mod tests {
         assert_eq!(status, MigrationStatus::Copied { files: 2 });
         assert_eq!(fs::read(old.join("paper-field.db")).unwrap(), b"old-db");
         assert_eq!(fs::read(new_dir.join("paper-field.db")).unwrap(), b"old-db");
-        assert_eq!(fs::read(new_dir.join("library").join("a.pdf")).unwrap(), b"pdf");
+        assert_eq!(
+            fs::read(new_dir.join("library").join("a.pdf")).unwrap(),
+            b"pdf"
+        );
         assert!(new_dir.join(MARKER_NAME).is_file());
         let _ = fs::remove_dir_all(&root);
     }
@@ -552,7 +568,10 @@ mod tests {
             migrate_dir(&old, &new_dir).unwrap(),
             MigrationStatus::Copied { files: 1 }
         );
-        assert_eq!(fs::read(new_dir.join("mineru-settings.json")).unwrap(), b"{}");
+        assert_eq!(
+            fs::read(new_dir.join("mineru-settings.json")).unwrap(),
+            b"{}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -571,12 +590,27 @@ mod tests {
 
         let status = migrate_dir(&old, &new_dir).unwrap();
         assert_eq!(status, MigrationStatus::Copied { files: 6 });
-        assert_eq!(fs::read(new_dir.join("biblio-settings.json")).unwrap(), br#"{"email":"a@b.c"}"#);
-        assert_eq!(fs::read(new_dir.join("library").join("paper.pdf")).unwrap(), b"%PDF");
+        assert_eq!(
+            fs::read(new_dir.join("biblio-settings.json")).unwrap(),
+            br#"{"email":"a@b.c"}"#
+        );
+        assert_eq!(
+            fs::read(new_dir.join("library").join("paper.pdf")).unwrap(),
+            b"%PDF"
+        );
         assert_eq!(fs::read(new_dir.join("llm-settings.json")).unwrap(), b"{}");
-        assert_eq!(fs::read(new_dir.join("mineru-settings.json")).unwrap(), b"{}");
-        assert_eq!(fs::read(new_dir.join("secrets.json")).unwrap(), br#"{"llm:p":"sk-old"}"#);
-        assert_eq!(fs::read(old.join("secrets.json")).unwrap(), br#"{"llm:p":"sk-old"}"#);
+        assert_eq!(
+            fs::read(new_dir.join("mineru-settings.json")).unwrap(),
+            b"{}"
+        );
+        assert_eq!(
+            fs::read(new_dir.join("secrets.json")).unwrap(),
+            br#"{"llm:p":"sk-old"}"#
+        );
+        assert_eq!(
+            fs::read(old.join("secrets.json")).unwrap(),
+            br#"{"llm:p":"sk-old"}"#
+        );
         assert!(new_dir.join(MARKER_NAME).is_file());
         let _ = fs::remove_dir_all(&root);
     }
@@ -602,15 +636,28 @@ mod tests {
         );
         assert!(!new_dir.join("secrets.json").exists());
         assert_eq!(fs::read(new_dir.join("keep.txt")).unwrap(), b"stay");
-        assert_eq!(fs::read(old.join("secrets.json")).unwrap(), br#"{"llm:p":"sk-old"}"#);
+        assert_eq!(
+            fs::read(old.join("secrets.json")).unwrap(),
+            br#"{"llm:p":"sk-old"}"#
+        );
         let _ = fs::remove_dir_all(&new_dir);
 
         let status = migrate_dir(&old, &new_dir).unwrap();
         assert!(matches!(status, MigrationStatus::Copied { .. }));
-        let mode = fs::metadata(new_dir.join("secrets.json")).unwrap().permissions().mode() & 0o777;
+        let mode = fs::metadata(new_dir.join("secrets.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o600);
-        assert_eq!(fs::read(new_dir.join("secrets.json")).unwrap(), br#"{"llm:p":"sk-old"}"#);
-        assert_eq!(fs::read(old.join("secrets.json")).unwrap(), br#"{"llm:p":"sk-old"}"#);
+        assert_eq!(
+            fs::read(new_dir.join("secrets.json")).unwrap(),
+            br#"{"llm:p":"sk-old"}"#
+        );
+        assert_eq!(
+            fs::read(old.join("secrets.json")).unwrap(),
+            br#"{"llm:p":"sk-old"}"#
+        );
         assert!(old.is_dir());
         let _ = fs::remove_dir_all(&root);
     }

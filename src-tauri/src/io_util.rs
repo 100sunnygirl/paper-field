@@ -10,23 +10,33 @@ static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 /// `rename` replaces an existing target on every platform (Windows included),
 /// so the old file stays in place until the new one is fully written.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path.parent().ok_or_else(|| "设置文件缺少目录".to_string())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "设置文件缺少目录".to_string())?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let base = path.file_name().ok_or_else(|| "设置文件缺少文件名".to_string())?;
+    let base = path
+        .file_name()
+        .ok_or_else(|| "设置文件缺少文件名".to_string())?;
     let (tmp, mut file) = loop {
         let n = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut name = base.to_os_string();
         name.push(format!(".{}-{n}.tmp", std::process::id()));
         let tmp = parent.join(name);
-        match fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
             Ok(f) => break (tmp, f),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(format!("写入临时文件失败：{e}")),
         }
     };
     let result = (|| {
-        file.write_all(bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
-        file.sync_all().map_err(|e| format!("同步临时文件失败：{e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("写入临时文件失败：{e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("同步临时文件失败：{e}"))?;
         drop(file);
         fs::rename(&tmp, path).map_err(|e| format!("替换设置文件失败：{e}"))
     })();
@@ -42,7 +52,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(unix)]
 pub fn atomic_write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let parent = path.parent().ok_or_else(|| "密钥文件缺少目录".to_string())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "密钥文件缺少目录".to_string())?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
         .map_err(|e| format!("无法收紧密钥目录权限：{e}"))?;
@@ -71,8 +83,10 @@ pub fn atomic_write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
         Err(e) => return Err(format!("写入临时密钥文件失败：{e}")),
     };
     let result = (|| {
-        file.write_all(bytes).map_err(|e| format!("写入临时密钥文件失败：{e}"))?;
-        file.sync_all().map_err(|e| format!("同步临时密钥文件失败：{e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("写入临时密钥文件失败：{e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("同步临时密钥文件失败：{e}"))?;
         fs::rename(&tmp, path).map_err(|e| format!("替换密钥文件失败：{e}"))?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))
             .map_err(|e| format!("无法设置密钥文件权限：{e}"))
@@ -92,13 +106,20 @@ pub const MINERU_JSON_LIMIT: u64 = 4 * 1024 * 1024;
 /// Content-Length over the limit is refused before reading; otherwise chunks
 /// are counted as they arrive and reading stops as soon as the limit is passed.
 /// Invalid UTF-8 is replaced, like `Response::text` does for UTF-8 bodies.
-pub async fn read_text_capped(mut response: reqwest::Response, limit: u64) -> Result<String, String> {
+pub async fn read_text_capped(
+    mut response: reqwest::Response,
+    limit: u64,
+) -> Result<String, String> {
     let too_big = || format!("响应超过 {}MB，已停止读取", limit.div_ceil(1024 * 1024));
     if response.content_length().is_some_and(|n| n > limit) {
         return Err(too_big());
     }
     let mut bytes: Vec<u8> = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| format!("读取响应失败：{}", reqwest_error_text(e)))? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("读取响应失败：{}", reqwest_error_text(e)))?
+    {
         if bytes.len() as u64 + chunk.len() as u64 > limit {
             return Err(too_big());
         }
@@ -159,7 +180,9 @@ mod tests {
     use std::fs;
 
     fn tmp_left(dir: &std::path::Path) -> Vec<String> {
-        fs::read_dir(dir).unwrap().flatten()
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.ends_with(".tmp"))
             .collect()
@@ -185,20 +208,33 @@ mod tests {
         let payloads: Vec<Vec<u8>> = (0..8u8).map(|i| vec![b'a' + i; 256 * 1024]).collect();
         for _ in 0..20 {
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
-            let hs: Vec<_> = payloads.iter().cloned().map(|body| {
-                let (p, b) = (p.clone(), barrier.clone());
-                std::thread::spawn(move || { b.wait(); atomic_write(&p, &body) })
-            }).collect();
+            let hs: Vec<_> = payloads
+                .iter()
+                .cloned()
+                .map(|body| {
+                    let (p, b) = (p.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        b.wait();
+                        atomic_write(&p, &body)
+                    })
+                })
+                .collect();
             let results: Vec<_> = hs.into_iter().map(|h| h.join().unwrap()).collect();
             // Linux/macOS: concurrent renames onto one target are atomic, all succeed.
             // Windows: MoveFileEx may refuse while another rename is in flight; the
             // old file stays intact, so only require one success there.
             #[cfg(not(windows))]
-            for r in &results { r.as_ref().unwrap(); }
+            for r in &results {
+                r.as_ref().unwrap();
+            }
             #[cfg(windows)]
             assert!(results.iter().any(|r| r.is_ok()), "{results:?}");
             let got = fs::read(&p).unwrap();
-            assert!(payloads.contains(&got), "final file is not one complete write (len {})", got.len());
+            assert!(
+                payloads.contains(&got),
+                "final file is not one complete write (len {})",
+                got.len()
+            );
             assert!(tmp_left(&d).is_empty(), "{:?}", tmp_left(&d));
         }
     }
@@ -231,13 +267,21 @@ mod tests {
     fn read_from(raw: Vec<u8>, limit: u64) -> Result<String, String> {
         let url = serve_raw(raw);
         tauri::async_runtime::block_on(async move {
-            let response = reqwest::Client::builder().no_proxy().build().unwrap().get(url).send().await.unwrap();
+            let response = reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap()
+                .get(url)
+                .send()
+                .await
+                .unwrap();
             read_text_capped(response, limit).await
         })
     }
 
     fn chunked(parts: &[&[u8]]) -> Vec<u8> {
-        let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".to_vec();
+        let mut raw =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".to_vec();
         for part in parts {
             raw.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
             raw.extend_from_slice(part);
@@ -250,30 +294,47 @@ mod tests {
     #[test]
     fn capped_read_accepts_body_up_to_limit() {
         let body = "响应".repeat(100); // 600 bytes
-        let raw = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let raw = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
         assert_eq!(read_from(raw.into_bytes(), 600).unwrap(), body);
         let a = [b'a'; 300];
-        assert_eq!(read_from(chunked(&[&a, &a]), 600).unwrap(), "a".repeat(600), "恰好等于上限照收");
+        assert_eq!(
+            read_from(chunked(&[&a, &a]), 600).unwrap(),
+            "a".repeat(600),
+            "恰好等于上限照收"
+        );
     }
 
     #[test]
     fn capped_read_refuses_declared_oversize_before_body() {
         // 头部声称 5 MB 却没有正文：只有 Content-Length 检查能给出超限错误。
-        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5242880\r\nConnection: close\r\n\r\n".to_vec();
-        assert_eq!(read_from(raw, 4 * 1024 * 1024).unwrap_err(), "响应超过 4MB，已停止读取");
+        let raw =
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5242880\r\nConnection: close\r\n\r\n".to_vec();
+        assert_eq!(
+            read_from(raw, 4 * 1024 * 1024).unwrap_err(),
+            "响应超过 4MB，已停止读取"
+        );
     }
 
     #[test]
     fn capped_read_stops_streamed_body_past_limit() {
         let a = [b'a'; 400];
-        assert_eq!(read_from(chunked(&[&a, &a]), 600).unwrap_err(), "响应超过 1MB，已停止读取");
+        assert_eq!(
+            read_from(chunked(&[&a, &a]), 600).unwrap_err(),
+            "响应超过 1MB，已停止读取"
+        );
     }
 
     #[test]
     fn redirect_policy_keeps_origin_only() {
         let u = |s: &str| reqwest::Url::parse(s).unwrap();
         let base = u("https://api.semanticscholar.org/graph/v1/paper?x=1");
-        for ok in ["https://api.semanticscholar.org/other", "https://API.semanticscholar.org:443/x"] {
+        for ok in [
+            "https://api.semanticscholar.org/other",
+            "https://API.semanticscholar.org:443/x",
+        ] {
             assert!(redirect_keeps_origin(&base, &u(ok)), "{ok}");
         }
         for bad in [
@@ -287,8 +348,14 @@ mod tests {
             assert!(!redirect_keeps_origin(&base, &u(bad)), "{bad}");
         }
         // 同主机 http→https 升级允许；反过来降级不行
-        assert!(redirect_keeps_origin(&u("http://localhost:11434/v1"), &u("https://localhost/v1")));
-        assert!(!redirect_keeps_origin(&u("http://localhost:11434/v1"), &u("http://localhost:8080/v1")));
+        assert!(redirect_keeps_origin(
+            &u("http://localhost:11434/v1"),
+            &u("https://localhost/v1")
+        ));
+        assert!(!redirect_keeps_origin(
+            &u("http://localhost:11434/v1"),
+            &u("http://localhost:8080/v1")
+        ));
     }
 
     #[test]
@@ -296,12 +363,24 @@ mod tests {
         // 跳去别的主机（这里是另一个端口）：报错不跟随，错误里不带原 URL 的密钥参数。
         let url = serve_raw(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec());
         let err = tauri::async_runtime::block_on(async move {
-            let client = reqwest::Client::builder().no_proxy().redirect(same_origin_redirect_policy()).build().unwrap();
-            client.get(format!("{url}?api-key=sk-leak-123456")).header("x-api-key", "k").send().await.unwrap_err()
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .redirect(same_origin_redirect_policy())
+                .build()
+                .unwrap();
+            client
+                .get(format!("{url}?api-key=sk-leak-123456"))
+                .header("x-api-key", "k")
+                .send()
+                .await
+                .unwrap_err()
         });
         assert!(err.is_redirect(), "{err:?}");
         let text = reqwest_error_text(err);
         assert!(text.contains("已拒绝跳转到其他站点"), "{text}");
-        assert!(!text.contains("sk-leak") && !text.contains("127.0.0.1"), "{text}");
+        assert!(
+            !text.contains("sk-leak") && !text.contains("127.0.0.1"),
+            "{text}"
+        );
     }
 }

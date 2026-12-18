@@ -76,14 +76,21 @@ impl DoclibTransport {
         if !valid_inbox_dir(&ssh.inbox_dir) {
             return Err(INBOX_RULE.into());
         }
-        if paper_id.is_empty() || !paper_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        if paper_id.is_empty()
+            || !paper_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
             return Err("论文编号无效".into());
         }
         let home = remote_home(ssh, connect_timeout).await?;
         let inbox = expand_remote_tilde(&ssh.inbox_dir, &home);
         // 远端 $HOME 也会拼进 scp 路径，同样过一遍白名单。
         if !valid_inbox_dir(&inbox) {
-            return Err(format!("远程暂存目录展开后含有不支持的字符：{}", clip(&inbox)));
+            return Err(format!(
+                "远程暂存目录展开后含有不支持的字符：{}",
+                clip(&inbox)
+            ));
         }
         ssh_exec(
             ssh,
@@ -117,14 +124,19 @@ pub(crate) fn expand_remote_tilde(path: &str, home: &str) -> String {
 }
 
 /// 设置界面与 `valid_inbox_dir` 共用的提示。
-pub(crate) const INBOX_RULE: &str = "远程暂存目录只能包含字母、数字和 . _ / ~ -，不能以 - 开头，也不能含 .. 段";
+pub(crate) const INBOX_RULE: &str =
+    "远程暂存目录只能包含字母、数字和 . _ / ~ -，不能以 - 开头，也不能含 .. 段";
 
 /// 远程暂存目录白名单 `[A-Za-z0-9._/~-]`：旧版 scp 协议（OpenSSH < 9.0，Windows 10 自带 8.1）
 /// 把 `host:路径` 交给远端 shell 解释，`$()`、反引号、`;`、`|` 等会在 MinerU 服务器上执行。
 /// `~` 只能作为开头的 `~` 或 `~/`（由 `expand_remote_tilde` 展开）；`-` 开头会被 mkdir 当成选项；
 /// 不接受 `..` 段。保存设置与真正上传前都要调用。
 pub(crate) fn valid_inbox_dir(path: &str) -> bool {
-    let rest = if path == "~" { "" } else { path.strip_prefix("~/").unwrap_or(path) };
+    let rest = if path == "~" {
+        ""
+    } else {
+        path.strip_prefix("~/").unwrap_or(path)
+    };
     !path.is_empty()
         && path.len() <= 512
         && !rest.starts_with(['-', '~'])
@@ -155,14 +167,22 @@ fn new_command(program: &str) -> Command {
 const MAX_STDOUT: u64 = 64 << 20;
 const MAX_STDERR: u64 = 1 << 20;
 
-async fn run_command(cmd: Command, stdin_data: Option<&[u8]>) -> Result<std::process::Output, String> {
+async fn run_command(
+    cmd: Command,
+    stdin_data: Option<&[u8]>,
+) -> Result<std::process::Output, String> {
     run_command_capped(cmd, stdin_data, MAX_STDOUT, MAX_STDERR).await
 }
 
 /// 最多读 `cap` 字节；超出的部分读掉丢弃（不读的话子进程会卡在写满的管道上）。返回是否超出。
-async fn read_capped(pipe: Option<impl AsyncRead + Unpin>, cap: u64) -> std::io::Result<(Vec<u8>, bool)> {
+async fn read_capped(
+    pipe: Option<impl AsyncRead + Unpin>,
+    cap: u64,
+) -> std::io::Result<(Vec<u8>, bool)> {
     let mut buf = Vec::new();
-    let Some(pipe) = pipe else { return Ok((buf, false)) };
+    let Some(pipe) = pipe else {
+        return Ok((buf, false));
+    };
     let mut limited = pipe.take(cap);
     limited.read_to_end(&mut buf).await?;
     let extra = tokio::io::copy(&mut limited.into_inner(), &mut tokio::io::sink()).await?;
@@ -204,9 +224,16 @@ async fn run_command_capped(
     )
     .map_err(|e| e.to_string())?;
     if stdout_over {
-        return Err(format!("{program} 输出超过 {} MB，已放弃这次结果", max_stdout >> 20));
+        return Err(format!(
+            "{program} 输出超过 {} MB，已放弃这次结果",
+            max_stdout >> 20
+        ));
     }
-    Ok(std::process::Output { status, stdout, stderr })
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// scp read timeouts are often caused by cloud placeholders rather than SSH.
@@ -251,11 +278,13 @@ fn command_text(output: &std::process::Output, program: &str, op: &str) -> Resul
     })
 }
 
-const HOST_KEY_CHANGED: &str = "SSH 服务器的主机密钥与上次记录的不一致，已拒绝连接（可能是服务器重装，也可能是中间人攻击）。\
+const HOST_KEY_CHANGED: &str =
+    "SSH 服务器的主机密钥与上次记录的不一致，已拒绝连接（可能是服务器重装，也可能是中间人攻击）。\
      请向服务器管理员核实指纹后，再从 known_hosts 中删除旧记录";
 
 fn is_host_key_mismatch(stderr: &str) -> bool {
-    stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") || stderr.contains("Host key verification failed")
+    stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
+        || stderr.contains("Host key verification failed")
 }
 
 /// OpenSSH 鉴权失败：`Permission denied (publickey,password).` 或密码重试提示。
@@ -264,11 +293,17 @@ fn is_ssh_auth_failure(stderr: &str) -> bool {
         return true;
     }
     stderr.split("Permission denied (").skip(1).any(|rest| {
-        rest.split(')').next().unwrap_or("").split(',').any(|method| {
-            let method = method.trim();
-            matches!(method, "publickey" | "password" | "keyboard-interactive" | "hostbased")
-                || method.starts_with("gssapi")
-        })
+        rest.split(')')
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .any(|method| {
+                let method = method.trim();
+                matches!(
+                    method,
+                    "publickey" | "password" | "keyboard-interactive" | "hostbased"
+                ) || method.starts_with("gssapi")
+            })
     })
 }
 
@@ -506,7 +541,13 @@ mod tests {
 
     #[test]
     fn inbox_dir_allowlist_rejects_shell_metacharacters() {
-        for ok in ["~", "~/.mineru/paper-field-inbox", "/srv/mineru/inbox", "inbox", "/a/b~c/d-e_f.g/"] {
+        for ok in [
+            "~",
+            "~/.mineru/paper-field-inbox",
+            "/srv/mineru/inbox",
+            "inbox",
+            "/a/b~c/d-e_f.g/",
+        ] {
             assert!(valid_inbox_dir(ok), "{ok}");
         }
         for bad in [
@@ -534,8 +575,14 @@ mod tests {
         }
         assert!(!valid_inbox_dir(&format!("/{}", "a".repeat(600))));
         // 展开后的路径同样要过白名单
-        assert!(valid_inbox_dir(&expand_remote_tilde("~/.mineru/in", "/home/u")));
-        assert!(!valid_inbox_dir(&expand_remote_tilde("~/in", "/home/$(id)")));
+        assert!(valid_inbox_dir(&expand_remote_tilde(
+            "~/.mineru/in",
+            "/home/u"
+        )));
+        assert!(!valid_inbox_dir(&expand_remote_tilde(
+            "~/in",
+            "/home/$(id)"
+        )));
     }
 
     #[tokio::test]
@@ -549,7 +596,10 @@ mod tests {
             socket_path: "~/.mineru/doclib.sock".into(),
             inbox_dir: "~/in$(touch /tmp/pwned)".into(),
         };
-        let err = DoclibTransport::Ssh(ssh).upload_pdf(Path::new("/nonexistent.pdf"), "x", 1).await.unwrap_err();
+        let err = DoclibTransport::Ssh(ssh)
+            .upload_pdf(Path::new("/nonexistent.pdf"), "x", 1)
+            .await
+            .unwrap_err();
         assert_eq!(err, INBOX_RULE);
     }
 
@@ -562,35 +612,63 @@ mod tests {
 
     #[test]
     fn split_http_takes_last_status_mark_and_keeps_multibyte_body() {
-        assert_eq!(split_http("{\"标题\":\"论文\"}\n__PF_HTTP__200").unwrap(), "{\"标题\":\"论文\"}");
+        assert_eq!(
+            split_http("{\"标题\":\"论文\"}\n__PF_HTTP__200").unwrap(),
+            "{\"标题\":\"论文\"}"
+        );
         // 正文里出现同样的标记时以最后一个为准
-        assert_eq!(split_http("a\n__PF_HTTP__x\n__PF_HTTP__201\n").unwrap(), "a\n__PF_HTTP__x");
+        assert_eq!(
+            split_http("a\n__PF_HTTP__x\n__PF_HTTP__201\n").unwrap(),
+            "a\n__PF_HTTP__x"
+        );
         assert_eq!(
             split_http("{\"error\":{\"message\":\"文件不存在\"}}\n__PF_HTTP__404").unwrap_err(),
             "MinerU HTTP 404：文件不存在"
         );
-        assert_eq!(split_http("中文\n__PF_HTTP__oops").unwrap_err(), "MinerU HTTP 0：中文");
-        assert!(split_http("没有标记").unwrap_err().starts_with("MinerU 没有返回状态码"));
+        assert_eq!(
+            split_http("中文\n__PF_HTTP__oops").unwrap_err(),
+            "MinerU HTTP 0：中文"
+        );
+        assert!(split_http("没有标记")
+            .unwrap_err()
+            .starts_with("MinerU 没有返回状态码"));
     }
 
     #[test]
     fn split_batch_cuts_items_by_marker() {
         let raw = "__PF_ITEM_0\n{\"状态\":\"done\"}\n__PF_HTTP__200__PF_ITEM_1\n{}\n__PF_HTTP__200";
-        assert_eq!(split_batch(raw, 2).unwrap(), vec!["{\"状态\":\"done\"}".to_string(), "{}".to_string()]);
+        assert_eq!(
+            split_batch(raw, 2).unwrap(),
+            vec!["{\"状态\":\"done\"}".to_string(), "{}".to_string()]
+        );
         assert_eq!(split_batch(raw, 0).unwrap(), Vec::<String>::new());
-        assert_eq!(split_batch("__PF_ITEM_0\n{}\n__PF_HTTP__200", 2).unwrap_err(), "MinerU 批量状态返回不完整");
-        assert!(split_batch("__PF_ITEM_0\n{}\n__PF_HTTP__500__PF_ITEM_1\n{}\n__PF_HTTP__200", 2)
-            .unwrap_err()
-            .starts_with("MinerU HTTP 500"));
+        assert_eq!(
+            split_batch("__PF_ITEM_0\n{}\n__PF_HTTP__200", 2).unwrap_err(),
+            "MinerU 批量状态返回不完整"
+        );
+        assert!(split_batch(
+            "__PF_ITEM_0\n{}\n__PF_HTTP__500__PF_ITEM_1\n{}\n__PF_HTTP__200",
+            2
+        )
+        .unwrap_err()
+        .starts_with("MinerU HTTP 500"));
     }
 
     #[test]
     fn ssh_auth_failure_needs_openssh_method_list() {
-        assert!(is_ssh_auth_failure("user@host: Permission denied (publickey)."));
-        assert!(is_ssh_auth_failure("Permission denied (gssapi-keyex,gssapi-with-mic,publickey,password)."));
+        assert!(is_ssh_auth_failure(
+            "user@host: Permission denied (publickey)."
+        ));
+        assert!(is_ssh_auth_failure(
+            "Permission denied (gssapi-keyex,gssapi-with-mic,publickey,password)."
+        ));
         assert!(is_ssh_auth_failure("Permission denied, please try again."));
-        assert!(!is_ssh_auth_failure("scp: /srv/inbox/a.pdf: Permission denied"));
-        assert!(!is_ssh_auth_failure("curl: (7) Failed to connect to mineru port 80: Permission denied"));
+        assert!(!is_ssh_auth_failure(
+            "scp: /srv/inbox/a.pdf: Permission denied"
+        ));
+        assert!(!is_ssh_auth_failure(
+            "curl: (7) Failed to connect to mineru port 80: Permission denied"
+        ));
         assert!(!is_ssh_auth_failure("Permission denied (os error 13)"));
     }
 
@@ -605,10 +683,17 @@ mod tests {
         };
         let login = "SSH 登录被拒绝，请检查用户和私钥";
         let denied = failed("u@h: Permission denied (publickey,password).");
-        assert_eq!(command_text(&denied, "ssh", "读取远端主目录").unwrap_err(), login);
-        assert_eq!(command_text(&denied, "scp", "上传 PDF 到远程暂存目录").unwrap_err(), login);
+        assert_eq!(
+            command_text(&denied, "ssh", "读取远端主目录").unwrap_err(),
+            login
+        );
+        assert_eq!(
+            command_text(&denied, "scp", "上传 PDF 到远程暂存目录").unwrap_err(),
+            login
+        );
 
-        let socket = failed("curl: (7) Failed to connect to mineru port 80 after 0 ms: Permission denied");
+        let socket =
+            failed("curl: (7) Failed to connect to mineru port 80 after 0 ms: Permission denied");
         let err = command_text(&socket, "curl", "访问本地 MinerU 服务").unwrap_err();
         assert!(err.starts_with("访问本地 MinerU 服务时权限不足："), "{err}");
         assert!(err.contains("curl: (7)") && !err.contains("SSH"), "{err}");
@@ -618,23 +703,41 @@ mod tests {
 
         let inbox = failed("scp: /srv/inbox/a.pdf: Permission denied");
         let err = command_text(&inbox, "scp", "上传 PDF 到远程暂存目录").unwrap_err();
-        assert_eq!(err, "上传 PDF 到远程暂存目录时权限不足：scp: /srv/inbox/a.pdf: Permission denied");
+        assert_eq!(
+            err,
+            "上传 PDF 到远程暂存目录时权限不足：scp: /srv/inbox/a.pdf: Permission denied"
+        );
 
         let mkdir = failed("mkdir: cannot create directory '/srv/inbox': Permission denied");
         let err = command_text(&mkdir, "ssh", "创建远程暂存目录").unwrap_err();
         assert!(err.starts_with("创建远程暂存目录时权限不足"), "{err}");
 
-        assert_eq!(command_text(&failed(""), "ssh", "读取远端主目录").unwrap_err(), "读取远端主目录失败");
+        assert_eq!(
+            command_text(&failed(""), "ssh", "读取远端主目录").unwrap_err(),
+            "读取远端主目录失败"
+        );
 
         let changed = failed(
             "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n\
              @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n\
              Host key verification failed.",
         );
-        assert_eq!(command_text(&changed, "ssh", "读取远端主目录").unwrap_err(), HOST_KEY_CHANGED);
-        assert_eq!(command_text(&changed, "scp", "上传 PDF 到远程暂存目录").unwrap_err(), HOST_KEY_CHANGED);
-        assert_eq!(command_text(&failed("Host key verification failed."), "ssh", "x").unwrap_err(), HOST_KEY_CHANGED);
-        assert_eq!(command_text(&failed("boom"), "curl", "访问本地 MinerU 服务").unwrap_err(), "boom");
+        assert_eq!(
+            command_text(&changed, "ssh", "读取远端主目录").unwrap_err(),
+            HOST_KEY_CHANGED
+        );
+        assert_eq!(
+            command_text(&changed, "scp", "上传 PDF 到远程暂存目录").unwrap_err(),
+            HOST_KEY_CHANGED
+        );
+        assert_eq!(
+            command_text(&failed("Host key verification failed."), "ssh", "x").unwrap_err(),
+            HOST_KEY_CHANGED
+        );
+        assert_eq!(
+            command_text(&failed("boom"), "curl", "访问本地 MinerU 服务").unwrap_err(),
+            "boom"
+        );
     }
 
     #[cfg(unix)]
@@ -664,17 +767,26 @@ mod tests {
                 cmd
             };
             // stdout 超出上限：整个结果作废，但子进程照常结束（多余部分被读掉）
-            let err = run_command_capped(sh("head -c 100000 /dev/zero"), None, 1000, 1000).await.unwrap_err();
+            let err = run_command_capped(sh("head -c 100000 /dev/zero"), None, 1000, 1000)
+                .await
+                .unwrap_err();
             assert!(err.contains("输出超过"), "{err}");
             // stderr 超出只截断
-            let out = run_command_capped(sh("head -c 100000 /dev/zero >&2; printf ok"), None, 1000, 1000)
-                .await
-                .unwrap();
+            let out = run_command_capped(
+                sh("head -c 100000 /dev/zero >&2; printf ok"),
+                None,
+                1000,
+                1000,
+            )
+            .await
+            .unwrap();
             assert_eq!(out.stdout, b"ok");
             assert_eq!(out.stderr.len(), 1000);
             assert!(out.status.success());
             // 上限以内原样返回
-            let out = run_command_capped(sh("printf hello"), None, 5, 5).await.unwrap();
+            let out = run_command_capped(sh("printf hello"), None, 5, 5)
+                .await
+                .unwrap();
             assert_eq!(out.stdout, b"hello");
         }
 
@@ -702,7 +814,10 @@ mod tests {
             .await
             .unwrap();
             let output = output.unwrap();
-            assert_eq!(command_text(&output, "sh", "测试命令").unwrap(), "hello-body");
+            assert_eq!(
+                command_text(&output, "sh", "测试命令").unwrap(),
+                "hello-body"
+            );
             assert!(started.elapsed() < Duration::from_secs(2));
             fs::remove_dir_all(&dir).ok();
         }

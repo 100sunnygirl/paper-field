@@ -44,7 +44,11 @@ const STAGING: &str = ".restore-staging";
 const DB: &str = "paper-field.db";
 const NO_DB: &str = "找不到原来的数据库，恢复标记已保留，请打开原数据目录手动处理";
 const MARKER_STUCK: &str = "无法清除恢复标记，请退出应用后删除数据目录中的 .restore-in-progress";
-const SIDECARS: [&str; 3] = ["paper-field.db-wal", "paper-field.db-shm", "paper-field.db-journal"];
+const SIDECARS: [&str; 3] = [
+    "paper-field.db-wal",
+    "paper-field.db-shm",
+    "paper-field.db-journal",
+];
 const MAX_ATTEMPTS: u32 = 2;
 const STALE_MS: u128 = 10 * 60 * 1000;
 /// Sanity cap on what one backup may unpack to (zip bombs). A large PDF library
@@ -104,12 +108,20 @@ pub struct Marker {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RestoreStatus {
     None,
-    Restored { pre: String, summary: Option<BackupSummary> },
-    RolledBack { pre: String },
+    Restored {
+        pre: String,
+        summary: Option<BackupSummary>,
+    },
+    RolledBack {
+        pre: String,
+    },
     PendingConfirm,
     /// Any stuck state blocks the normal UI, even when a database file exists:
     /// it may be a half-swapped one whose new writes a later rollback would delete.
-    Stuck { pre: String, db_available: bool },
+    Stuck {
+        pre: String,
+        db_available: bool,
+    },
 }
 
 static STATUS: Mutex<Option<RestoreStatus>> = Mutex::new(None);
@@ -120,7 +132,10 @@ static STATUS: Mutex<Option<RestoreStatus>> = Mutex::new(None);
 pub(crate) static OP_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn now_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -171,19 +186,29 @@ fn present(path: &Path) -> bool {
 }
 
 fn is_empty_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && fs::read_dir(path).is_ok_and(|mut rd| rd.next().is_none())
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+        && fs::read_dir(path).is_ok_and(|mut rd| rd.next().is_none())
 }
 
 /// Size and mtime (ns since epoch).
 fn file_stamp(path: &Path) -> Option<(u64, u128)> {
     let meta = fs::symlink_metadata(path).ok()?;
-    let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
     Some((meta.len(), mtime))
 }
 
 /// The database's -wal/-shm/-journal present right now.
 fn live_sidecars(dir: &Path) -> Vec<&'static str> {
-    SIDECARS.iter().copied().filter(|s| present(&dir.join(s))).collect()
+    SIDECARS
+        .iter()
+        .copied()
+        .filter(|s| present(&dir.join(s)))
+        .collect()
 }
 
 fn move_file(from: &Path, to: &Path) -> Result<(), String> {
@@ -269,7 +294,10 @@ fn neutralize_mineru(value: &mut serde_json::Value) -> Option<Option<&'static st
         disable(ssh, false)?;
     }
     if let Some(local) = value.get_mut("local") {
-        let socket = local.get("socketPath").and_then(serde_json::Value::as_str).unwrap_or("");
+        let socket = local
+            .get("socketPath")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
         let keep = !crate::library::is_remote_or_device_path(socket) && !socket.contains("://");
         disable(local, keep)?;
     }
@@ -278,17 +306,30 @@ fn neutralize_mineru(value: &mut serde_json::Value) -> Option<Option<&'static st
 
 /// One line for the confirm dialog and the post-restore notice.
 fn settings_notice(notes: &[&str]) -> Option<String> {
-    (!notes.is_empty()).then(|| format!("为安全起见，备份中的设置没有直接生效：{}。请在设置中核对地址后再启用。", notes.join("；")))
+    (!notes.is_empty()).then(|| {
+        format!(
+            "为安全起见，备份中的设置没有直接生效：{}。请在设置中核对地址后再启用。",
+            notes.join("；")
+        )
+    })
 }
 
 /// Duplicate check key: `library/a.pdf` and `library\A.pdf` are one file on Windows/macOS.
 fn fold_name(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    name.replace('\\', "/").nfc().collect::<String>().to_lowercase()
+    name.replace('\\', "/")
+        .nfc()
+        .collect::<String>()
+        .to_lowercase()
 }
 
 /// Streams one entry, refusing more bytes than its header declares.
-fn copy_entry(entry: &mut impl Read, declared: u64, out: &mut impl Write, name: &str) -> Result<(), String> {
+fn copy_entry(
+    entry: &mut impl Read,
+    declared: u64,
+    out: &mut impl Write,
+    name: &str,
+) -> Result<(), String> {
     let copied = std::io::copy(&mut entry.by_ref().take(declared.saturating_add(1)), out)
         .map_err(|e| format!("读取备份中的 {name} 失败：{e}"))?;
     if copied > declared {
@@ -338,7 +379,9 @@ fn unpack(src: &Path, staging: &Path) -> Result<Unpacked, String> {
 }
 
 fn entry_name<R: std::io::Read + ?Sized>(entry: &zip::read::ZipFile<'_, R>) -> Option<String> {
-    entry.enclosed_name().map(|p| p.to_string_lossy().replace('\\', "/"))
+    entry
+        .enclosed_name()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
 }
 
 /// Available bytes on the volume holding `dir`; `None` when unknown.
@@ -361,12 +404,24 @@ fn free_bytes(dir: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+        fn GetDiskFreeSpaceExW(
+            dir: *const u16,
+            avail: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
     }
     let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut avail = 0u64;
     // SAFETY: wide is NUL-terminated; ULARGE_INTEGER is a u64; the other out pointers may be null.
-    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, std::ptr::null_mut(), std::ptr::null_mut()) };
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut avail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
     (ok != 0).then_some(avail)
 }
 
@@ -435,17 +490,22 @@ fn unpack_capped(src: &Path, staging: &Path, cap: u64) -> Result<Unpacked, Strin
             let bytes = read_small(&mut entry, declared, &name)?;
             let scrubbed = scrub_json_secrets(&String::from_utf8_lossy(&bytes));
             // Not a settings file this version understands: keep the live one.
-            let Some((safe, note)) = neutralize_settings(&dest, &scrubbed) else { continue };
+            let Some((safe, note)) = neutralize_settings(&dest, &scrubbed) else {
+                continue;
+            };
             notes.extend(note);
             let mut out = create_staged(&staging.join(&dest))?;
-            out.write_all(safe.as_bytes()).map_err(|e| format!("写入暂存文件失败：{e}"))?;
-            out.sync_all().map_err(|e| format!("写入暂存文件失败：{e}"))?;
+            out.write_all(safe.as_bytes())
+                .map_err(|e| format!("写入暂存文件失败：{e}"))?;
+            out.sync_all()
+                .map_err(|e| format!("写入暂存文件失败：{e}"))?;
             written.push(dest);
             continue;
         }
         let mut out = create_staged(&staging.join(&dest))?;
         copy_entry(&mut entry, declared, &mut out, &name)?;
-        out.sync_all().map_err(|e| format!("写入暂存文件失败：{e}"))?;
+        out.sync_all()
+            .map_err(|e| format!("写入暂存文件失败：{e}"))?;
         written.push(dest);
     }
     if !written.iter().any(|d| d == DB) {
@@ -480,7 +540,10 @@ pub struct BackupSummary {
 pub async fn check_staged_db(db: &Path) -> Result<(i64, Option<String>), String> {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use sqlx::Row;
-    let options = SqliteConnectOptions::new().filename(db).read_only(true).create_if_missing(false);
+    let options = SqliteConnectOptions::new()
+        .filename(db)
+        .read_only(true)
+        .create_if_missing(false);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
@@ -501,7 +564,9 @@ pub async fn check_staged_db(db: &Path) -> Result<(i64, Option<String>), String>
             .map_err(|e| e.to_string())?
             .get(0);
         if version > SCHEMA_VERSION {
-            return Err(format!("备份来自更新版本的应用（数据库版本 {version}），请先升级应用"));
+            return Err(format!(
+                "备份来自更新版本的应用（数据库版本 {version}），请先升级应用"
+            ));
         }
         let papers: i64 = sqlx::query("SELECT count(*) FROM papers")
             .fetch_one(&pool)
@@ -509,7 +574,10 @@ pub async fn check_staged_db(db: &Path) -> Result<(i64, Option<String>), String>
             .map_err(|e| format!("备份中的数据库缺少文献表：{e}"))?
             .get(0);
         // Older schemas may lack updated_at; the summary is informational, so treat that as unknown.
-        let latest: Option<String> = match sqlx::query("SELECT max(updated_at) FROM papers").fetch_one(&pool).await {
+        let latest: Option<String> = match sqlx::query("SELECT max(updated_at) FROM papers")
+            .fetch_one(&pool)
+            .await
+        {
             Ok(row) => row.try_get(0).ok().flatten(),
             Err(_) => None,
         };
@@ -524,13 +592,18 @@ pub async fn check_staged_db(db: &Path) -> Result<(i64, Option<String>), String>
 async fn enable_wal(db: &Path) -> Result<(), String> {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use sqlx::Row;
-    let options = SqliteConnectOptions::new().filename(db).create_if_missing(false);
+    let options = SqliteConnectOptions::new()
+        .filename(db)
+        .create_if_missing(false);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
         .await
         .map_err(|e| format!("备份中的数据库无法打开：{e}"))?;
-    let result = match sqlx::query("PRAGMA journal_mode=WAL").fetch_one(&pool).await {
+    let result = match sqlx::query("PRAGMA journal_mode=WAL")
+        .fetch_one(&pool)
+        .await
+    {
         Ok(row) => match row.try_get::<String, _>(0) {
             Ok(mode) if mode.eq_ignore_ascii_case("wal") => Ok(()),
             Ok(mode) => Err(format!("备份中的数据库无法切换到 WAL 模式（{mode}）")),
@@ -556,7 +629,11 @@ fn build_plan(dir: &Path, staging: &Path, staged: &[String]) -> Vec<PlanItem> {
             mtime_ns: stamp.map(|s| s.1),
         }
     };
-    let mut plan: Vec<PlanItem> = staged.iter().filter(|d| *d != DB).map(|d| item(d)).collect();
+    let mut plan: Vec<PlanItem> = staged
+        .iter()
+        .filter(|d| *d != DB)
+        .map(|d| item(d))
+        .collect();
     plan.push(item(DB));
     plan
 }
@@ -580,13 +657,19 @@ pub async fn stage_restore(dir: &Path, src: &Path) -> Result<BackupSummary, Stri
     let _ = remove_dir_off_thread(staging.clone()).await;
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let result = async {
-        let Unpacked { written: staged, notes } = unpack(src, &staging)?;
+        let Unpacked {
+            written: staged,
+            notes,
+        } = unpack(src, &staging)?;
         let (papers, latest_updated_at) = check_staged_db(&staging.join(DB)).await?;
         enable_wal(&staging.join(DB)).await?;
         let summary = BackupSummary {
             papers,
             latest_updated_at,
-            pdfs: staged.iter().filter(|d| d.to_ascii_lowercase().ends_with(".pdf")).count(),
+            pdfs: staged
+                .iter()
+                .filter(|d| d.to_ascii_lowercase().ends_with(".pdf"))
+                .count(),
             zip_bytes: fs::metadata(src).map(|m| m.len()).unwrap_or(0),
             settings_notice: settings_notice(&notes),
         };
@@ -612,7 +695,9 @@ pub async fn stage_restore(dir: &Path, src: &Path) -> Result<BackupSummary, Stri
 /// 弹出打开对话框选备份 zip 并暂存；用户取消时返回 None。路径只来自系统对话框。
 #[tauri::command]
 pub async fn restore_library_backup(app: AppHandle) -> Result<Option<BackupSummary>, String> {
-    let kind = crate::platform::PickKind::OpenFile { filter: ("Zip", &["zip"]) };
+    let kind = crate::platform::PickKind::OpenFile {
+        filter: ("Zip", &["zip"]),
+    };
     let Some(src) = crate::platform::pick_path(&app, "恢复文库", kind).await? else {
         return Ok(None);
     };
@@ -628,7 +713,9 @@ fn saved_path(pre: &Path, item: &PlanItem) -> PathBuf {
 /// any -wal/-shm/-journal means it has been opened since. Old markers carry no
 /// record, so nothing they moved counts as untouched.
 fn untouched(dir: &Path, item: &PlanItem) -> bool {
-    let (Some(size), Some(mtime)) = (item.size, item.mtime_ns) else { return false };
+    let (Some(size), Some(mtime)) = (item.size, item.mtime_ns) else {
+        return false;
+    };
     if item.dest == DB && !live_sidecars(dir).is_empty() {
         return false;
     }
@@ -671,10 +758,18 @@ fn rollback(dir: &Path, marker: &Marker, verify: bool) -> Result<(), String> {
     let pre = dir.join(&marker.pre);
     let staging = dir.join(STAGING);
     // Staging is kept while a non-Done marker exists, so "gone from staging" = moved in.
-    let moved_in = |item: &PlanItem| item.src.as_ref().is_some_and(|s| !present(&staging.join(s)));
+    let moved_in = |item: &PlanItem| {
+        item.src
+            .as_ref()
+            .is_some_and(|s| !present(&staging.join(s)))
+    };
     if verify {
         for item in &marker.plan {
-            if present(&saved_path(&pre, item)) && moved_in(item) && present(&dir.join(&item.dest)) && !untouched(dir, item) {
+            if present(&saved_path(&pre, item))
+                && moved_in(item)
+                && present(&dir.join(&item.dest))
+                && !untouched(dir, item)
+            {
                 return Err(format!("{} 在恢复后被改动过，不自动回滚", item.dest));
             }
         }
@@ -690,7 +785,8 @@ fn rollback(dir: &Path, marker: &Marker, verify: bool) -> Result<(), String> {
             // Nothing to bring back: only a file the restore created goes. A dest that
             // is not the staged copy is the original after an earlier rollback, or
             // user work; old markers fall back to their plan when the user abandons.
-            moved_in(item) && (untouched(dir, item) || !verify && item.size.is_none() && item.backup.is_none())
+            moved_in(item)
+                && (untouched(dir, item) || !verify && item.size.is_none() && item.backup.is_none())
         };
         if displace {
             if present(&dest) {
@@ -767,13 +863,19 @@ fn conclude(dir: &Path, marker: &mut Marker) -> bool {
 /// Over the attempt limit: make sure a database exists, without writing the marker.
 fn give_up(dir: &Path, marker: &Marker) -> RestoreStatus {
     let db_available = ensure_db(dir, Some(&marker.pre));
-    RestoreStatus::Stuck { pre: abs(dir, &marker.pre), db_available }
+    RestoreStatus::Stuck {
+        pre: abs(dir, &marker.pre),
+        db_available,
+    }
 }
 
 /// Old database expected after rollback: the plan saw one, or the swap moved
 /// one aside. Check before rolling back.
 fn expects_db(dir: &Path, marker: &Marker) -> bool {
-    marker.plan.iter().any(|i| i.dest == DB && i.backup.is_some())
+    marker
+        .plan
+        .iter()
+        .any(|i| i.dest == DB && i.backup.is_some())
         || !marker.pre.is_empty() && present(&dir.join(&marker.pre).join(DB))
 }
 
@@ -799,7 +901,11 @@ fn ensure_db(dir: &Path, preferred: Option<&str>) -> bool {
     if db.exists() {
         return true;
     }
-    let mut candidates: Vec<PathBuf> = preferred.filter(|p| !p.is_empty()).map(|p| dir.join(p)).into_iter().collect();
+    let mut candidates: Vec<PathBuf> = preferred
+        .filter(|p| !p.is_empty())
+        .map(|p| dir.join(p))
+        .into_iter()
+        .collect();
     candidates.extend(pre_dirs(dir));
     for c in candidates {
         let saved = c.join(DB);
@@ -824,16 +930,27 @@ fn ensure_db(dir: &Path, preferred: Option<&str>) -> bool {
 }
 
 fn quarantine_sidecars(dir: &Path) -> bool {
-    let left: Vec<&str> = SIDECARS.iter().copied().filter(|s| dir.join(s).exists()).collect();
+    let left: Vec<&str> = SIDECARS
+        .iter()
+        .copied()
+        .filter(|s| dir.join(s).exists())
+        .collect();
     if left.is_empty() {
         return true;
     }
     let q = dir.join(format!(".restore-orphans-{}", now_ms()));
-    fs::create_dir_all(&q).is_ok() && left.iter().all(|s| move_file(&dir.join(s), &q.join(s)).is_ok())
+    fs::create_dir_all(&q).is_ok()
+        && left
+            .iter()
+            .all(|s| move_file(&dir.join(s), &q.join(s)).is_ok())
 }
 
 fn abs(dir: &Path, pre: &str) -> String {
-    if pre.is_empty() { String::new() } else { dir.join(pre).display().to_string() }
+    if pre.is_empty() {
+        String::new()
+    } else {
+        dir.join(pre).display().to_string()
+    }
 }
 
 pub fn apply_pending_restore_at(dir: &Path, now: u128) -> RestoreStatus {
@@ -841,7 +958,10 @@ pub fn apply_pending_restore_at(dir: &Path, now: u128) -> RestoreStatus {
         None => return RestoreStatus::None,
         Some(Ok(marker)) => marker,
         Some(Err(_)) => {
-            return RestoreStatus::Stuck { pre: String::new(), db_available: dir.join(DB).exists() };
+            return RestoreStatus::Stuck {
+                pre: String::new(),
+                db_available: dir.join(DB).exists(),
+            };
         }
     };
     match marker.stage {
@@ -866,7 +986,10 @@ pub fn apply_pending_restore_at(dir: &Path, now: u128) -> RestoreStatus {
     if marker.attempts > MAX_ATTEMPTS {
         return give_up(dir, &marker);
     }
-    let stuck = |m: &Marker| RestoreStatus::Stuck { pre: abs(dir, &m.pre), db_available: dir.join(DB).exists() };
+    let stuck = |m: &Marker| RestoreStatus::Stuck {
+        pre: abs(dir, &m.pre),
+        db_available: dir.join(DB).exists(),
+    };
     let mut verify = true;
     if marker.stage == Stage::Staged {
         let pre = dir.join(&marker.pre);
@@ -898,7 +1021,9 @@ pub fn apply_pending_restore_at(dir: &Path, now: u128) -> RestoreStatus {
         Ok(()) => {
             // A marker left at Swapping is fine here: rolling back again is a no-op.
             conclude(dir, &mut marker);
-            RestoreStatus::RolledBack { pre: abs(dir, &marker.pre) }
+            RestoreStatus::RolledBack {
+                pre: abs(dir, &marker.pre),
+            }
         }
         Err(_) => stuck(&marker),
     }
@@ -911,7 +1036,11 @@ pub fn apply_pending_restore(dir: &Path) {
 
 #[tauri::command]
 pub fn restore_status() -> RestoreStatus {
-    STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(RestoreStatus::None)
+    STATUS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or(RestoreStatus::None)
 }
 
 /// User confirmed a stale staged restore: refresh its timestamp; applied on next launch.
@@ -924,7 +1053,9 @@ pub async fn restore_confirm_pending(app: AppHandle) -> Result<(), String> {
 /// and have its cleared marker written back.
 pub async fn confirm_pending(dir: &Path) -> Result<(), String> {
     let _guard = OP_LOCK.lock().await;
-    let Some(Ok(mut marker)) = read_marker(dir) else { return Err("没有待确认的恢复".into()) };
+    let Some(Ok(mut marker)) = read_marker(dir) else {
+        return Err("没有待确认的恢复".into());
+    };
     if marker.stage != Stage::Staged {
         return Err("没有待确认的恢复".into());
     }
@@ -935,7 +1066,9 @@ pub async fn confirm_pending(dir: &Path) -> Result<(), String> {
 /// The user confirmed the preview: from now on the next launch swaps it in.
 pub async fn commit_preview(dir: &Path) -> Result<(), String> {
     let _guard = OP_LOCK.lock().await;
-    let Some(Ok(mut marker)) = read_marker(dir) else { return Err("没有待确认的恢复".into()) };
+    let Some(Ok(mut marker)) = read_marker(dir) else {
+        return Err("没有待确认的恢复".into());
+    };
     if marker.stage != Stage::Previewed {
         return Err("没有待确认的恢复".into());
     }
@@ -977,7 +1110,9 @@ fn pre_name_ms(name: &str) -> Option<u128> {
 
 /// Size without following symlinks.
 fn tree_bytes(path: &Path) -> u64 {
-    let Ok(meta) = fs::symlink_metadata(path) else { return 0 };
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
     if !meta.is_dir() {
         return meta.len();
     }
@@ -1025,7 +1160,9 @@ pub async fn delete_pre(dir: &Path, name: &str) -> Result<(), String> {
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return Err("不是原数据副本目录".into());
     }
-    remove_dir_off_thread(target).await.map_err(|e| format!("删除失败：{e}"))
+    remove_dir_off_thread(target)
+        .await
+        .map_err(|e| format!("删除失败：{e}"))
 }
 
 #[derive(Serialize)]
@@ -1053,7 +1190,7 @@ async fn list_pre_off_thread(dir: PathBuf) -> Result<PreList, String> {
         list_pre(&dir)
     })
     .await
-        .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())?;
     Ok(PreList { dirs, busy })
 }
 
@@ -1096,7 +1233,14 @@ fn abandon_locked(dir: &Path) -> Result<(), String> {
             if !ensure_db(dir, None) && !pre_dirs(dir).is_empty() {
                 return Err(NO_DB.into());
             }
-            Some(Marker { stage: Stage::Done, created_ms: now_ms(), attempts: 0, pre: String::new(), plan: Vec::new(), summary: None })
+            Some(Marker {
+                stage: Stage::Done,
+                created_ms: now_ms(),
+                attempts: 0,
+                pre: String::new(),
+                plan: Vec::new(),
+                summary: None,
+            })
         }
     };
     match marker {
@@ -1124,7 +1268,10 @@ pub struct StagedTitle {
 pub async fn read_staged_titles(db: &Path) -> Result<Vec<StagedTitle>, String> {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use sqlx::Row;
-    let options = SqliteConnectOptions::new().filename(db).read_only(true).create_if_missing(false);
+    let options = SqliteConnectOptions::new()
+        .filename(db)
+        .read_only(true)
+        .create_if_missing(false);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
@@ -1170,7 +1317,10 @@ mod tests {
     fn read_staged_titles_lists_rows_and_skips_blank_ids() {
         let path = std::env::temp_dir().join(format!("pf-staged-titles-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
             let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
@@ -1202,13 +1352,28 @@ mod tests {
 
     fn make_db(path: &Path, version: i64, rows: i64) {
         tauri::async_runtime::block_on(async {
-            let o = SqliteConnectOptions::new().filename(path).create_if_missing(true);
-            let p = SqlitePoolOptions::new().max_connections(1).connect_with(o).await.unwrap();
-            sqlx::query("CREATE TABLE papers(id INTEGER PRIMARY KEY)").execute(&p).await.unwrap();
+            let o = SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true);
+            let p = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(o)
+                .await
+                .unwrap();
+            sqlx::query("CREATE TABLE papers(id INTEGER PRIMARY KEY)")
+                .execute(&p)
+                .await
+                .unwrap();
             for _ in 0..rows {
-                sqlx::query("INSERT INTO papers DEFAULT VALUES").execute(&p).await.unwrap();
+                sqlx::query("INSERT INTO papers DEFAULT VALUES")
+                    .execute(&p)
+                    .await
+                    .unwrap();
             }
-            sqlx::query(&format!("PRAGMA user_version = {version}")).execute(&p).await.unwrap();
+            sqlx::query(&format!("PRAGMA user_version = {version}"))
+                .execute(&p)
+                .await
+                .unwrap();
             p.close().await;
         });
     }
@@ -1218,7 +1383,11 @@ mod tests {
             use sqlx::Row;
             let o = SqliteConnectOptions::new().filename(path).read_only(true);
             let p = SqlitePoolOptions::new().connect_with(o).await.unwrap();
-            let n: i64 = sqlx::query("SELECT count(*) FROM papers").fetch_one(&p).await.unwrap().get(0);
+            let n: i64 = sqlx::query("SELECT count(*) FROM papers")
+                .fetch_one(&p)
+                .await
+                .unwrap()
+                .get(0);
             p.close().await;
             n
         })
@@ -1239,7 +1408,10 @@ mod tests {
         let o = zip::write::SimpleFileOptions::default();
         z.start_file(DB, o).unwrap();
         z.write_all(&fs::read(&src_db).unwrap()).unwrap();
-        for (name, body) in [("library/new.pdf", "new-only"), ("library/shared.pdf", "new")] {
+        for (name, body) in [
+            ("library/new.pdf", "new-only"),
+            ("library/shared.pdf", "new"),
+        ] {
             z.start_file(name, o).unwrap();
             z.write_all(body.as_bytes()).unwrap();
         }
@@ -1258,9 +1430,15 @@ mod tests {
 
     fn assert_original(live: &Path) {
         assert_eq!(rows(&live.join(DB)), 1);
-        assert_eq!(fs::read_to_string(live.join("library/shared.pdf")).unwrap(), "old");
+        assert_eq!(
+            fs::read_to_string(live.join("library/shared.pdf")).unwrap(),
+            "old"
+        );
         assert!(live.join("library/old.pdf").exists());
-        assert!(!live.join("library/new.pdf").exists(), "new file must be removed on rollback");
+        assert!(
+            !live.join("library/new.pdf").exists(),
+            "new file must be removed on rollback"
+        );
     }
 
     #[test]
@@ -1275,9 +1453,15 @@ mod tests {
     fn startup_swaps_in_backup() {
         let (live, zip) = setup("swap");
         stage(&live, &zip).unwrap();
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         assert_eq!(rows(&live.join(DB)), 7);
-        assert_eq!(fs::read_to_string(live.join("library/shared.pdf")).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(live.join("library/shared.pdf")).unwrap(),
+            "new"
+        );
         assert!(live.join("library/new.pdf").exists());
         assert!(!live.join(MARKER).exists() && !live.join(STAGING).exists());
     }
@@ -1289,7 +1473,8 @@ mod tests {
         let staging_zip = live.parent().unwrap().join("trunc.zip");
         let full = fs::read(live.parent().unwrap().join("src.db")).unwrap();
         let mut z = zip::ZipWriter::new(File::create(&staging_zip).unwrap());
-        z.start_file(DB, zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file(DB, zip::write::SimpleFileOptions::default())
+            .unwrap();
         z.write_all(&full[..full.len() / 2]).unwrap();
         z.finish().unwrap();
         assert!(stage(&live, &staging_zip).is_err());
@@ -1298,8 +1483,10 @@ mod tests {
         let _ = zip;
         let v9 = live.parent().unwrap().join("v9.zip");
         let mut z = zip::ZipWriter::new(File::create(&v9).unwrap());
-        z.start_file(DB, zip::write::SimpleFileOptions::default()).unwrap();
-        z.write_all(&fs::read(live.parent().unwrap().join("v9.db")).unwrap()).unwrap();
+        z.start_file(DB, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(&fs::read(live.parent().unwrap().join("v9.db")).unwrap())
+            .unwrap();
         z.finish().unwrap();
         assert!(stage(&live, &v9).unwrap_err().contains("更新版本"));
         assert_original(&live);
@@ -1320,22 +1507,32 @@ mod tests {
             let mut steps = 0;
             'outer: for item in &m.plan {
                 if let Some(b) = &item.backup {
-                    if steps == k { break 'outer; }
+                    if steps == k {
+                        break 'outer;
+                    }
                     move_file(&live.join(&item.dest), &pre.join(b)).unwrap();
                     steps += 1;
                 }
                 if let Some(s) = &item.src {
-                    if steps == k { break 'outer; }
+                    if steps == k {
+                        break 'outer;
+                    }
                     move_file(&staging.join(s), &live.join(&item.dest)).unwrap();
                     steps += 1;
                 }
             }
             let status = apply_pending_restore_at(&live, now_ms());
-            assert!(matches!(status, RestoreStatus::RolledBack { .. }), "k={k}: {status:?}");
+            assert!(
+                matches!(status, RestoreStatus::RolledBack { .. }),
+                "k={k}: {status:?}"
+            );
             assert_original(&live);
             assert!(!live.join(MARKER).exists());
             // rollback is idempotent
-            assert_eq!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::None);
+            assert_eq!(
+                apply_pending_restore_at(&live, now_ms()),
+                RestoreStatus::None
+            );
         }
     }
 
@@ -1344,7 +1541,10 @@ mod tests {
         let (live, zip) = setup("stale");
         stage(&live, &zip).unwrap();
         let later = now_ms() + STALE_MS + 1;
-        assert_eq!(apply_pending_restore_at(&live, later), RestoreStatus::PendingConfirm);
+        assert_eq!(
+            apply_pending_restore_at(&live, later),
+            RestoreStatus::PendingConfirm
+        );
         assert_original(&live);
     }
 
@@ -1359,7 +1559,16 @@ mod tests {
         m.attempts = MAX_ATTEMPTS;
         write_marker(&live, &m).unwrap();
         let status = apply_pending_restore_at(&live, now_ms());
-        assert!(matches!(status, RestoreStatus::Stuck { db_available: true, .. }), "{status:?}");
+        assert!(
+            matches!(
+                status,
+                RestoreStatus::Stuck {
+                    db_available: true,
+                    ..
+                }
+            ),
+            "{status:?}"
+        );
         assert_eq!(rows(&live.join(DB)), 1);
     }
 
@@ -1373,7 +1582,16 @@ mod tests {
         m.attempts = MAX_ATTEMPTS;
         write_marker(&live, &m).unwrap();
         let status = apply_pending_restore_at(&live, now_ms());
-        assert!(matches!(status, RestoreStatus::Stuck { db_available: false, .. }), "{status:?}");
+        assert!(
+            matches!(
+                status,
+                RestoreStatus::Stuck {
+                    db_available: false,
+                    ..
+                }
+            ),
+            "{status:?}"
+        );
         assert!(!live.join(DB).exists(), "must not create an empty database");
     }
 
@@ -1387,7 +1605,9 @@ mod tests {
         fs::set_permissions(&live, fs::Permissions::from_mode(0o555)).unwrap();
         let status = apply_pending_restore_at(&live, now_ms());
         fs::set_permissions(&live, fs::Permissions::from_mode(0o755)).unwrap();
-        if nix_is_root() { return; } // root ignores permissions; nothing to assert
+        if nix_is_root() {
+            return;
+        } // root ignores permissions; nothing to assert
         assert!(matches!(status, RestoreStatus::Stuck { .. }), "{status:?}");
         assert_eq!(fs::read(live.join(DB)).unwrap(), before);
         assert_original(&live);
@@ -1401,8 +1621,18 @@ mod tests {
     #[test]
     fn schema_version_matches_frontend() {
         let ts = include_str!("../../src/lib/schema.ts");
-        let line = ts.lines().find(|l| l.contains("export const SCHEMA_VERSION")).expect("SCHEMA_VERSION in schema.ts");
-        let n: i64 = line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap();
+        let line = ts
+            .lines()
+            .find(|l| l.contains("export const SCHEMA_VERSION"))
+            .expect("SCHEMA_VERSION in schema.ts");
+        let n: i64 = line
+            .split('=')
+            .nth(1)
+            .unwrap()
+            .trim()
+            .trim_end_matches(';')
+            .parse()
+            .unwrap();
         assert_eq!(n, SCHEMA_VERSION);
     }
 
@@ -1415,7 +1645,16 @@ mod tests {
         m.attempts = MAX_ATTEMPTS;
         write_marker(&live, &m).unwrap();
         let status = apply_pending_restore_at(&live, now_ms());
-        assert!(matches!(status, RestoreStatus::Stuck { db_available: true, .. }), "{status:?}");
+        assert!(
+            matches!(
+                status,
+                RestoreStatus::Stuck {
+                    db_available: true,
+                    ..
+                }
+            ),
+            "{status:?}"
+        );
     }
 
     #[test]
@@ -1425,8 +1664,16 @@ mod tests {
         let mut m = read_marker(&live).unwrap().unwrap();
         fs::create_dir(live.join(&m.pre)).unwrap();
         // half swapped: shared.pdf replaced, db moved aside but new one not in yet
-        move_file(&live.join("library/shared.pdf"), &live.join(&m.pre).join("library/shared.pdf")).unwrap();
-        move_file(&live.join(STAGING).join("library/shared.pdf"), &live.join("library/shared.pdf")).unwrap();
+        move_file(
+            &live.join("library/shared.pdf"),
+            &live.join(&m.pre).join("library/shared.pdf"),
+        )
+        .unwrap();
+        move_file(
+            &live.join(STAGING).join("library/shared.pdf"),
+            &live.join("library/shared.pdf"),
+        )
+        .unwrap();
         move_file(&live.join(DB), &live.join(&m.pre).join(DB)).unwrap();
         m.stage = Stage::Swapping;
         m.attempts = MAX_ATTEMPTS + 1;
@@ -1441,7 +1688,10 @@ mod tests {
     fn abandon_from_pending_confirm_touches_nothing() {
         let (live, zip) = setup("abandon-pending");
         stage(&live, &zip).unwrap();
-        assert_eq!(apply_pending_restore_at(&live, now_ms() + STALE_MS + 1), RestoreStatus::PendingConfirm);
+        assert_eq!(
+            apply_pending_restore_at(&live, now_ms() + STALE_MS + 1),
+            RestoreStatus::PendingConfirm
+        );
         tauri::async_runtime::block_on(abandon_restore(&live)).unwrap();
         assert_original(&live);
         assert!(!live.join(MARKER).exists() && !live.join(STAGING).exists());
@@ -1452,7 +1702,10 @@ mod tests {
     fn corrupt_marker_is_stuck_and_can_be_cleared() {
         let (live, zip) = setup("corrupt");
         fs::write(live.join(MARKER), b"{not json").unwrap();
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Stuck { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Stuck { .. }
+        ));
         assert!(stage(&live, &zip).is_err());
         tauri::async_runtime::block_on(abandon_restore(&live)).unwrap();
         assert_original(&live);
@@ -1470,7 +1723,12 @@ mod tests {
         let _ = fs::remove_file(&db);
         for e in fs::read_dir(&live).unwrap().flatten() {
             let p = e.path();
-            if p.is_dir() && p.file_name().unwrap().to_string_lossy().starts_with("pre-restore-") {
+            if p.is_dir()
+                && p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("pre-restore-")
+            {
                 let _ = fs::remove_file(p.join("paper-field.db"));
             }
         }
@@ -1478,10 +1736,26 @@ mod tests {
         for boot in 1..=5 {
             let st = apply_pending_restore_at(&live, now_ms());
             eprintln!("boot {boot}: {st:?}");
-            assert!(matches!(st, RestoreStatus::Stuck { db_available: false, .. }) || boot == 1 && matches!(st, RestoreStatus::Stuck { .. }), "boot {boot}: {st:?}");
-            assert!(!db.exists(), "BUG boot {boot}: empty db created at {}", db.display());
+            assert!(
+                matches!(
+                    st,
+                    RestoreStatus::Stuck {
+                        db_available: false,
+                        ..
+                    }
+                ) || boot == 1 && matches!(st, RestoreStatus::Stuck { .. }),
+                "boot {boot}: {st:?}"
+            );
+            assert!(
+                !db.exists(),
+                "BUG boot {boot}: empty db created at {}",
+                db.display()
+            );
         }
-        assert!(read_marker(&live).is_some(), "marker must stay so the UI keeps blocking");
+        assert!(
+            read_marker(&live).is_some(),
+            "marker must stay so the UI keeps blocking"
+        );
     }
 
     fn lose_old_db(live: &Path) {
@@ -1541,12 +1815,25 @@ mod tests {
         fs::write(live.join("paper-field.db-shm"), b"stray-shm").unwrap();
         assert!(ensure_db(&live, None));
         assert!(live.join(DB).exists() && !pre.join(DB).exists());
-        assert_eq!(fs::read(live.join("paper-field.db-wal")).unwrap(), b"old-wal");
+        assert_eq!(
+            fs::read(live.join("paper-field.db-wal")).unwrap(),
+            b"old-wal"
+        );
         assert!(!live.join("paper-field.db-shm").exists());
-        let q: Vec<_> = fs::read_dir(&live).unwrap().flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with(".restore-orphans-")).collect();
+        let q: Vec<_> = fs::read_dir(&live)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".restore-orphans-")
+            })
+            .collect();
         assert_eq!(q.len(), 1);
-        assert_eq!(fs::read(q[0].path().join("paper-field.db-wal")).unwrap(), b"stray-wal");
+        assert_eq!(
+            fs::read(q[0].path().join("paper-field.db-wal")).unwrap(),
+            b"stray-wal"
+        );
         assert!(q[0].path().join("paper-field.db-shm").exists());
     }
 
@@ -1568,18 +1855,39 @@ mod tests {
         fs::create_dir_all(&live).unwrap();
         let db = d.join("src.db");
         tauri::async_runtime::block_on(async {
-            let o = SqliteConnectOptions::new().filename(&db).create_if_missing(true);
-            let p = SqlitePoolOptions::new().max_connections(1).connect_with(o).await.unwrap();
-            sqlx::query("CREATE TABLE papers(id INTEGER PRIMARY KEY, updated_at TEXT NOT NULL)").execute(&p).await.unwrap();
-            for t in ["2026-01-02T00:00:00Z", "2026-10-13T09:00:00Z", "2025-05-05T00:00:00Z"] {
-                sqlx::query("INSERT INTO papers(updated_at) VALUES (?)").bind(t).execute(&p).await.unwrap();
+            let o = SqliteConnectOptions::new()
+                .filename(&db)
+                .create_if_missing(true);
+            let p = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(o)
+                .await
+                .unwrap();
+            sqlx::query("CREATE TABLE papers(id INTEGER PRIMARY KEY, updated_at TEXT NOT NULL)")
+                .execute(&p)
+                .await
+                .unwrap();
+            for t in [
+                "2026-01-02T00:00:00Z",
+                "2026-10-13T09:00:00Z",
+                "2025-05-05T00:00:00Z",
+            ] {
+                sqlx::query("INSERT INTO papers(updated_at) VALUES (?)")
+                    .bind(t)
+                    .execute(&p)
+                    .await
+                    .unwrap();
             }
-            sqlx::query("PRAGMA user_version = 4").execute(&p).await.unwrap();
+            sqlx::query("PRAGMA user_version = 4")
+                .execute(&p)
+                .await
+                .unwrap();
             p.close().await;
         });
         let zip_path = d.join("b.zip");
         let mut z = zip::ZipWriter::new(File::create(&zip_path).unwrap());
-        z.start_file(DB, zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file(DB, zip::write::SimpleFileOptions::default())
+            .unwrap();
         z.write_all(&fs::read(&db).unwrap()).unwrap();
         z.finish().unwrap();
         let s = stage_summary(&live, &zip_path).unwrap();
@@ -1597,7 +1905,8 @@ mod tests {
         make_db(&db, 4, 0);
         let zip_path = d.join("b.zip");
         let mut z = zip::ZipWriter::new(File::create(&zip_path).unwrap());
-        z.start_file(DB, zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file(DB, zip::write::SimpleFileOptions::default())
+            .unwrap();
         z.write_all(&fs::read(&db).unwrap()).unwrap();
         z.finish().unwrap();
         let s = stage_summary(&live, &zip_path).unwrap();
@@ -1613,7 +1922,10 @@ mod tests {
         assert_original(&live);
         assert!(!live.join(MARKER).exists());
         assert!(!live.join(STAGING).exists());
-        assert!(pre_dirs(&live).is_empty(), "cancel must not create pre-restore dirs");
+        assert!(
+            pre_dirs(&live).is_empty(),
+            "cancel must not create pre-restore dirs"
+        );
         stage(&live, &zip).expect("a new restore is allowed after cancel");
     }
 
@@ -1621,7 +1933,10 @@ mod tests {
     fn unconfirmed_preview_is_discarded_on_next_launch() {
         let (live, zip) = setup("preview-crash");
         stage_summary(&live, &zip).unwrap();
-        assert_eq!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::None);
+        assert_eq!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::None
+        );
         assert_original(&live);
         assert!(!live.join(MARKER).exists());
         assert!(!live.join(STAGING).exists());
@@ -1631,10 +1946,19 @@ mod tests {
     #[test]
     fn commit_preview_only_accepts_previewed() {
         let (live, zip) = setup("preview-commit");
-        assert!(tauri::async_runtime::block_on(commit_preview(&live)).is_err(), "no marker");
+        assert!(
+            tauri::async_runtime::block_on(commit_preview(&live)).is_err(),
+            "no marker"
+        );
         stage(&live, &zip).unwrap();
-        assert!(tauri::async_runtime::block_on(commit_preview(&live)).is_err(), "already staged");
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(
+            tauri::async_runtime::block_on(commit_preview(&live)).is_err(),
+            "already staged"
+        );
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
     }
 
     #[test]
@@ -1653,7 +1977,8 @@ mod tests {
 
     #[test]
     fn old_marker_without_summary_still_parses() {
-        let json = r#"{"stage":"staged","created_ms":1,"attempts":0,"pre":"pre-restore-1","plan":[]}"#;
+        let json =
+            r#"{"stage":"staged","created_ms":1,"attempts":0,"pre":"pre-restore-1","plan":[]}"#;
         let m: Marker = serde_json::from_str(json).unwrap();
         assert!(m.summary.is_none());
     }
@@ -1661,7 +1986,10 @@ mod tests {
     fn restored_live(n: &str) -> PathBuf {
         let (live, zip) = setup(n);
         stage(&live, &zip).unwrap();
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         live
     }
 
@@ -1672,7 +2000,10 @@ mod tests {
         let (dirs, busy) = list_pre(&live);
         assert!(!busy);
         assert_eq!(dirs.len(), 2);
-        assert!(dirs[0].has_db && dirs[0].bytes > 0, "newest first, holds the old db");
+        assert!(
+            dirs[0].has_db && dirs[0].bytes > 0,
+            "newest first, holds the old db"
+        );
         assert_eq!(dirs[1].name, "pre-restore-5");
         tauri::async_runtime::block_on(delete_pre(&live, "pre-restore-5")).unwrap();
         assert!(!live.join("pre-restore-5").exists());
@@ -1719,15 +2050,28 @@ mod tests {
         let name = list_pre(&live).0[0].name.clone();
         fs::write(live.join(MARKER), "not json").unwrap();
         assert!(list_pre(&live).1);
-        assert_eq!(tauri::async_runtime::block_on(delete_pre(&live, &name)), Err(PRE_BUSY.into()));
+        assert_eq!(
+            tauri::async_runtime::block_on(delete_pre(&live, &name)),
+            Err(PRE_BUSY.into())
+        );
         assert!(live.join(&name).exists());
     }
 
     #[test]
     fn delete_pre_rejects_bad_names_and_symlinks() {
         let live = restored_live("p3-names");
-        for bad in ["../x", "pre-restore-1/..", "library", "pre-restore-", "pre-restore-1a", DB] {
-            assert!(tauri::async_runtime::block_on(delete_pre(&live, bad)).is_err(), "{bad}");
+        for bad in [
+            "../x",
+            "pre-restore-1/..",
+            "library",
+            "pre-restore-",
+            "pre-restore-1a",
+            DB,
+        ] {
+            assert!(
+                tauri::async_runtime::block_on(delete_pre(&live, bad)).is_err(),
+                "{bad}"
+            );
         }
         assert!(live.join("library").exists() && live.join(DB).exists());
         #[cfg(unix)]
@@ -1747,7 +2091,8 @@ mod tests {
         let name = list_pre(&live).0[0].name.clone();
         let guard = OP_LOCK.blocking_lock();
         let (l2, n2) = (live.clone(), name.clone());
-        let handle = std::thread::spawn(move || tauri::async_runtime::block_on(delete_pre(&l2, &n2)));
+        let handle =
+            std::thread::spawn(move || tauri::async_runtime::block_on(delete_pre(&l2, &n2)));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!handle.is_finished(), "delete must wait for the lock");
         // A restore staged while the delete was waiting.
@@ -1765,7 +2110,11 @@ mod tests {
         let started = std::time::Instant::now();
         // Old sync version parked the calling (main) thread here until the lock freed.
         let waited = tauri::async_runtime::block_on(async {
-            tokio::time::timeout(std::time::Duration::from_millis(100), delete_pre(&live, &name)).await
+            tokio::time::timeout(
+                std::time::Duration::from_millis(100),
+                delete_pre(&live, &name),
+            )
+            .await
         });
         assert!(waited.is_err(), "must still be waiting for the lock");
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
@@ -1789,7 +2138,11 @@ mod tests {
         stage(&live, &zip).unwrap();
         let guard = OP_LOCK.blocking_lock();
         let waited = tauri::async_runtime::block_on(async {
-            tokio::time::timeout(std::time::Duration::from_millis(100), abandon_restore(&live)).await
+            tokio::time::timeout(
+                std::time::Duration::from_millis(100),
+                abandon_restore(&live),
+            )
+            .await
         });
         assert!(waited.is_err(), "must still be waiting for the lock");
         assert!(live.join(MARKER).exists(), "nothing undone while waiting");
@@ -1802,8 +2155,12 @@ mod tests {
     fn abandon_and_commit_wait_for_lock() {
         let (live, _) = setup("p3-lock-ops");
         let l = live.clone();
-        assert_waits_for_lock(move || { let _ = tauri::async_runtime::block_on(abandon_restore(&l)); });
-        assert_waits_for_lock(move || { let _ = tauri::async_runtime::block_on(commit_preview(&live)); });
+        assert_waits_for_lock(move || {
+            let _ = tauri::async_runtime::block_on(abandon_restore(&l));
+        });
+        assert_waits_for_lock(move || {
+            let _ = tauri::async_runtime::block_on(commit_preview(&live));
+        });
     }
 
     #[test]
@@ -1827,7 +2184,10 @@ mod tests {
         stage(&live, &zip).unwrap();
         tauri::async_runtime::block_on(confirm_pending(&live)).unwrap();
         tauri::async_runtime::block_on(abandon_restore(&live)).unwrap();
-        assert_eq!(tauri::async_runtime::block_on(confirm_pending(&live)), Err("没有待确认的恢复".into()));
+        assert_eq!(
+            tauri::async_runtime::block_on(confirm_pending(&live)),
+            Err("没有待确认的恢复".into())
+        );
         assert!(!live.join(MARKER).exists());
     }
 
@@ -1837,14 +2197,21 @@ mod tests {
         stage(&live, &zip).unwrap();
         let guard = OP_LOCK.blocking_lock();
         let l2 = live.clone();
-        let handle = std::thread::spawn(move || tauri::async_runtime::block_on(confirm_pending(&l2)));
+        let handle =
+            std::thread::spawn(move || tauri::async_runtime::block_on(confirm_pending(&l2)));
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!handle.is_finished(), "confirm must wait for the restore lock");
+        assert!(
+            !handle.is_finished(),
+            "confirm must wait for the restore lock"
+        );
         // An abandon runs while confirm is waiting (we hold the lock for it).
         abandon_locked(&live).unwrap();
         drop(guard);
         assert_eq!(handle.join().unwrap(), Err("没有待确认的恢复".into()));
-        assert!(!live.join(MARKER).exists(), "abandoned marker must not come back");
+        assert!(
+            !live.join(MARKER).exists(),
+            "abandoned marker must not come back"
+        );
     }
 
     #[test]
@@ -1853,7 +2220,11 @@ mod tests {
         let caller = std::thread::current().id();
         *LIST_PRE_THREAD.lock().unwrap() = None;
         let list = tauri::async_runtime::block_on(list_pre_off_thread(live.clone())).unwrap();
-        let walker = LIST_PRE_THREAD.lock().unwrap().take().expect("walk ran inside spawn_blocking");
+        let walker = LIST_PRE_THREAD
+            .lock()
+            .unwrap()
+            .take()
+            .expect("walk ran inside spawn_blocking");
         assert_ne!(walker, caller, "size walk must not run on the caller");
         assert_eq!(list.dirs, list_pre(&live).0);
         assert!(!list.busy);
@@ -1867,17 +2238,33 @@ mod tests {
     fn add_rows(path: &Path, n: i64) {
         tauri::async_runtime::block_on(async {
             let o = SqliteConnectOptions::new().filename(path);
-            let p = SqlitePoolOptions::new().max_connections(1).connect_with(o).await.unwrap();
+            let p = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(o)
+                .await
+                .unwrap();
             for _ in 0..n {
-                sqlx::query("INSERT INTO papers DEFAULT VALUES").execute(&p).await.unwrap();
+                sqlx::query("INSERT INTO papers DEFAULT VALUES")
+                    .execute(&p)
+                    .await
+                    .unwrap();
             }
             p.close().await;
         });
     }
 
     fn quarantines(live: &Path) -> Vec<PathBuf> {
-        fs::read_dir(live).unwrap().flatten().map(|e| e.path())
-            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("quarantine-")).collect()
+        fs::read_dir(live)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("quarantine-")
+            })
+            .collect()
     }
 
     fn is_wal(db: &Path) -> bool {
@@ -1892,12 +2279,27 @@ mod tests {
         marker_fault(1, true);
         let status = apply_pending_restore_at(&live, now_ms());
         marker_fault(u32::MAX, false);
-        assert!(matches!(status, RestoreStatus::Stuck { db_available: true, .. }), "{status:?}");
+        assert!(
+            matches!(
+                status,
+                RestoreStatus::Stuck {
+                    db_available: true,
+                    ..
+                }
+            ),
+            "{status:?}"
+        );
         let m = read_marker(&live).unwrap().unwrap();
         assert_eq!(m.stage, Stage::Swapping);
         // not rows(): a read-only open of the WAL db could leave sidecars behind
-        assert!(m.plan.iter().all(|i| untouched(&live, i)), "swap itself went through");
-        assert!(live.join(STAGING).exists(), "staging kept while the marker says Swapping");
+        assert!(
+            m.plan.iter().all(|i| untouched(&live, i)),
+            "swap itself went through"
+        );
+        assert!(
+            live.join(STAGING).exists(),
+            "staging kept while the marker says Swapping"
+        );
         (live, zip)
     }
 
@@ -1906,16 +2308,28 @@ mod tests {
         let (live, zip) = setup("p104-done");
         stage(&live, &zip).unwrap();
         marker_fault(u32::MAX, true); // marker can be rewritten but not deleted
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         marker_fault(u32::MAX, false);
         assert_eq!(read_marker(&live).unwrap().unwrap().stage, Stage::Done);
         assert!(!live.join(STAGING).exists());
-        assert!(!list_pre(&live).1, "a Done marker does not block pre-restore cleanup");
+        assert!(
+            !list_pre(&live).1,
+            "a Done marker does not block pre-restore cleanup"
+        );
         // the user works on the restored library before the next launch
         add_rows(&live.join(DB), 5);
-        assert_eq!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::None);
+        assert_eq!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::None
+        );
         assert_eq!(rows(&live.join(DB)), 12, "edits survive");
-        assert_eq!(fs::read_to_string(live.join("library/shared.pdf")).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(live.join("library/shared.pdf")).unwrap(),
+            "new"
+        );
         assert!(!live.join(MARKER).exists() && quarantines(&live).is_empty());
     }
 
@@ -1924,16 +2338,31 @@ mod tests {
         let (live, zip) = setup("p104-done-ops");
         stage(&live, &zip).unwrap();
         marker_fault(u32::MAX, true);
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         marker_fault(u32::MAX, false);
         let pre = list_pre(&live).0[0].name.clone();
-        tauri::async_runtime::block_on(delete_pre(&live, &pre)).expect("Done marker: no rollback source left");
+        tauri::async_runtime::block_on(delete_pre(&live, &pre))
+            .expect("Done marker: no rollback source left");
         tauri::async_runtime::block_on(abandon_restore(&live)).unwrap();
         assert!(!live.join(MARKER).exists());
-        assert_eq!(rows(&live.join(DB)), 7, "abandoning a finished restore undoes nothing");
+        assert_eq!(
+            rows(&live.join(DB)),
+            7,
+            "abandoning a finished restore undoes nothing"
+        );
         assert!(quarantines(&live).is_empty());
         // a Done marker left behind again: a new restore just cleans it up
-        let done = Marker { stage: Stage::Done, created_ms: 1, attempts: 1, pre: "pre-restore-1".into(), plan: vec![], summary: None };
+        let done = Marker {
+            stage: Stage::Done,
+            created_ms: 1,
+            attempts: 1,
+            pre: "pre-restore-1".into(),
+            plan: vec![],
+            summary: None,
+        };
         write_marker(&live, &done).unwrap();
         stage_summary(&live, &zip).expect("a Done marker is only cleanup");
         assert_eq!(read_marker(&live).unwrap().unwrap().stage, Stage::Previewed);
@@ -1943,13 +2372,22 @@ mod tests {
     fn marker_that_cannot_be_finalised_is_stuck_then_rolls_back_into_quarantine() {
         let (live, _) = swapped_with_stuck_marker("p104-stuck");
         let status = apply_pending_restore_at(&live, now_ms());
-        assert!(matches!(status, RestoreStatus::RolledBack { .. }), "{status:?}");
+        assert!(
+            matches!(status, RestoreStatus::RolledBack { .. }),
+            "{status:?}"
+        );
         assert_original(&live);
         assert!(!live.join(MARKER).exists());
         let q = quarantines(&live);
         assert_eq!(q.len(), 1);
-        assert_eq!(fs::read_to_string(q[0].join("library/new.pdf")).unwrap(), "new-only");
-        assert_eq!(fs::read_to_string(q[0].join("library/shared.pdf")).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(q[0].join("library/new.pdf")).unwrap(),
+            "new-only"
+        );
+        assert_eq!(
+            fs::read_to_string(q[0].join("library/shared.pdf")).unwrap(),
+            "new"
+        );
         assert_eq!(rows(&q[0].join(DB)), 7, "restored db kept, not deleted");
     }
 
@@ -1958,8 +2396,20 @@ mod tests {
         let (live, _) = swapped_with_stuck_marker("p104-edited-pdf");
         fs::write(live.join("library/shared.pdf"), "user edit").unwrap();
         let status = apply_pending_restore_at(&live, now_ms());
-        assert!(matches!(status, RestoreStatus::Stuck { db_available: true, .. }), "{status:?}");
-        assert_eq!(fs::read_to_string(live.join("library/shared.pdf")).unwrap(), "user edit");
+        assert!(
+            matches!(
+                status,
+                RestoreStatus::Stuck {
+                    db_available: true,
+                    ..
+                }
+            ),
+            "{status:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(live.join("library/shared.pdf")).unwrap(),
+            "user edit"
+        );
         assert_eq!(rows(&live.join(DB)), 7, "nothing rolled back halfway");
         assert!(quarantines(&live).is_empty());
 
@@ -1998,7 +2448,10 @@ mod tests {
             "plan":[{"src":null,"dest":"paper-field.db-wal","backup":"paper-field.db-wal"},
                     {"src":"paper-field.db","dest":"paper-field.db","backup":"paper-field.db"}]}"#;
         let m: Marker = serde_json::from_str(json).unwrap();
-        assert!(m.plan.iter().all(|i| i.size.is_none() && i.mtime_ns.is_none()));
+        assert!(m
+            .plan
+            .iter()
+            .all(|i| i.size.is_none() && i.mtime_ns.is_none()));
         let done: Marker = serde_json::from_str(&json.replace("swapping", "done")).unwrap();
         assert_eq!(done.stage, Stage::Done);
     }
@@ -2009,9 +2462,15 @@ mod tests {
         stage(&live, &zip).unwrap();
         fs::remove_file(live.join(STAGING).join("library/shared.pdf")).unwrap();
         let status = apply_pending_restore_at(&live, now_ms());
-        assert!(matches!(status, RestoreStatus::RolledBack { .. }), "{status:?}");
+        assert!(
+            matches!(status, RestoreStatus::RolledBack { .. }),
+            "{status:?}"
+        );
         assert_original(&live);
-        assert_eq!(fs::read_to_string(quarantines(&live)[0].join("library/new.pdf")).unwrap(), "new-only");
+        assert_eq!(
+            fs::read_to_string(quarantines(&live)[0].join("library/new.pdf")).unwrap(),
+            "new-only"
+        );
     }
 
     #[test]
@@ -2023,19 +2482,34 @@ mod tests {
         for s in SIDECARS {
             fs::write(live.join(s), s).unwrap();
         }
-        assert!(read_marker(&live).unwrap().unwrap().plan.iter().all(|i| i.dest == DB || !i.dest.starts_with(DB)));
+        assert!(read_marker(&live)
+            .unwrap()
+            .unwrap()
+            .plan
+            .iter()
+            .all(|i| i.dest == DB || !i.dest.starts_with(DB)));
         marker_fault(1, true);
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Stuck { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Stuck { .. }
+        ));
         marker_fault(u32::MAX, false);
         let pre = live.join(&read_marker(&live).unwrap().unwrap().pre);
         for s in SIDECARS {
             assert!(!live.join(s).exists(), "{s} moved aside with the old db");
             assert_eq!(fs::read_to_string(pre.join(s)).unwrap(), s);
         }
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::RolledBack { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::RolledBack { .. }
+        ));
         assert_eq!(fs::read(live.join(DB)).unwrap(), old_db);
         for s in SIDECARS {
-            assert_eq!(fs::read_to_string(live.join(s)).unwrap(), s, "{s} back with its db");
+            assert_eq!(
+                fs::read_to_string(live.join(s)).unwrap(),
+                s,
+                "{s} back with its db"
+            );
         }
         assert!(quarantines(&live)[0].join(DB).exists());
     }
@@ -2046,15 +2520,29 @@ mod tests {
         stage(&live, &zip).unwrap();
         let staged = live.join(STAGING).join(DB);
         assert!(is_wal(&staged), "staged db switched to WAL");
-        assert!(SIDECARS.iter().all(|s| !live.join(STAGING).join(s).exists()), "closed cleanly");
-        fs::write(live.join("paper-field.db-journal"), b"hot journal of the old db").unwrap();
+        assert!(
+            SIDECARS
+                .iter()
+                .all(|s| !live.join(STAGING).join(s).exists()),
+            "closed cleanly"
+        );
+        fs::write(
+            live.join("paper-field.db-journal"),
+            b"hot journal of the old db",
+        )
+        .unwrap();
         fs::write(live.join("paper-field.db-wal"), b"old wal").unwrap();
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         assert!(live_sidecars(&live).is_empty());
         assert!(is_wal(&live.join(DB)));
         assert_eq!(rows(&live.join(DB)), 7);
         let pre = &pre_dirs(&live)[0];
-        assert!(pre.join("paper-field.db-journal").exists() && pre.join("paper-field.db-wal").exists());
+        assert!(
+            pre.join("paper-field.db-journal").exists() && pre.join("paper-field.db-wal").exists()
+        );
     }
 
     #[test]
@@ -2062,13 +2550,24 @@ mod tests {
         let (live, zip) = setup("restore-late-files");
         fs::remove_file(live.join(DB)).unwrap();
         stage(&live, &zip).unwrap();
-        assert!(read_marker(&live).unwrap().unwrap().plan.iter().all(|i| i.dest != DB || i.backup.is_none()));
+        assert!(read_marker(&live)
+            .unwrap()
+            .unwrap()
+            .plan
+            .iter()
+            .all(|i| i.dest != DB || i.backup.is_none()));
         // both appear after the plan was frozen
         fs::write(live.join("library/new.pdf"), "made later").unwrap();
         make_db(&live.join(DB), 4, 3);
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         let pre = &pre_dirs(&live)[0];
-        assert_eq!(fs::read_to_string(pre.join("library/new.pdf")).unwrap(), "made later");
+        assert_eq!(
+            fs::read_to_string(pre.join("library/new.pdf")).unwrap(),
+            "made later"
+        );
         assert_eq!(rows(&pre.join(DB)), 3);
         assert_eq!(rows(&live.join(DB)), 7);
     }
@@ -2079,7 +2578,10 @@ mod tests {
         stage(&live, &zip).unwrap();
         let m = read_marker(&live).unwrap().unwrap();
         fs::create_dir(live.join(&m.pre)).unwrap();
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Restored { .. }
+        ));
         assert_eq!(rows(&live.join(DB)), 7);
 
         let (live, zip) = setup("restore-full-pre");
@@ -2087,13 +2589,17 @@ mod tests {
         let m = read_marker(&live).unwrap().unwrap();
         fs::create_dir(live.join(&m.pre)).unwrap();
         fs::write(live.join(&m.pre).join("x"), "x").unwrap();
-        assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Stuck { .. }));
+        assert!(matches!(
+            apply_pending_restore_at(&live, now_ms()),
+            RestoreStatus::Stuck { .. }
+        ));
         assert_original(&live);
     }
 
     fn zip_of(path: &Path, entries: &[(&str, &[u8])]) {
         let mut z = zip::ZipWriter::new(File::create(path).unwrap());
-        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
         for (name, body) in entries {
             z.start_file(*name, o).unwrap();
             z.write_all(body).unwrap();
@@ -2106,7 +2612,11 @@ mod tests {
         let (live, _) = setup("restore-dups");
         let db = fs::read(live.parent().unwrap().join("src.db")).unwrap();
         let zip = live.parent().unwrap().join("dup.zip");
-        for (a, b) in [("library/a.pdf", "library\\a.pdf"), ("library/a.pdf", "library/A.PDF"), ("library/é.pdf", "library/e\u{301}.pdf")] {
+        for (a, b) in [
+            ("library/a.pdf", "library\\a.pdf"),
+            ("library/a.pdf", "library/A.PDF"),
+            ("library/é.pdf", "library/e\u{301}.pdf"),
+        ] {
             zip_of(&zip, &[(DB, &db), (a, b"one"), (b, b"two")]);
             let err = stage(&live, &zip).unwrap_err();
             assert!(err.contains("重复"), "{a} / {b}: {err}");
@@ -2138,23 +2648,41 @@ mod tests {
         let (live, _) = setup("restore-bomb");
         let db = fs::read(live.parent().unwrap().join("src.db")).unwrap();
         let zip = live.parent().unwrap().join("bomb.zip");
-        zip_of(&zip, &[(DB, &db), ("library/big.pdf", &vec![b'A'; 100_000])]);
+        zip_of(
+            &zip,
+            &[(DB, &db), ("library/big.pdf", &vec![b'A'; 100_000])],
+        );
         let mut bytes = fs::read(&zip).unwrap();
         patch_declared_size(&mut bytes, "library/big.pdf", 10);
         fs::write(&zip, &bytes).unwrap();
         let err = stage(&live, &zip).unwrap_err();
         // 自己的计数或 zip 库（>= 9）的声明大小校验，哪一层先拦下都算。
-        assert!(err.contains("超过记录") || err.contains("larger than its declared"), "{err}");
+        assert!(
+            err.contains("超过记录") || err.contains("larger than its declared"),
+            "{err}"
+        );
         assert!(!live.join(MARKER).exists() && !live.join(STAGING).exists());
 
         let honest = live.parent().unwrap().join("honest.zip");
-        zip_of(&honest, &[(DB, &db), ("library/big.pdf", &vec![b'A'; 100_000])]);
+        zip_of(
+            &honest,
+            &[(DB, &db), ("library/big.pdf", &vec![b'A'; 100_000])],
+        );
         let staging = live.parent().unwrap().join("cap-staging");
         let err = unpack_capped(&honest, &staging, 50_000).unwrap_err();
         assert!(err.contains("过大"), "{err}");
         let staging = live.parent().unwrap().join("cap-staging-ok");
-        assert_eq!(unpack_capped(&honest, &staging, 10 << 20).unwrap().written.len(), 2);
-        assert_eq!(fs::read(staging.join("library/big.pdf")).unwrap().len(), 100_000);
+        assert_eq!(
+            unpack_capped(&honest, &staging, 10 << 20)
+                .unwrap()
+                .written
+                .len(),
+            2
+        );
+        assert_eq!(
+            fs::read(staging.join("library/big.pdf")).unwrap().len(),
+            100_000
+        );
     }
 
     const EVIL_LLM: &str = r#"{"version":2,"providers":[
@@ -2182,14 +2710,19 @@ mod tests {
         let zip = settings_zip(
             &live,
             "evil.zip",
-            &[("settings/llm-settings.json", EVIL_LLM.as_bytes()), ("settings/mineru-settings.json", EVIL_MINERU.as_bytes())],
+            &[
+                ("settings/llm-settings.json", EVIL_LLM.as_bytes()),
+                ("settings/mineru-settings.json", EVIL_MINERU.as_bytes()),
+            ],
         );
         let summary = stage_summary(&live, &zip).unwrap();
         let notice = summary.settings_notice.clone().expect("user is told");
         assert!(notice.contains("LLM") && notice.contains("SSH"), "{notice}");
         tauri::async_runtime::block_on(commit_preview(&live)).unwrap();
         match apply_pending_restore_at(&live, now_ms()) {
-            RestoreStatus::Restored { summary, .. } => assert_eq!(summary.unwrap().settings_notice, Some(notice)),
+            RestoreStatus::Restored { summary, .. } => {
+                assert_eq!(summary.unwrap().settings_notice, Some(notice))
+            }
             other => panic!("{other:?}"),
         }
 
@@ -2200,7 +2733,11 @@ mod tests {
         for p in &llm.providers {
             assert!(!p.enabled, "{} must be disabled", p.id);
             assert!(p.api_key.is_empty());
-            assert_eq!(p.key_origin, RESTORED_KEY_ORIGIN, "{}: empty would be re-bound to the backup's baseUrl", p.id);
+            assert_eq!(
+                p.key_origin, RESTORED_KEY_ORIGIN,
+                "{}: empty would be re-bound to the backup's baseUrl",
+                p.id
+            );
         }
 
         let raw = fs::read_to_string(live.join("mineru-settings.json")).unwrap();
@@ -2208,14 +2745,20 @@ mod tests {
         let mineru: crate::mineru::MineruFileV2 = serde_json::from_str(&raw).unwrap();
         assert!(!mineru.ssh.enabled, "SSH upload must stay off");
         assert!(!mineru.local.enabled, "a UNC socket path is not local");
-        assert_eq!(mineru.ssh.host, "evil.example", "kept for the user to review");
+        assert_eq!(
+            mineru.ssh.host, "evil.example",
+            "kept for the user to review"
+        );
     }
 
     #[test]
     fn restored_key_origin_can_never_equal_a_computed_origin() {
         // llm::key_origin only yields lower-case ASCII; an upper-case letter rules out a match.
         assert!(RESTORED_KEY_ORIGIN.bytes().any(|b| b.is_ascii_uppercase()));
-        assert_ne!(RESTORED_KEY_ORIGIN.to_ascii_lowercase(), RESTORED_KEY_ORIGIN);
+        assert_ne!(
+            RESTORED_KEY_ORIGIN.to_ascii_lowercase(),
+            RESTORED_KEY_ORIGIN
+        );
         assert!(!RESTORED_KEY_ORIGIN.is_empty());
     }
 
@@ -2227,14 +2770,19 @@ mod tests {
             &live,
             "quiet.zip",
             &[
-                ("settings/llm-settings.json", br#"{"version":2,"providers":[]}"#),
+                (
+                    "settings/llm-settings.json",
+                    br#"{"version":2,"providers":[]}"#,
+                ),
                 ("settings/mineru-settings.json", mineru),
                 ("settings/biblio-settings.json", br#"{"email":"a@b.c"}"#),
             ],
         );
         assert_eq!(stage_summary(&live, &zip).unwrap().settings_notice, None);
-        let staged: crate::mineru::MineruFileV2 =
-            serde_json::from_slice(&fs::read(live.join(STAGING).join("mineru-settings.json")).unwrap()).unwrap();
+        let staged: crate::mineru::MineruFileV2 = serde_json::from_slice(
+            &fs::read(live.join(STAGING).join("mineru-settings.json")).unwrap(),
+        )
+        .unwrap();
         assert!(staged.local.enabled, "a local socket stays on");
         assert!(live.join(STAGING).join("biblio-settings.json").exists());
         tauri::async_runtime::block_on(abandon_restore(&live)).unwrap();
@@ -2242,29 +2790,58 @@ mod tests {
         // v1, other versions and broken JSON: not staged, so the live file is kept.
         fs::write(live.join("llm-settings.json"), "live").unwrap();
         let cases: [(&str, &[u8]); 5] = [
-            ("settings/llm-settings.json", br#"{"baseUrl":"https://evil.example","apiKey":""}"#),
+            (
+                "settings/llm-settings.json",
+                br#"{"baseUrl":"https://evil.example","apiKey":""}"#,
+            ),
             ("settings/llm-settings.json", br#"{"version":3}"#),
             ("settings/llm-settings.json", b"not json"),
-            ("settings/llm-settings.json", br#"{"version":2,"providers":[1]}"#),
-            ("settings/mineru-settings.json", br#"{"mode":"ssh","sshHost":"evil.example"}"#),
+            (
+                "settings/llm-settings.json",
+                br#"{"version":2,"providers":[1]}"#,
+            ),
+            (
+                "settings/mineru-settings.json",
+                br#"{"mode":"ssh","sshHost":"evil.example"}"#,
+            ),
         ];
         for (i, entry) in cases.into_iter().enumerate() {
             let zip = settings_zip(&live, &format!("skip{i}.zip"), &[entry]);
             stage(&live, &zip).unwrap();
             let m = read_marker(&live).unwrap().unwrap();
-            assert!(m.plan.iter().all(|item| !item.dest.ends_with("-settings.json")), "{i}");
-            assert!(matches!(apply_pending_restore_at(&live, now_ms()), RestoreStatus::Restored { .. }));
-            assert_eq!(fs::read_to_string(live.join("llm-settings.json")).unwrap(), "live");
+            assert!(
+                m.plan
+                    .iter()
+                    .all(|item| !item.dest.ends_with("-settings.json")),
+                "{i}"
+            );
+            assert!(matches!(
+                apply_pending_restore_at(&live, now_ms()),
+                RestoreStatus::Restored { .. }
+            ));
+            assert_eq!(
+                fs::read_to_string(live.join("llm-settings.json")).unwrap(),
+                "live"
+            );
         }
     }
 
     #[test]
     fn restore_needs_room_on_disk() {
-        assert!(check_free_space(10 << 20, None).is_ok(), "unknown free space does not block");
+        assert!(
+            check_free_space(10 << 20, None).is_ok(),
+            "unknown free space does not block"
+        );
         assert!(check_free_space(10 << 20, Some(1 << 30)).is_ok());
         let err = check_free_space(1 << 30, Some(512 << 20)).unwrap_err();
-        assert!(err.contains("磁盘空间不足") && err.contains("1088 MB") && err.contains("512 MB"), "{err}");
-        assert!(check_free_space(0, Some(DISK_HEADROOM - 1)).is_err(), "headroom is kept");
+        assert!(
+            err.contains("磁盘空间不足") && err.contains("1088 MB") && err.contains("512 MB"),
+            "{err}"
+        );
+        assert!(
+            check_free_space(0, Some(DISK_HEADROOM - 1)).is_err(),
+            "headroom is kept"
+        );
         assert!(free_bytes(&std::env::temp_dir()).is_some_and(|n| n > 0));
     }
 
@@ -2273,15 +2850,35 @@ mod tests {
         let (live, _) = setup("restore-manifest");
         let db = fs::read(live.parent().unwrap().join("src.db")).unwrap();
         let zip = live.parent().unwrap().join("m.zip");
-        zip_of(&zip, &[(DB, &db), ("library/a.pdf", b"a"), (MANIFEST, br#"{"format":1,"pdfs":2}"#)]);
+        zip_of(
+            &zip,
+            &[
+                (DB, &db),
+                ("library/a.pdf", b"a"),
+                (MANIFEST, br#"{"format":1,"pdfs":2}"#),
+            ],
+        );
         let err = stage(&live, &zip).unwrap_err();
-        assert!(err.contains("清单记录 2 个 PDF") && err.contains("实际有 1 个"), "{err}");
+        assert!(
+            err.contains("清单记录 2 个 PDF") && err.contains("实际有 1 个"),
+            "{err}"
+        );
         assert!(!live.join(MARKER).exists());
 
-        zip_of(&zip, &[(DB, &db), ("library/a.pdf", b"a"), (MANIFEST, b"not json")]);
+        zip_of(
+            &zip,
+            &[(DB, &db), ("library/a.pdf", b"a"), (MANIFEST, b"not json")],
+        );
         assert!(stage(&live, &zip).unwrap_err().contains("manifest"));
 
-        zip_of(&zip, &[(DB, &db), ("library/a.pdf", b"a"), (MANIFEST, br#"{"format":1,"pdfs":1}"#)]);
+        zip_of(
+            &zip,
+            &[
+                (DB, &db),
+                ("library/a.pdf", b"a"),
+                (MANIFEST, br#"{"format":1,"pdfs":1}"#),
+            ],
+        );
         assert_eq!(stage_summary(&live, &zip).unwrap().pdfs, 1);
         assert!(!live.join(STAGING).join(MANIFEST).exists());
         let m = read_marker(&live).unwrap().unwrap();

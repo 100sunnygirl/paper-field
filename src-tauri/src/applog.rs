@@ -130,7 +130,11 @@ mod tests {
         assert_eq!(back[0]["seq"], 10);
         let huge = vec![json!({"message": "x".repeat(MAX_BYTES)})];
         assert!(write_at(&path, huge).is_err());
-        assert_eq!(read_at(&path).unwrap().as_array().unwrap().len(), MAX_ENTRIES, "old log kept");
+        assert_eq!(
+            read_at(&path).unwrap().as_array().unwrap().len(),
+            MAX_ENTRIES,
+            "old log kept"
+        );
         // 外部塞进来的超大文件：当作没有，不读进内存
         fs::write(&path, vec![b' '; MAX_BYTES + 1]).unwrap();
         assert_eq!(read_at(&path).unwrap(), Value::Null);

@@ -9,7 +9,7 @@ Its stable aggregate check is **CI Gate**.
 | Job | Runner | What it checks |
 | --- | --- | --- |
 | Frontend | `ubuntu-24.04` | `npm ci`, Vitest unit tests, TypeScript checking and Vite build |
-| Rust (Windows x64) | `windows-2022` | Native `x86_64-pc-windows-msvc` tests and string-slice lint |
+| Rust (Windows x64) | `windows-2022` | `cargo fmt --check` (once, here), native `x86_64-pc-windows-msvc` tests and string-slice lint |
 | Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests and string-slice lint |
 | Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests and string-slice lint |
 
@@ -19,7 +19,9 @@ rebuild the UI. Ubuntu runs only frontend checks, so it needs no Linux Tauri
 native libraries. Each Rust job verifies the compiler host before running the
 native tests; cross-compilation alone is not execution coverage.
 
-Node 24 and stable Rust follow the existing Desktop workflow/toolchain. The
+Node 24 follows the existing Desktop workflow. Rust is pinned to one version in
+`rust-toolchain.toml` (with clippy, rustfmt and the three targets), so CI, the
+native smoke and release builds all use the same compiler; bump it there by hand. The
 existing clippy scope is retained: `--all-targets -- -A clippy::all -D
 clippy::string_slice`, not a new all-warnings policy. Cargo uses `--locked`.
 Frontend caching is keyed by setup-node's OS/architecture and package lock;
@@ -66,6 +68,7 @@ successfully, and do not remove existing required checks prematurely.
 npm ci
 npm test
 npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml --all --check   # drop --check to fix the formatting
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice
 ```
@@ -73,3 +76,25 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A c
 Run the Rust commands on a supported native Windows/macOS development machine
 with the prerequisites in the README. CI adds an explicit native `--target` to
 both Cargo commands. A local pass on one OS does not replace the three CI runs.
+
+## Dependency audit
+
+`.github/workflows/audit.yml` runs weekly, on PRs and `main` pushes that change a
+manifest or lockfile, and by hand. `npm audit --omit=dev` fails on high or
+critical advisories in packages the app ships; dev tooling is reported only.
+`cargo audit` (RustSec) fails on any advisory in `src-tauri/Cargo.lock` and
+prints unmaintained or yanked crates as warnings. Seven known advisories with no
+fix inside current version limits are ignored by ID in `audit.yml`, each with
+its reason: six in `zip` 4.6.1 (pulled in by `tauri-plugin-updater`) and one in
+`libsqlite3-sys` (pinned by `sqlx` 0.8). Drop each ID once its fix lands.
+
+This is detection after the fact, on purpose: the audit is not part of CI Gate
+and not a required check, so a new advisory never blocks unrelated PRs, and a PR
+that adds a vulnerable dependency can still be merged while its audit is red.
+Look at the audit result on any PR that changes a lockfile. Nothing opens an
+issue or sends a notice beyond GitHub's usual failed-run email.
+
+`cargo audit` checks the whole lockfile, including Linux-only crates (GTK,
+glib) that the macOS and Windows builds don't ship, so an advisory there can
+turn the job red without affecting a release.
+

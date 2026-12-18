@@ -86,7 +86,9 @@ impl ApiClient {
         let status = response.status();
         let text = read_text_capped(response, MINERU_JSON_LIMIT).await?;
         let pair = parse_error_pair(&text);
-        let pair_ref = pair.as_ref().map(|(code, msg)| (code.as_str(), msg.as_str()));
+        let pair_ref = pair
+            .as_ref()
+            .map(|(code, msg)| (code.as_str(), msg.as_str()));
         match pair_ref {
             Some(("-60012", _)) => Ok("已连接 mineru.net 官方 API（Token 有效）".into()),
             Some((code, msg)) => Err(api_error_message(code, msg)),
@@ -98,7 +100,12 @@ impl ApiClient {
     }
 
     /// 提交解析：申请预签名上传 URL → PUT 文件字节。返回 batch_id。
-    pub async fn submit(&self, paper_id: &str, pdf: &Path, page_range: &str) -> Result<String, String> {
+    pub async fn submit(
+        &self,
+        paper_id: &str,
+        pdf: &Path,
+        page_range: &str,
+    ) -> Result<String, String> {
         if self.token.is_empty() {
             return Err("未配置 mineru.net API Token".into());
         }
@@ -132,8 +139,8 @@ impl ApiClient {
         if !status.is_success() {
             return Err(map_http_error(status, &text));
         }
-        let parsed: Value = serde_json::from_str(&text)
-            .map_err(|e| format!("mineru.net 返回无法解析：{e}"))?;
+        let parsed: Value =
+            serde_json::from_str(&text).map_err(|e| format!("mineru.net 返回无法解析：{e}"))?;
         if let Some((code, msg)) = parse_error_pair(&text) {
             if code != "0" {
                 return Err(api_error_message(&code, &msg));
@@ -185,8 +192,8 @@ impl ApiClient {
         if !status.is_success() {
             return Err(map_http_error(status, &text));
         }
-        let parsed: Value = serde_json::from_str(&text)
-            .map_err(|e| format!("mineru.net 返回无法解析：{e}"))?;
+        let parsed: Value =
+            serde_json::from_str(&text).map_err(|e| format!("mineru.net 返回无法解析：{e}"))?;
         if let Some((code, msg)) = parse_error_pair(&text) {
             if code != "0" {
                 return Err(api_error_message(&code, &msg));
@@ -196,7 +203,11 @@ impl ApiClient {
     }
 
     /// 轮询：data_ids 为空时返回整批结果，否则只保留 data_id 匹配的条目。
-    pub async fn statuses(&self, batch_id: &str, data_ids: &[String]) -> Result<Vec<ParsePoll>, String> {
+    pub async fn statuses(
+        &self,
+        batch_id: &str,
+        data_ids: &[String],
+    ) -> Result<Vec<ParsePoll>, String> {
         let parsed = self.fetch_batch(batch_id).await?;
         let list = parsed["data"]["extract_result"]
             .as_array()
@@ -253,7 +264,10 @@ pub struct ResultLimits {
 
 impl Default for ResultLimits {
     fn default() -> Self {
-        Self { zip_bytes: MAX_ZIP_BYTES, md_bytes: MAX_MD_BYTES }
+        Self {
+            zip_bytes: MAX_ZIP_BYTES,
+            md_bytes: MAX_MD_BYTES,
+        }
     }
 }
 
@@ -269,7 +283,9 @@ pub fn check_result_url(raw: &str) -> Result<reqwest::Url, String> {
     if url.scheme() != "https" {
         return Err("结果下载地址必须是 https".into());
     }
-    let host = url.host_str().ok_or_else(|| "结果下载地址无效".to_string())?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| "结果下载地址无效".to_string())?;
     let literal = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = literal.parse::<std::net::IpAddr>() {
         if crate::lookup::is_forbidden(ip) {
@@ -288,13 +304,23 @@ pub async fn download_and_extract_markdown(url: &str) -> Result<String, String> 
     download_and_extract_markdown_with(url, ResultLimits::default()).await
 }
 
-pub async fn download_and_extract_markdown_with(url: &str, limits: ResultLimits) -> Result<String, String> {
+pub async fn download_and_extract_markdown_with(
+    url: &str,
+    limits: ResultLimits,
+) -> Result<String, String> {
     download_checked(check_result_url(url)?, limits).await
 }
 
 /// Caller must have run `check_result_url`; split out so tests can use a local server.
 async fn download_checked(url: reqwest::Url, limits: ResultLimits) -> Result<String, String> {
-    download_pinned(url, limits, crate::lookup::proxy_configured(), download_forbidden, system_resolve).await
+    download_pinned(
+        url,
+        limits,
+        crate::lookup::proxy_configured(),
+        download_forbidden,
+        system_resolve,
+    )
+    .await
 }
 
 /// Like `lookup::is_forbidden`, but lets 198.18.0.0/15 through: Clash/Surge
@@ -354,7 +380,10 @@ async fn download_pinned(
             return Err(format!("下载解析结果失败（HTTP {}）", response.status()));
         }
         let too_big = || format!("解析结果压缩包超过 {}MB，已停止下载", mb(limits.zip_bytes));
-        if response.content_length().is_some_and(|n| n > limits.zip_bytes) {
+        if response
+            .content_length()
+            .is_some_and(|n| n > limits.zip_bytes)
+        {
             return Err(too_big());
         }
         let mut bytes: Vec<u8> = Vec::new();
@@ -404,7 +433,10 @@ fn error_chain(e: &dyn std::error::Error) -> String {
 
 /// `full.md` at the root or one directory down, matched by whole file name.
 fn is_full_md(name: &str) -> bool {
-    name == "full.md" || name.rsplit_once('/').is_some_and(|(_, file)| file == "full.md")
+    name == "full.md"
+        || name
+            .rsplit_once('/')
+            .is_some_and(|(_, file)| file == "full.md")
 }
 
 /// 从 ZIP 字节中取出 full.md；找不到时报中文错误。
@@ -413,8 +445,8 @@ pub fn extract_full_md(bytes: &[u8]) -> Result<String, String> {
 }
 
 pub fn extract_full_md_with(bytes: &[u8], max_md: u64) -> Result<String, String> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|e| format!("解析结果压缩包无效：{e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("解析结果压缩包无效：{e}"))?;
     for index in 0..archive.len() {
         let entry = archive
             .by_index(index)
@@ -431,7 +463,8 @@ pub fn extract_full_md_with(bytes: &[u8], max_md: u64) -> Result<String, String>
         if raw.len() as u64 > max_md {
             return Err(format!("full.md 解压后超过 {}MB，已拒绝", mb(max_md)));
         }
-        let out = String::from_utf8(raw).map_err(|_| "读取 full.md 失败：不是 UTF-8 文本".to_string())?;
+        let out =
+            String::from_utf8(raw).map_err(|_| "读取 full.md 失败：不是 UTF-8 文本".to_string())?;
         if out.trim().is_empty() {
             return Err("MinerU 解析结果为空".into());
         }
@@ -456,11 +489,16 @@ async fn download_client(
         .redirect(reqwest::redirect::Policy::none());
     if let Resolved::Pinned(addr) = target {
         builder = builder.no_proxy();
-        if let Some(domain) = url.host_str().filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('[')) {
+        if let Some(domain) = url
+            .host_str()
+            .filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('['))
+        {
             builder = builder.resolve(domain, addr);
         }
     }
-    builder.build().map_err(|e| format!("创建网络客户端失败：{e}"))
+    builder
+        .build()
+        .map_err(|e| format!("创建网络客户端失败：{e}"))
 }
 
 /// 带 Bearer 的 API 调用只跟随同来源重定向（reqwest 默认在同主机 https→http 降级时照发
@@ -512,14 +550,20 @@ pub fn build_submit_body(
 pub fn map_extract_item(item: &Value) -> ParsePoll {
     let state = item["state"].as_str().unwrap_or("pending");
     let progress = item["extract_progress"].as_object().map(|p| {
-        let extracted = p.get("extracted_pages").and_then(Value::as_i64).unwrap_or(0);
+        let extracted = p
+            .get("extracted_pages")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         let total = p.get("total_pages").and_then(Value::as_i64).unwrap_or(0);
         format!("{extracted}/{total}")
     });
     ParsePoll {
         id: item["data_id"].as_str().unwrap_or("").to_string(),
         status: map_state(state).to_string(),
-        error: item["err_msg"].as_str().filter(|m| !m.is_empty()).map(str::to_string),
+        error: item["err_msg"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .map(str::to_string),
         progress,
     }
 }
@@ -688,14 +732,26 @@ mod tests {
         let pair = parse_error_pair(body).unwrap();
         assert_eq!(pair, ("-60099".to_string(), "文件格式不支持".to_string()));
         // 未收录的错误码保留服务端说明
-        assert_eq!(api_error_message(&pair.0, &pair.1), "文件格式不支持（代码 -60099）");
+        assert_eq!(
+            api_error_message(&pair.0, &pair.1),
+            "文件格式不支持（代码 -60099）"
+        );
         let status = reqwest::StatusCode::BAD_REQUEST;
-        assert_eq!(map_http_error(status, body), "文件格式不支持（代码 -60099）");
+        assert_eq!(
+            map_http_error(status, body),
+            "文件格式不支持（代码 -60099）"
+        );
         // 空 message 不遮住 msg
-        let pair = parse_error_pair(r#"{"code":"A0202","message":"","msg":"token invalid"}"#).unwrap();
+        let pair =
+            parse_error_pair(r#"{"code":"A0202","message":"","msg":"token invalid"}"#).unwrap();
         assert_eq!(pair.1, "token invalid");
         // 成功体 {code:0,msg:"ok"} 照常解析，调用方按 code 判断
-        assert_eq!(parse_error_pair(r#"{"code":0,"msg":"ok","data":{}}"#).unwrap().0, "0");
+        assert_eq!(
+            parse_error_pair(r#"{"code":0,"msg":"ok","data":{}}"#)
+                .unwrap()
+                .0,
+            "0"
+        );
     }
 
     #[test]
@@ -753,18 +809,30 @@ mod tests {
         // 2 MB of zeros deflates to a few KB; cap at 1 MB.
         let bomb = vec![b'0'; 2 * 1024 * 1024];
         let bytes = zip_of(&[("full.md", &bomb)], zip::CompressionMethod::Deflated);
-        assert!(bytes.len() < 64 * 1024, "fixture should be highly compressed");
+        assert!(
+            bytes.len() < 64 * 1024,
+            "fixture should be highly compressed"
+        );
         let err = extract_full_md_with(&bytes, 1024 * 1024).unwrap_err();
         assert_eq!(err, "full.md 解压后超过 1MB，已拒绝");
         // Exactly at the limit is fine.
-        let ok = zip_of(&[("full.md", &vec![b'a'; 1024 * 1024][..])], zip::CompressionMethod::Deflated);
-        assert_eq!(extract_full_md_with(&ok, 1024 * 1024).unwrap().len(), 1024 * 1024);
+        let ok = zip_of(
+            &[("full.md", &vec![b'a'; 1024 * 1024][..])],
+            zip::CompressionMethod::Deflated,
+        );
+        assert_eq!(
+            extract_full_md_with(&ok, 1024 * 1024).unwrap().len(),
+            1024 * 1024
+        );
     }
 
     #[test]
     fn result_url_must_be_public_https() {
         assert!(check_result_url("https://cdn-mineru.example.com/r/a.zip").is_ok());
-        assert_eq!(check_result_url("http://cdn.example.com/a.zip").unwrap_err(), "结果下载地址必须是 https");
+        assert_eq!(
+            check_result_url("http://cdn.example.com/a.zip").unwrap_err(),
+            "结果下载地址必须是 https"
+        );
         assert!(check_result_url("file:///etc/passwd").is_err());
         assert!(check_result_url("not a url").is_err());
         for bad in [
@@ -777,14 +845,20 @@ mod tests {
             "https://localhost/a.zip",
             "https://foo.localhost/a.zip",
         ] {
-            assert_eq!(check_result_url(bad).unwrap_err(), "结果下载地址指向内网或本机，已拒绝", "{bad}");
+            assert_eq!(
+                check_result_url(bad).unwrap_err(),
+                "结果下载地址指向内网或本机，已拒绝",
+                "{bad}"
+            );
         }
         assert!(check_result_url("https://8.8.8.8/a.zip").is_ok());
     }
 
     #[test]
     fn download_rejects_internal_url_before_any_request() {
-        let err = tauri::async_runtime::block_on(download_and_extract_markdown("https://127.0.0.1:1/a.zip"));
+        let err = tauri::async_runtime::block_on(download_and_extract_markdown(
+            "https://127.0.0.1:1/a.zip",
+        ));
         assert_eq!(err.unwrap_err(), "结果下载地址指向内网或本机，已拒绝");
     }
 
@@ -798,7 +872,10 @@ mod tests {
                 let mut buf = [0u8; 2048];
                 let _ = c.read(&mut buf);
                 let head = if declare_len {
-                    format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
                 } else {
                     "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string()
                 };
@@ -812,7 +889,13 @@ mod tests {
     fn get(url: &str, limits: ResultLimits) -> Result<String, String> {
         let url = reqwest::Url::parse(url).unwrap();
         // Test servers live on loopback, so nothing is forbidden here.
-        tauri::async_runtime::block_on(download_pinned(url, limits, false, |_| false, system_resolve))
+        tauri::async_runtime::block_on(download_pinned(
+            url,
+            limits,
+            false,
+            |_| false,
+            system_resolve,
+        ))
     }
 
     /// Listener that reports whether anyone connected.
@@ -843,7 +926,10 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, "结果下载地址指向内网或本机，已拒绝");
         std::thread::sleep(Duration::from_millis(100));
-        assert!(!hit.load(std::sync::atomic::Ordering::SeqCst), "must not connect");
+        assert!(
+            !hit.load(std::sync::atomic::Ordering::SeqCst),
+            "must not connect"
+        );
     }
 
     /// Injected DNS: `evil.test` points inside, `fake.test` at a fake-ip answer.
@@ -874,45 +960,89 @@ mod tests {
                 _ => fake_dns(host, port),
             }
         }
-        let err = tauri::async_runtime::block_on(download_pinned(url, ResultLimits::default(), false, forbid_named, evil_inside))
-            .unwrap_err();
+        let err = tauri::async_runtime::block_on(download_pinned(
+            url,
+            ResultLimits::default(),
+            false,
+            forbid_named,
+            evil_inside,
+        ))
+        .unwrap_err();
         assert_eq!(err, "结果下载地址指向内网或本机，已拒绝");
     }
 
     #[test]
     fn name_resolving_to_loopback_is_refused_with_injected_dns() {
         let url = reqwest::Url::parse("https://evil.test/r.zip").unwrap();
-        let t = tauri::async_runtime::block_on(check_target_with(&url, false, download_forbidden, fake_dns));
+        let t = tauri::async_runtime::block_on(check_target_with(
+            &url,
+            false,
+            download_forbidden,
+            fake_dns,
+        ));
         assert!(t.is_none());
     }
 
     #[test]
     fn name_with_one_internal_address_among_public_is_refused() {
         let url = reqwest::Url::parse("https://mixed.test/r.zip").unwrap();
-        let t = tauri::async_runtime::block_on(check_target_with(&url, false, download_forbidden, fake_dns));
-        assert!(t.is_none(), "any internal address must refuse the whole name");
+        let t = tauri::async_runtime::block_on(check_target_with(
+            &url,
+            false,
+            download_forbidden,
+            fake_dns,
+        ));
+        assert!(
+            t.is_none(),
+            "any internal address must refuse the whole name"
+        );
     }
 
     #[test]
     fn fake_ip_answer_is_allowed_and_pinned() {
         let url = reqwest::Url::parse("https://fake.test/r.zip").unwrap();
-        let t = tauri::async_runtime::block_on(check_target_with(&url, false, download_forbidden, fake_dns));
-        assert!(matches!(t, Some(Resolved::Pinned(a)) if a == (std::net::Ipv4Addr::new(198, 18, 0, 7), 443).into()));
+        let t = tauri::async_runtime::block_on(check_target_with(
+            &url,
+            false,
+            download_forbidden,
+            fake_dns,
+        ));
+        assert!(
+            matches!(t, Some(Resolved::Pinned(a)) if a == (std::net::Ipv4Addr::new(198, 18, 0, 7), 443).into())
+        );
     }
 
     #[test]
     fn download_forbidden_only_relaxes_benchmark_range() {
-        for ok in ["198.18.0.1", "198.19.255.254", "::ffff:198.18.0.1", "8.8.8.8"] {
+        for ok in [
+            "198.18.0.1",
+            "198.19.255.254",
+            "::ffff:198.18.0.1",
+            "8.8.8.8",
+        ] {
             assert!(!download_forbidden(ok.parse().unwrap()), "{ok}");
         }
-        for bad in ["127.0.0.1", "10.0.0.1", "192.168.1.1", "::1", "169.254.169.254"] {
+        for bad in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "192.168.1.1",
+            "::1",
+            "169.254.169.254",
+        ] {
             assert!(download_forbidden(bad.parse().unwrap()), "{bad}");
         }
         for edge in ["198.17.255.255", "198.20.0.0"] {
             let ip = edge.parse().unwrap();
-            assert_eq!(download_forbidden(ip), crate::lookup::is_forbidden(ip), "{edge}: outside the range, unchanged");
+            assert_eq!(
+                download_forbidden(ip),
+                crate::lookup::is_forbidden(ip),
+                "{edge}: outside the range, unchanged"
+            );
         }
-        assert!(crate::lookup::is_forbidden("198.18.0.1".parse().unwrap()), "lookup keeps blocking it");
+        assert!(
+            crate::lookup::is_forbidden("198.18.0.1".parse().unwrap()),
+            "lookup keeps blocking it"
+        );
     }
 
     #[test]
@@ -923,11 +1053,23 @@ mod tests {
 
     #[test]
     fn oversized_download_is_rejected_by_header_and_by_stream() {
-        let body = zip_of(&[("full.md", &vec![b'x'; 8 * 1024][..])], zip::CompressionMethod::Stored);
-        let small = ResultLimits { zip_bytes: 1024, md_bytes: MAX_MD_BYTES };
+        let body = zip_of(
+            &[("full.md", &vec![b'x'; 8 * 1024][..])],
+            zip::CompressionMethod::Stored,
+        );
+        let small = ResultLimits {
+            zip_bytes: 1024,
+            md_bytes: MAX_MD_BYTES,
+        };
         let msg = "解析结果压缩包超过 1MB，已停止下载";
-        assert_eq!(get(&serve_once(body.clone(), true), small).unwrap_err(), msg);
-        assert_eq!(get(&serve_once(body.clone(), false), small).unwrap_err(), msg);
+        assert_eq!(
+            get(&serve_once(body.clone(), true), small).unwrap_err(),
+            msg
+        );
+        assert_eq!(
+            get(&serve_once(body.clone(), false), small).unwrap_err(),
+            msg
+        );
         let ok = get(&serve_once(body, false), ResultLimits::default()).unwrap();
         assert_eq!(ok.len(), 8 * 1024);
     }
@@ -951,9 +1093,17 @@ mod tests {
     fn declared_oversize_is_rejected_before_reading_body() {
         // Header claims 10 KB, no body follows: only the Content-Length check can
         // produce the size error; the stream check would see a truncated body instead.
-        let url = serve_raw(b"HTTP/1.1 200 OK\r\nContent-Length: 10240\r\nConnection: close\r\n\r\n".to_vec());
-        let small = ResultLimits { zip_bytes: 1024, md_bytes: MAX_MD_BYTES };
-        assert_eq!(get(&url, small).unwrap_err(), "解析结果压缩包超过 1MB，已停止下载");
+        let url = serve_raw(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10240\r\nConnection: close\r\n\r\n".to_vec(),
+        );
+        let small = ResultLimits {
+            zip_bytes: 1024,
+            md_bytes: MAX_MD_BYTES,
+        };
+        assert_eq!(
+            get(&url, small).unwrap_err(),
+            "解析结果压缩包超过 1MB，已停止下载"
+        );
     }
 
     #[test]
@@ -967,12 +1117,18 @@ mod tests {
     #[test]
     fn error_messages_drop_signed_query() {
         let redirect = serve_raw(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/x.zip?sig=LEAK2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec());
-        let err = get(&format!("{redirect}?Signature=LEAK1#frag"), ResultLimits::default()).unwrap_err();
+        let err = get(
+            &format!("{redirect}?Signature=LEAK1#frag"),
+            ResultLimits::default(),
+        )
+        .unwrap_err();
         assert!(err.contains("结果下载地址重定向到了不允许的地址"), "{err}");
         assert!(!err.contains("LEAK") && !err.contains("frag"), "{err}");
 
         // Body cut short: the error comes from the streaming read instead.
-        let short = serve_raw(b"HTTP/1.1 200 OK\r\nContent-Length: 10240\r\nConnection: close\r\n\r\nabc".to_vec());
+        let short = serve_raw(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10240\r\nConnection: close\r\n\r\nabc".to_vec(),
+        );
         let err = get(&format!("{short}?Signature=LEAK3"), ResultLimits::default()).unwrap_err();
         assert!(err.starts_with("下载解析结果失败"), "{err}");
         assert!(!err.contains("LEAK"), "{err}");
@@ -982,15 +1138,31 @@ mod tests {
     fn upload_error_text_drops_presigned_url() {
         // 预签名上传失败（端口 1 无人监听）：错误文本里不得出现签名、userinfo 或地址。
         let err = tauri::async_runtime::block_on(async {
-            api_client().unwrap().put("http://u:pw-LEAK0@127.0.0.1:1/up.pdf?Signature=LEAK1").body("x").send().await.unwrap_err()
+            api_client()
+                .unwrap()
+                .put("http://u:pw-LEAK0@127.0.0.1:1/up.pdf?Signature=LEAK1")
+                .body("x")
+                .send()
+                .await
+                .unwrap_err()
         });
         let shown = format!("上传 PDF 到 mineru.net 失败：{}", reqwest_error_text(err));
-        assert!(!shown.contains("LEAK") && !shown.contains("127.0.0.1"), "{shown}");
+        assert!(
+            !shown.contains("LEAK") && !shown.contains("127.0.0.1"),
+            "{shown}"
+        );
         let err = tauri::async_runtime::block_on(async {
-            reqwest::Client::new().get("http://u:pw-LEAK0@127.0.0.1:1/r.zip?Signature=LEAK1").send().await.unwrap_err()
+            reqwest::Client::new()
+                .get("http://u:pw-LEAK0@127.0.0.1:1/r.zip?Signature=LEAK1")
+                .send()
+                .await
+                .unwrap_err()
         });
         let shown = redact_url(err).to_string();
-        assert!(!shown.contains("LEAK") && shown.contains("127.0.0.1:1/r.zip"), "{shown}");
+        assert!(
+            !shown.contains("LEAK") && shown.contains("127.0.0.1:1/r.zip"),
+            "{shown}"
+        );
     }
 }
 
@@ -1002,8 +1174,11 @@ mod client_contract_tests {
 
     fn client(base: &str) -> ApiClient {
         let mut client = ApiClient::new(&ApiCfg {
-            token: " fixture-token ".into(), model_version: "pipeline".into(),
-            language: "en".into(), enable_formula: true, enable_table: false,
+            token: " fixture-token ".into(),
+            model_version: "pipeline".into(),
+            language: "en".into(),
+            enable_formula: true,
+            enable_table: false,
         });
         client.base_url = base.into();
         client
@@ -1011,11 +1186,17 @@ mod client_contract_tests {
 
     struct PdfFixture(std::path::PathBuf);
     impl PdfFixture {
-        fn new() -> Self { Self(crate::test_util::unique_temp_dir("mineru-contract")) }
-        fn path(&self) -> std::path::PathBuf { self.0.join("paper.pdf") }
+        fn new() -> Self {
+            Self(crate::test_util::unique_temp_dir("mineru-contract"))
+        }
+        fn path(&self) -> std::path::PathBuf {
+            self.0.join("paper.pdf")
+        }
     }
     impl Drop for PdfFixture {
-        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     #[tokio::test]
@@ -1065,21 +1246,38 @@ mod client_contract_tests {
     #[tokio::test]
     async fn health_and_poll_propagate_api_failures() {
         bounded(async {
-            let server = Server::start(|_| vec![
-                Response::json(200, json!({"code":-60012,"msg":"not found"})),
-                Response::json(401, json!({"code":"A0202","msg":"invalid token"})),
-                Response::json(200, json!({"code":-60018,"msg":"quota exhausted"})),
-                Response { status: 200, headers: vec![], body: b"not-json".to_vec() },
-            ]).await;
+            let server = Server::start(|_| {
+                vec![
+                    Response::json(200, json!({"code":-60012,"msg":"not found"})),
+                    Response::json(401, json!({"code":"A0202","msg":"invalid token"})),
+                    Response::json(200, json!({"code":-60018,"msg":"quota exhausted"})),
+                    Response {
+                        status: 200,
+                        headers: vec![],
+                        body: b"not-json".to_vec(),
+                    },
+                ]
+            })
+            .await;
             let api = client(&server.base);
             assert!(api.health().await.unwrap().contains("Token 有效"));
             assert!(api.statuses("b", &[]).await.unwrap_err().contains("无效"));
             assert!(api.statuses("b", &[]).await.unwrap_err().contains("额度"));
-            assert!(api.statuses("b", &[]).await.unwrap_err().contains("无法解析"));
+            assert!(api
+                .statuses("b", &[])
+                .await
+                .unwrap_err()
+                .contains("无法解析"));
             let requests = server.finish().await;
-            assert_eq!(requests[0].path, format!("/api/v4/extract-results/batch/{PROBE_BATCH_ID}"));
-            assert!(requests.iter().all(|r| r.header("authorization") == Some("Bearer fixture-token")));
-        }).await;
+            assert_eq!(
+                requests[0].path,
+                format!("/api/v4/extract-results/batch/{PROBE_BATCH_ID}")
+            );
+            assert!(requests
+                .iter()
+                .all(|r| r.header("authorization") == Some("Bearer fixture-token")));
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -1118,19 +1316,38 @@ mod client_contract_tests {
     async fn production_downloader_reads_zip_without_api_authorization() {
         bounded(async {
             let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-            zip.start_file("paper/full.md", zip::write::SimpleFileOptions::default()).unwrap();
-            zip.write_all("# 论文\n\nFixture result".as_bytes()).unwrap();
+            zip.start_file("paper/full.md", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all("# 论文\n\nFixture result".as_bytes())
+                .unwrap();
             let body = zip.finish().unwrap().into_inner();
-            let server = Server::start(|_| vec![Response { status: 200, headers: vec![], body }]).await;
+            let server = Server::start(|_| {
+                vec![Response {
+                    status: 200,
+                    headers: vec![],
+                    body,
+                }]
+            })
+            .await;
             // Only the first URL/DNS guard is injected for loopback. The actual download,
             // redirect validation, response limits and ZIP extraction stay production code.
-            let url = reqwest::Url::parse(&format!("{}/result.zip?signature=fixture", server.base)).unwrap();
-            let markdown = download_pinned(url, ResultLimits::default(), false, |_| false, system_resolve).await.unwrap();
+            let url = reqwest::Url::parse(&format!("{}/result.zip?signature=fixture", server.base))
+                .unwrap();
+            let markdown = download_pinned(
+                url,
+                ResultLimits::default(),
+                false,
+                |_| false,
+                system_resolve,
+            )
+            .await
+            .unwrap();
             assert_eq!(markdown, "# 论文\n\nFixture result");
             let requests = server.finish().await;
             assert_eq!(requests[0].method, "GET");
             assert_eq!(requests[0].path, "/result.zip?signature=fixture");
             assert_eq!(requests[0].header("authorization"), None);
-        }).await;
+        })
+        .await;
     }
 }

@@ -45,17 +45,27 @@ fn read_email(dir: &Path) -> Result<String, String> {
         return Ok(String::new());
     }
     let raw = fs::read_to_string(&path).map_err(|err| err.to_string())?;
-    let value: serde_json::Value = serde_json::from_str(&raw).map_err(|err| format!("文献库设置无法解析：{err}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|err| format!("文献库设置无法解析：{err}"))?;
     let Some(object) = value.as_object() else {
         return Err("文献库设置不是对象".into());
     };
-    Ok(object.get("email").and_then(|item| item.as_str()).unwrap_or("").trim().to_string())
+    Ok(object
+        .get("email")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string())
 }
 
 fn nonempty(value: Option<String>) -> Option<String> {
     value.and_then(|text| {
         let trimmed = text.trim().to_string();
-        if trimmed.is_empty() { None } else { Some(trimmed) }
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
     })
 }
 
@@ -73,7 +83,11 @@ pub fn load_auth_from(dir: &Path, store: &dyn SecretStore) -> Result<BiblioAuth,
     })
 }
 
-pub fn load_status_from(dir: &Path, store: &dyn SecretStore, budget: &OpenAlexBudget) -> Result<BiblioStatus, String> {
+pub fn load_status_from(
+    dir: &Path,
+    store: &dyn SecretStore,
+    budget: &OpenAlexBudget,
+) -> Result<BiblioStatus, String> {
     let auth = load_auth_from(dir, store)?;
     Ok(BiblioStatus {
         email: auth.email.unwrap_or_default(),
@@ -113,7 +127,10 @@ pub fn biblio_settings(app: AppHandle) -> Result<BiblioStatus, String> {
 }
 
 #[tauri::command]
-pub fn save_biblio_settings(app: AppHandle, input: BiblioSaveInput) -> Result<BiblioStatus, String> {
+pub fn save_biblio_settings(
+    app: AppHandle,
+    input: BiblioSaveInput,
+) -> Result<BiblioStatus, String> {
     let dir = crate::app_config_dir(&app)?;
     let store = secrets::store_for(&dir);
     // 换了 Key 或邮箱就重新试 OpenAlex，不沿用旧的「额度已用完」
@@ -146,7 +163,10 @@ mod tests {
     fn email_is_a_file_and_keys_stay_in_the_secret_store() {
         let dir = scratch();
         let store = MemorySecretStore::new();
-        let budget = OpenAlexBudget { remaining_usd: Some(0.9), limit_usd: Some(1.0) };
+        let budget = OpenAlexBudget {
+            remaining_usd: Some(0.9),
+            limit_usd: Some(1.0),
+        };
         let saved = save_settings_from(
             &dir,
             &store,
