@@ -163,6 +163,18 @@ jobs:
           set -euo pipefail
           ls -la release-assets
 
+      # GitHub 按 .github/release.yml 的分类，从上一个已公开的版本起列出合并的 PR。
+      - name: Generate release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$RELEASE_REPO/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body > generated-notes.md
+          cat generated-notes.md
+
       - name: Validate installers, updater manifest, and checksum
         shell: bash
         env:
@@ -182,7 +194,7 @@ jobs:
             exit 1
           fi
 
-          python3 scripts/updater_manifest.py release-assets "$RELEASE_TAG" "$RELEASE_REPO"
+          python3 scripts/updater_manifest.py release-assets "$RELEASE_TAG" "$RELEASE_REPO" generated-notes.md
 
           python3 - << 'PY'
           import json, pathlib
@@ -227,6 +239,9 @@ jobs:
               "macOS and Windows installers are built from the same tagged commit.",
               "",
           ])
+          generated = pathlib.Path("generated-notes.md")
+          if generated.is_file() and generated.read_text(encoding="utf-8").strip():
+              body += "\n" + generated.read_text(encoding="utf-8").strip() + "\n"
           pathlib.Path("release-body.md").write_text(body, encoding="utf-8")
           PY
 
