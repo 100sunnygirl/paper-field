@@ -65,3 +65,13 @@ cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A c
 Run the Rust commands on a supported native Windows/macOS development machine
 with the prerequisites in the README. CI adds an explicit native `--target` to
 both Cargo commands. A local pass on one OS does not replace the three CI runs.
+
+## Dependency audit
+
+`.github/workflows/audit.yml` runs weekly, on PRs and `main` pushes that change a
+manifest or lockfile, and by hand. `npm audit --omit=dev` fails on high or
+critical advisories in packages the app ships; dev tooling is reported only.
+`cargo audit` (RustSec) fails on any advisory in `src-tauri/Cargo.lock` and
+prints unmaintained or yanked crates as warnings. It is not part of CI Gate, so
+a new advisory never blocks unrelated PRs.
+
