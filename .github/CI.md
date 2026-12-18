@@ -19,7 +19,9 @@ rebuild the UI. Ubuntu runs only frontend checks, so it needs no Linux Tauri
 native libraries. Each Rust job verifies the compiler host before running the
 native tests; cross-compilation alone is not execution coverage.
 
-Node 24 and stable Rust follow the existing Desktop workflow/toolchain. The
+Node 24 follows the existing Desktop workflow. Rust is pinned to one version in
+`rust-toolchain.toml` (with clippy, rustfmt and the three targets), so CI, the
+native smoke and release builds all use the same compiler; bump it there by hand. The
 existing clippy scope is retained: `--all-targets -- -A clippy::all -D
 clippy::string_slice`, not a new all-warnings policy. Cargo uses `--locked`.
 Frontend caching is keyed by setup-node's OS/architecture and package lock;
