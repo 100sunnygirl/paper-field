@@ -74,12 +74,13 @@ export function daysSinceBackup(at: number, now: number = Date.now()): number {
   return Math.max(0, Math.floor((now - at) / 86400000));
 }
 
-export function restoreSummaryLines(backup: BackupSummary, current: number): string[] {
+/** `lost` 是当前文库里备份没有的篇数（按论文 id 比对，不是两边总数之差）。 */
+export function restoreSummaryLines(backup: BackupSummary, current: number, lost: number): string[] {
   return [
     `备份：${backup.papers} 篇文献，${backup.pdfs} 个 PDF，${formatBytes(backup.zipBytes)}`,
     `备份中最近更新：${backup.latestUpdatedAt ?? "未知"}`,
     `当前文库：${current} 篇文献`,
-    ...(backup.papers < current ? [`⚠ 备份比当前少 ${current - backup.papers} 篇，恢复后这些论文会丢失。`] : []),
+    ...(lost > 0 ? [`⚠ 当前文库有 ${lost} 篇不在备份里，恢复后这些论文会丢失。`] : []),
     ...(backup.settingsNotice ? [backup.settingsNotice] : []),
     "恢复会用备份替换当前文库，原文件会移到 pre-restore 目录。确定后应用将重启。",
   ];

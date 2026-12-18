@@ -3231,15 +3231,17 @@ export const useField = create<FieldState>((set, get) => ({
       try {
         const backup = await invoke<Array<{ id: string } & Parameters<typeof restoreRowLabel>[0]>>("restore_staged_titles");
         const current = await liveLibraryTitles();
+        const diff = partitionTitles(
+          current,
+          backup.map((row) => ({ id: row.id, label: restoreRowLabel(row) })),
+          RESTORE_TITLE_CAP,
+        );
+        const lost = diff.onlyCurrent.rows.length + diff.onlyCurrent.hidden;
         set({
           restorePreview: {
             phase: "previewed",
-            summary: restoreSummaryLines(summary, current.length),
-            diff: partitionTitles(
-              current,
-              backup.map((row) => ({ id: row.id, label: restoreRowLabel(row) })),
-              RESTORE_TITLE_CAP,
-            ),
+            summary: restoreSummaryLines(summary, current.length, lost),
+            diff,
           },
         });
         get().openDialog("restore-diff");

@@ -7,19 +7,27 @@ describe("restoreSummaryLines", () => {
   const backup = { papers: 4, latestUpdatedAt: null, pdfs: 2, zipBytes: 3 * 1024 * 1024 };
 
   it("lists the backup size and the current library", () => {
-    const text = restoreSummaryLines(backup, 4).join("\n");
+    const text = restoreSummaryLines(backup, 4, 0).join("\n");
     expect(text).toContain("4 篇文献，2 个 PDF，3.0 MB");
     expect(text).toContain("最近更新：未知");
     expect(text).toContain("当前文库：4 篇文献");
-    expect(text).not.toContain("备份比当前少");
+    expect(text).not.toContain("会丢失");
   });
 
-  it("warns when the backup has fewer papers", () => {
-    expect(restoreSummaryLines(backup, 10).join("\n")).toContain("备份比当前少 6 篇");
+  it("warns when current papers are missing from the backup", () => {
+    expect(restoreSummaryLines(backup, 10, 6).join("\n")).toContain("当前文库有 6 篇不在备份里");
+  });
+
+  it("warns even when both sides have the same number of papers", () => {
+    expect(restoreSummaryLines(backup, 4, 4).join("\n")).toContain("当前文库有 4 篇不在备份里");
+  });
+
+  it("warns when the backup is larger but still misses current papers", () => {
+    expect(restoreSummaryLines({ ...backup, papers: 9 }, 4, 2).join("\n")).toContain("当前文库有 2 篇不在备份里");
   });
 
   it("includes the notice about disabled settings", () => {
-    expect(restoreSummaryLines({ ...backup, settingsNotice: "LLM 提供商已全部停用" }, 4)).toContain("LLM 提供商已全部停用");
+    expect(restoreSummaryLines({ ...backup, settingsNotice: "LLM 提供商已全部停用" }, 4, 0)).toContain("LLM 提供商已全部停用");
   });
 });
 

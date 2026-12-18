@@ -155,12 +155,37 @@ describe("restore on the store", () => {
     expect(useField.getState().dialog).toBe("restore-diff");
     expect(useField.getState().restorePreview).toMatchObject({
       phase: "previewed",
-      summary: expect.arrayContaining([expect.stringContaining("备份比当前少 1 篇")]),
+      summary: expect.arrayContaining([expect.stringContaining("当前文库有 1 篇不在备份里")]),
     });
     expect(relaunch).not.toHaveBeenCalled();
     await useField.getState().confirmRestore();
     expect(commands()).toEqual(["restore_library_backup", "restore_staged_titles", "restore_commit_preview"]);
     expect(relaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns about the current papers the backup lacks, even with equal counts", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "restore_library_backup") return { ...summary, papers: 1 };
+      if (command === "restore_staged_titles") return [{ id: "other", title: "Another paper", titleZh: null, year: null, venue: null }];
+    });
+    await useField.getState().restoreLibrary();
+    expect(useField.getState().restorePreview).toMatchObject({
+      phase: "previewed",
+      summary: expect.arrayContaining([expect.stringContaining("当前文库有 1 篇不在备份里")]),
+    });
+  });
+
+  it("does not warn when the backup holds every current paper", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "restore_library_backup") return { ...summary, papers: 1 };
+      if (command === "restore_staged_titles") return [{ id: paperId, title: "visual-instruction-tuning.pdf", titleZh: null, year: null, venue: null }];
+    });
+    await useField.getState().restoreLibrary();
+    const preview = useField.getState().restorePreview;
+    expect(preview.phase).toBe("previewed");
+    expect(preview.phase === "idle" ? [] : preview.summary).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("会丢失")]),
+    );
   });
 
   it("abandons the staged copy on cancel and never relaunches", async () => {
