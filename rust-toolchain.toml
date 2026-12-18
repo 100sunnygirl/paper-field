@@ -1,2 +1,7 @@
+# 固定具体版本：发版构建和 CI 用同一个编译器，新的 stable 发布不会在发版当天带来新的警告或行为变化。
+# 升级时改这里的版本号，PR 的 CI 会在三个平台上验证新编译器。Dependabot 不会升级这个文件。
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin"]
