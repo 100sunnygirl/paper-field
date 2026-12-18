@@ -72,6 +72,18 @@ both Cargo commands. A local pass on one OS does not replace the three CI runs.
 manifest or lockfile, and by hand. `npm audit --omit=dev` fails on high or
 critical advisories in packages the app ships; dev tooling is reported only.
 `cargo audit` (RustSec) fails on any advisory in `src-tauri/Cargo.lock` and
-prints unmaintained or yanked crates as warnings. It is not part of CI Gate, so
-a new advisory never blocks unrelated PRs.
+prints unmaintained or yanked crates as warnings. Seven known advisories with no
+fix inside current version limits are ignored by ID in `audit.yml`, each with
+its reason: six in `zip` 4.6.1 (pulled in by `tauri-plugin-updater`) and one in
+`libsqlite3-sys` (pinned by `sqlx` 0.8). Drop each ID once its fix lands.
+
+This is detection after the fact, on purpose: the audit is not part of CI Gate
+and not a required check, so a new advisory never blocks unrelated PRs, and a PR
+that adds a vulnerable dependency can still be merged while its audit is red.
+Look at the audit result on any PR that changes a lockfile. Nothing opens an
+issue or sends a notice beyond GitHub's usual failed-run email.
+
+`cargo audit` checks the whole lockfile, including Linux-only crates (GTK,
+glib) that the macOS and Windows builds don't ship, so an advisory there can
+turn the job red without affecting a release.
 
