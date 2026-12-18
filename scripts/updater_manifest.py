@@ -17,6 +17,8 @@ UPDATER_ASSETS = {
     "darwin-x86_64": "*.app.tar.gz",
     "windows-x86_64": "*-setup.exe",
 }
+# The app shows the notes in the update dialog; keep a long release readable.
+MAX_NOTES = 20
 
 
 def plain_notes(markdown):
@@ -36,6 +38,9 @@ def plain_notes(markdown):
         title = re.sub(r"\s+in\s+https?://\S+\s*$", "", title)
         if title:
             lines.append(f"- {title}")
+    if len(lines) > MAX_NOTES:
+        rest = len(lines) - MAX_NOTES
+        lines = lines[:MAX_NOTES] + [f"- … 另有 {rest} 项变更 / and {rest} more"]
     return "\n".join(lines)
 
 

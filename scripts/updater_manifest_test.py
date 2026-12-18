@@ -126,5 +126,32 @@ class UpdaterManifestTest(unittest.TestCase):
         self.assertEqual(manifest["notes"], "Paper Field v1.2.3")
 
 
+    def test_missing_notes_file_keeps_the_release_name(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = pathlib.Path(directory.name)
+        for name in ["Paper Field.app.tar.gz", "Paper Field.app.tar.gz.sig",
+                     "Paper Field_1.2.3_x64-setup.exe", "Paper Field_1.2.3_x64-setup.exe.sig"]:
+            (root / name).write_text(f"contents of {name}\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, SCRIPT, root, "v1.2.3", "owner/repo", root.parent / "no-such-notes.md"],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads((root / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["notes"], "Paper Field v1.2.3")
+
+    def test_long_notes_are_cut_to_twenty_titles(self):
+        generated = "\n".join(f"* change {i} by @someone in https://github.com/owner/repo/pull/{i}" for i in range(1, 26))
+        root, result = self.build("Paper Field.app.tar.gz",
+            "Paper Field.app.tar.gz.sig",
+            "Paper Field_1.2.3_x64-setup.exe",
+            "Paper Field_1.2.3_x64-setup.exe.sig", notes=generated)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        notes = json.loads((root / "latest.json").read_text(encoding="utf-8"))["notes"].splitlines()
+        self.assertEqual(notes[2], "- change 1")
+        self.assertEqual(notes[21], "- change 20")
+        self.assertEqual(notes[22], "- … 另有 5 项变更 / and 5 more")
+        self.assertEqual(len(notes), 23)
+
 if __name__ == "__main__":
     unittest.main()

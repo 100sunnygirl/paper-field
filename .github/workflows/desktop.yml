@@ -172,8 +172,14 @@ jobs:
           RELEASE_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api "repos/$RELEASE_REPO/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body > generated-notes.md
-          cat generated-notes.md
+          # Notes are optional: if GitHub can't generate them, release with the version
+          # heading only (updater_manifest.py and the release body both handle a missing file).
+          if gh api "repos/$RELEASE_REPO/releases/generate-notes" -f tag_name="$RELEASE_TAG" --jq .body > generated-notes.md; then
+            cat generated-notes.md
+          else
+            rm -f generated-notes.md
+            echo "::warning::Could not generate release notes for $RELEASE_TAG; releasing without them."
+          fi
 
       - name: Validate installers, updater manifest, and checksum
         shell: bash
