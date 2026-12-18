@@ -2083,9 +2083,15 @@ export const repo = {
       mineru_cred_fingerprint: patch.credFingerprint,
       mineru_job_id: patch.jobId,
     }).filter(([, value]) => value !== undefined);
-    // 取消、完成和作业自身的进度写入都不得盖住已经结束的状态。
+    // 取消、完成、失败和作业自身的进度写入都不得盖住已经结束的状态。
+    // 不绑定作业的失败写入（凭据过期、熔断暂停）还允许写在从未解析过的论文上（状态为空）。
+    const inflightStates = "mineru_status IN ('pending','queued','submitted','parsing')";
     const inflightOnly = owner !== undefined || patch.status === "done" || patch.status === "cancelled";
-    const inflightGuard = inflightOnly ? " AND mineru_status IN ('pending','queued','submitted','parsing')" : "";
+    const inflightGuard = inflightOnly
+      ? ` AND ${inflightStates}`
+      : patch.status === "error"
+        ? ` AND (mineru_status IS NULL OR ${inflightStates})`
+        : "";
     const ownerGuard = owner === undefined ? "" : " AND mineru_job_id IS ?";
     const changed = await engine.execute(
       `UPDATE papers SET ${columns.map(([name]) => `${name} = ?, `).join("")}updated_at = ? WHERE id = ?${inflightGuard}${ownerGuard}`,
