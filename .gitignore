@@ -45,3 +45,7 @@ reports/
 
 # Synthetic native smoke diagnostics
 test-results/
+
+# Python bytecode
+__pycache__/
+*.pyc

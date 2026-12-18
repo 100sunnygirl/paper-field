@@ -1,0 +1,12 @@
+# Categories for GitHub's generated release notes (used by the Desktop release job
+# and by "Generate release notes" on the Releases page). Dependency bumps are left
+# out of the notes; the changes users see come first.
+changelog:
+  exclude:
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: 变更 / Changes
+      labels: ["*"]
+      exclude:
+        labels: ["dependencies"]
