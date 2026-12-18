@@ -1,0 +1,36 @@
+name: PR base
+
+# A PR merged into another feature branch (a stacked PR) is marked "merged" on
+# GitHub even though its commits never reach main. This check turns red while a
+# PR targets anything other than main, so that is visible before merging.
+# It is not part of CI Gate. For an intentional stack, merge the bottom PR into
+# main first; GitHub then retargets the next PR to main when its base branch is
+# deleted, and this check passes after the retarget.
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  base:
+    name: PR targets main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [ "$BASE" = main ]; then
+            echo "This PR targets main."
+            exit 0
+          fi
+          echo "::error::This PR targets '$BASE', not main. Merging it puts its commits on '$BASE' only; they reach main only if '$BASE' is merged later."
+          {
+            echo "### This PR targets \`$BASE\`, not \`main\`"
+            echo
+            echo "Merging it will mark it merged, but its commits will not be on \`main\` until \`$BASE\` itself is merged into \`main\`."
+            echo "If this is a stacked PR, merge the PR for \`$BASE\` first and retarget this one to \`main\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
