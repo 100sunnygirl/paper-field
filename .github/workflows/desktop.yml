@@ -330,7 +330,23 @@ jobs:
           # Re-running this workflow would turn a published release back into a draft
           # (the upload step sets draft: true), hiding it from the updater.
           # A draft, or no release yet (404), is fine to (re)upload.
-          if ! draft=$(gh api "repos/$REPO/releases/tags/$RELEASE_TAG" --jq .draft 2>/dev/null); then draft=none; fi
+          # Only a 404 means "no published release"; any other failure stops the release
+          # after three tries, so an API outage can't let a published release be re-drafted.
+          tag_path=$(jq -rn --arg t "$RELEASE_TAG" '$t|@uri')
+          draft=error
+          for try in 1 2 3; do
+            if out=$(gh api "repos/$REPO/releases/tags/$tag_path" --jq .draft 2>"$RUNNER_TEMP/release-err"); then
+              draft=$out; break
+            fi
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/release-err"; then draft=none; break; fi
+            cat "$RUNNER_TEMP/release-err" >&2
+            echo "Looking up the release failed (try $try of 3); retrying." >&2
+            sleep $((try * 10))
+          done
+          if [ "$draft" = error ]; then
+            echo "::error::Could not tell whether $RELEASE_TAG is already published, so not uploading."
+            exit 1
+          fi
           echo "Existing release for $RELEASE_TAG: draft=$draft"
           if [ "$draft" = false ]; then
             echo "::error::$RELEASE_TAG is already published. Re-running would unpublish it; make a new tag instead, or edit the release by hand."
