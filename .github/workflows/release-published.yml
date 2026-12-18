@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Download latest.json, checksums and update packages
+      - name: Download every published file and check it
         shell: bash
         env:
           DOWNLOADS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}
@@ -28,17 +28,24 @@ jobs:
           cd published
           fetch() { curl -fsSL --retry 5 --retry-all-errors -O "$1"; }
           fetch "$DOWNLOADS/SHA256SUMS.txt"
-          if [ "$HAS_MANIFEST" != true ]; then
-            echo "This release has no latest.json (built without the updater key); checking installers only."
-            # sha256sum lines are "<64 hex>  <name>"; names can contain spaces.
-            cut -c67- SHA256SUMS.txt | while IFS= read -r name; do
-              fetch "$DOWNLOADS/$(jq -rn --arg n "$name" '$n|@uri')"
+          # sha256sum lines are "<64 hex>  <name>"; names can contain spaces.
+          cut -c67- SHA256SUMS.txt | while IFS= read -r name; do
+            fetch "$DOWNLOADS/$(jq -rn --arg n "$name" '$n|@uri')"
+          done
+          sha256sum --check SHA256SUMS.txt
+          if [ "$HAS_MANIFEST" = true ]; then
+            fetch "$DOWNLOADS/latest.json"
+            # Every update package the manifest points at must download and be one of the checked files.
+            jq -r '.platforms[].url' latest.json | sort -u | while read -r url; do
+              mkdir -p via-manifest
+              (cd via-manifest && fetch "$url")
+            done
+            for f in via-manifest/*; do
+              grep -qF "$(sha256sum "$f" | cut -c1-64)" SHA256SUMS.txt || { echo "::error::$(basename "$f") from latest.json is not in SHA256SUMS.txt"; exit 1; }
             done
           else
-            fetch "$DOWNLOADS/latest.json"
-            jq -r '.platforms[].url' latest.json | sort -u | while read -r url; do fetch "$url"; done
+            echo "This release has no latest.json (built without the updater key); checked installers only."
           fi
-          sha256sum --check --ignore-missing SHA256SUMS.txt
 
       - name: The updater endpoint serves this release
         if: ${{ contains(github.event.release.assets.*.name, 'latest.json') && !github.event.release.prerelease }}
@@ -51,5 +58,6 @@ jobs:
           version=$(curl -fsSL --retry 5 --retry-all-errors "$LATEST" | jq -r .version)
           echo "releases/latest serves $version"
           if [ "v$version" != "$TAG" ]; then
-            echo "::warning::releases/latest/download/latest.json serves $version, not $TAG. Check that this release is marked Latest."
+            echo "::error::releases/latest/download/latest.json serves $version, not $TAG, so the in-app updater won't offer it. Mark this release as Latest."
+            exit 1
           fi

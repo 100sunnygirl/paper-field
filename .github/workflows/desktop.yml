@@ -180,7 +180,13 @@ jobs:
           ditto "${apps[0]}" "/Applications/$name"
           hdiutil detach "$mount"
           app="/Applications/$name"
-          echo "Installed $app ($(lipo -archs "$app"/Contents/MacOS/* 2>/dev/null | head -1))"
+          bin=$(defaults read "$app/Contents/Info" CFBundleExecutable)
+          archs=$(lipo -archs "$app/Contents/MacOS/$bin")
+          echo "Installed $app ($archs)"
+          # The .dmg is universal; Rosetta would hide a missing arm64 slice on an Intel-only build.
+          for arch in arm64 x86_64; do
+            if [[ " $archs " != *" $arch "* ]]; then echo "::error::$bin has no $arch slice (has: $archs)"; exit 1; fi
+          done
           codesign -dv "$app" 2>&1 | head -5 || true
           open -n "$app"
           sleep 20
@@ -312,6 +318,25 @@ jobs:
             hash_files+=( latest.json )
           fi
           sha256sum -- "${hash_files[@]}" > SHA256SUMS.txt
+
+      - name: Stop if this tag's release is already published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Re-running this workflow would turn a published release back into a draft
+          # (the upload step sets draft: true), hiding it from the updater.
+          # A draft, or no release yet (404), is fine to (re)upload.
+          if ! draft=$(gh api "repos/$REPO/releases/tags/$RELEASE_TAG" --jq .draft 2>/dev/null); then draft=none; fi
+          echo "Existing release for $RELEASE_TAG: draft=$draft"
+          if [ "$draft" = false ]; then
+            echo "::error::$RELEASE_TAG is already published. Re-running would unpublish it; make a new tag instead, or edit the release by hand."
+            exit 1
+          fi
+          echo "$RELEASE_TAG has no published release yet."
 
       - name: Upload Release Assets
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
