@@ -906,7 +906,14 @@ async fn fill_sparse_from_crossref_then_openalex<F: Fetcher, S: Sleeper>(
         }
     }
     if let Some(extra) = search_openalex(
-        fetch, sleeper, limiter, budget, now, notices, &query, openalex_key,
+        fetch,
+        sleeper,
+        limiter,
+        budget,
+        now,
+        notices,
+        &query,
+        openalex_key,
     )
     .await
     {
@@ -2021,7 +2028,10 @@ mod tests {
             .collect();
         assert!(urls[0].contains("api.crossref.org/works/"), "{urls:?}");
         assert!(urls[1].contains("api.openalex.org/works/doi:"), "{urls:?}");
-        assert!(urls[2].contains("api.openalex.org/works?search="), "{urls:?}");
+        assert!(
+            urls[2].contains("api.openalex.org/works?search="),
+            "{urls:?}"
+        );
         assert!(urls[3].contains("search/match"), "{urls:?}");
         assert!(urls[4].contains("query.bibliographic"), "{urls:?}");
         let hit = outcome.hit.unwrap();
@@ -2071,7 +2081,10 @@ mod tests {
         )
         .await;
         let urls = title_search_urls(&script);
-        assert!(urls[0].contains("api.openalex.org/works?search="), "{urls:?}");
+        assert!(
+            urls[0].contains("api.openalex.org/works?search="),
+            "{urls:?}"
+        );
         assert!(urls[1].contains("search/match"), "{urls:?}");
         assert!(urls[2].contains("query.bibliographic"), "{urls:?}");
         assert!(script.requests.lock().unwrap().iter().all(|request| {
@@ -2106,15 +2119,24 @@ mod tests {
         )
         .await;
         let urls = title_search_urls(&script);
-        assert!(urls[0].contains("api.openalex.org/works?search="), "{urls:?}");
+        assert!(
+            urls[0].contains("api.openalex.org/works?search="),
+            "{urls:?}"
+        );
         assert!(urls[1].contains("search/match"), "{urls:?}");
         assert!(urls[2].contains("query.bibliographic"), "{urls:?}");
         let requests = script.requests.lock().unwrap().clone();
         assert!(requests[1].headers.iter().any(|(key, value)| {
             key.eq_ignore_ascii_case("x-api-key") && value == "s2-secret-key"
         }));
-        assert!(!requests[0].headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("x-api-key")));
-        assert!(!requests[2].headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("x-api-key")));
+        assert!(!requests[0]
+            .headers
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("x-api-key")));
+        assert!(!requests[2]
+            .headers
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("x-api-key")));
     }
 
     #[tokio::test]
@@ -2147,7 +2169,10 @@ mod tests {
         )
         .await;
         let urls = title_search_urls(&script);
-        assert!(urls.iter().any(|url| url.contains("query.bibliographic")), "{urls:?}");
+        assert!(
+            urls.iter().any(|url| url.contains("query.bibliographic")),
+            "{urls:?}"
+        );
         let hit = outcome.hit.unwrap();
         assert_eq!(hit.r#abstract, "Filled from Crossref.");
         assert_eq!(hit.authors[0].name, "Ashish Vaswani");
@@ -2233,7 +2258,10 @@ mod tests {
         )
         .await;
         assert_eq!(script.requests.lock().unwrap().len(), 2);
-        assert_eq!(second_hit.hit.unwrap().venue.as_deref(), Some("Second Venue"));
+        assert_eq!(
+            second_hit.hit.unwrap().venue.as_deref(),
+            Some("Second Venue")
+        );
         let again = execute_lookup(
             &BiblioAuth::default(),
             None,

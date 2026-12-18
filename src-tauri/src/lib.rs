@@ -83,7 +83,10 @@ async fn import_pdf_at(config: PathBuf, src: PathBuf) -> Result<ImportedPdf, Str
         .map_err(|err| err.to_string())?
 }
 
-fn import_pdf_locked(config: &std::path::Path, src: &std::path::Path) -> Result<ImportedPdf, String> {
+fn import_pdf_locked(
+    config: &std::path::Path,
+    src: &std::path::Path,
+) -> Result<ImportedPdf, String> {
     if !src.is_file() {
         return Err("PDF 不存在".into());
     }
@@ -103,7 +106,13 @@ fn import_pdf_locked(config: &std::path::Path, src: &std::path::Path) -> Result<
         .and_then(|name| name.to_str())
         .unwrap_or("paper")
         .chars()
-        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '-' })
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
         .collect::<String>();
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -125,12 +134,24 @@ fn import_pdf_locked(config: &std::path::Path, src: &std::path::Path) -> Result<
 /// file: two imports with the same name in the same millisecond (a batch of
 /// same-named PDFs from different folders) used to overwrite each other.
 /// `create_new` makes the claim atomic; on a clash try `<base>-2.pdf`, `-3`, …
-fn copy_into_library(library: &std::path::Path, src: &std::path::Path, base: &str) -> Result<PathBuf, String> {
+fn copy_into_library(
+    library: &std::path::Path,
+    src: &std::path::Path,
+    base: &str,
+) -> Result<PathBuf, String> {
     let mut input = fs::File::open(src).map_err(|err| format!("读取 PDF 失败：{err}"))?;
     for n in 1..=1000u32 {
-        let name = if n == 1 { format!("{base}.pdf") } else { format!("{base}-{n}.pdf") };
+        let name = if n == 1 {
+            format!("{base}.pdf")
+        } else {
+            format!("{base}-{n}.pdf")
+        };
         let dest = library.join(name);
-        let mut out = match fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+        let mut out = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dest)
+        {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(format!("复制 PDF 到文库失败：{e}")),
@@ -148,8 +169,12 @@ fn copy_into_library(library: &std::path::Path, src: &std::path::Path, base: &st
 
 /// 弹出选择文件夹对话框后导出；用户取消时返回 None。根目录只来自系统对话框。
 #[tauri::command]
-async fn export_files(app: tauri::AppHandle, files: Vec<ExportFile>) -> Result<Option<String>, String> {
-    let Some(root) = platform::pick_path(&app, "导出领域笔记", platform::PickKind::Folder).await? else {
+async fn export_files(
+    app: tauri::AppHandle,
+    files: Vec<ExportFile>,
+) -> Result<Option<String>, String> {
+    let Some(root) = platform::pick_path(&app, "导出领域笔记", platform::PickKind::Folder).await?
+    else {
         return Ok(None);
     };
     let root = root.to_string_lossy().to_string();
@@ -162,8 +187,14 @@ async fn export_files(app: tauri::AppHandle, files: Vec<ExportFile>) -> Result<O
 
 fn export_files_at(root: String, files: Vec<ExportFile>) -> Result<(), String> {
     // 先整体校验再写：不让一半文件落盘后才发现某个名字不合法。
-    if let Some(bad) = files.iter().find(|file| !is_markdown_name(&file.relative_path)) {
-        return Err(format!("导出文件名无效：{}（只能导出 .md 文件）", bad.relative_path));
+    if let Some(bad) = files
+        .iter()
+        .find(|file| !is_markdown_name(&file.relative_path))
+    {
+        return Err(format!(
+            "导出文件名无效：{}（只能导出 .md 文件）",
+            bad.relative_path
+        ));
     }
     let root = PathBuf::from(root);
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -180,9 +211,9 @@ fn is_markdown_name(rel: &str) -> bool {
     // `:` 一律拒绝：NTFS 上 `x.bat:.md` 是 x.bat 的备用数据流。
     !rel.contains(':')
         && std::path::Path::new(rel)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
 }
 
 /// Writes `content` to `root/rel`, creating directories one level at a time.
@@ -199,7 +230,9 @@ fn export_one(root: &std::path::Path, rel: &str, content: &[u8]) -> Result<(), S
     }
     let mut cur = root.to_path_buf();
     for (i, c) in comps.iter().enumerate() {
-        let Component::Normal(part) = c else { return Err(INVALID.into()) };
+        let Component::Normal(part) = c else {
+            return Err(INVALID.into());
+        };
         cur.push(part);
         let last = i + 1 == comps.len();
         match fs::symlink_metadata(&cur) {
@@ -264,12 +297,18 @@ fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
         .paste()
         .select_all()
         .build()?;
-    MenuBuilder::new(app).item(&file).item(&edit).item(&view).build()
+    MenuBuilder::new(app)
+        .item(&file)
+        .item(&edit)
+        .item(&view)
+        .build()
 }
 
 fn navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("paper-field-navigation")
-        .on_navigation(|webview, url| webview.label() != "main" || platform::allow_top_level_navigation(url))
+        .on_navigation(|webview, url| {
+            webview.label() != "main" || platform::allow_top_level_navigation(url)
+        })
         .build()
 }
 
@@ -281,7 +320,11 @@ pub fn run() {
 
     let context = tauri::generate_context!();
     #[cfg(feature = "desktop-e2e")]
-    assert_eq!(context.config().identifier, "com.paperfield.e2e", "desktop-e2e requires the test-only Tauri config");
+    assert_eq!(
+        context.config().identifier,
+        "com.paperfield.e2e",
+        "desktop-e2e requires the test-only Tauri config"
+    );
 
     let builder = tauri::Builder::default()
         // 必须最先注册：第二次启动只把已有窗口带到前台然后退出，不跑任何启动任务。
@@ -377,55 +420,102 @@ pub fn run() {
 #[cfg(test)]
 mod tester_export_repro {
     use super::*;
-    fn f(p: &str) -> ExportFile { ExportFile { relative_path: p.into(), content: "x".into() } }
-    fn tmp(n: &str) -> PathBuf { crate::test_util::unique_temp_dir(&format!("pf-tester-{n}")) }
-    #[test] fn e1_absolute_path_rejected_without_side_effect() {
-        let base = tmp("e1"); let root = base.join("root"); let outside = base.join("outside");
-        let r = export_files_at(root.to_string_lossy().into(), vec![f(&format!("{}/sub/a.md", outside.display()))]);
-        assert!(r.is_err(), "absolute path should be rejected");
-        assert!(!outside.exists(), "BUG: dir created outside root: {}", outside.display());
+    fn f(p: &str) -> ExportFile {
+        ExportFile {
+            relative_path: p.into(),
+            content: "x".into(),
+        }
     }
-    #[test] fn e2_dotdot_rejected() {
-        let base = tmp("e2"); let root = base.join("root");
+    fn tmp(n: &str) -> PathBuf {
+        crate::test_util::unique_temp_dir(&format!("pf-tester-{n}"))
+    }
+    #[test]
+    fn e1_absolute_path_rejected_without_side_effect() {
+        let base = tmp("e1");
+        let root = base.join("root");
+        let outside = base.join("outside");
+        let r = export_files_at(
+            root.to_string_lossy().into(),
+            vec![f(&format!("{}/sub/a.md", outside.display()))],
+        );
+        assert!(r.is_err(), "absolute path should be rejected");
+        assert!(
+            !outside.exists(),
+            "BUG: dir created outside root: {}",
+            outside.display()
+        );
+    }
+    #[test]
+    fn e2_dotdot_rejected() {
+        let base = tmp("e2");
+        let root = base.join("root");
         assert!(export_files_at(root.to_string_lossy().into(), vec![f("../evil/a.md")]).is_err());
         assert!(!base.join("evil").exists());
     }
-    #[test] fn e3_double_dot_in_filename_allowed() {
+    #[test]
+    fn e3_double_dot_in_filename_allowed() {
         let root = tmp("e3");
-        export_files_at(root.to_string_lossy().into(), vec![f("a..b.md")]).expect("a..b.md is a legal filename");
+        export_files_at(root.to_string_lossy().into(), vec![f("a..b.md")])
+            .expect("a..b.md is a legal filename");
         assert!(root.join("a..b.md").exists());
     }
-    #[cfg(unix)] #[test] fn e4_symlink_escape_rejected() {
-        let base = tmp("e4"); let root = base.join("root"); let outside = base.join("outside");
-        fs::create_dir_all(&root).unwrap(); fs::create_dir_all(&outside).unwrap();
+    #[cfg(unix)]
+    #[test]
+    fn e4_symlink_escape_rejected() {
+        let base = tmp("e4");
+        let root = base.join("root");
+        let outside = base.join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         let r = export_files_at(root.to_string_lossy().into(), vec![f("link/a.md")]);
-        assert!(r.is_err() && !outside.join("a.md").exists(), "BUG: wrote through symlink to {}", outside.join("a.md").display());
+        assert!(
+            r.is_err() && !outside.join("a.md").exists(),
+            "BUG: wrote through symlink to {}",
+            outside.join("a.md").display()
+        );
     }
-    #[test] fn e6_reexport_never_overwrites() {
+    #[test]
+    fn e6_reexport_never_overwrites() {
         let root = tmp("e6");
         export_files_at(root.to_string_lossy().into(), vec![f("a.md")]).unwrap();
-        let r = export_files_at(root.to_string_lossy().into(), vec![ExportFile{relative_path:"a.md".into(),content:"new".into()}]);
+        let r = export_files_at(
+            root.to_string_lossy().into(),
+            vec![ExportFile {
+                relative_path: "a.md".into(),
+                content: "new".into(),
+            }],
+        );
         assert!(r.unwrap_err().contains("未覆盖"));
         assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "x");
     }
-    #[test] fn e8_non_markdown_rejected_before_any_write() {
+    #[test]
+    fn e8_non_markdown_rejected_before_any_write() {
         let root = tmp("e8");
         for bad in ["evil.command", "x/run.sh", "a.md.exe", "noext", "x/.md/a"] {
             let r = export_files_at(root.to_string_lossy().into(), vec![f("ok/a.md"), f(bad)]);
             assert!(r.is_err(), "{bad}");
         }
-        assert!(!root.join("ok").exists(), "nothing written when one name is invalid");
-        export_files_at(root.to_string_lossy().into(), vec![f("x/README.MD")]).expect("case-insensitive .md");
+        assert!(
+            !root.join("ok").exists(),
+            "nothing written when one name is invalid"
+        );
+        export_files_at(root.to_string_lossy().into(), vec![f("x/README.MD")])
+            .expect("case-insensitive .md");
     }
-    #[cfg(unix)] #[test] fn e7_final_symlink_file_rejected() {
-        let base = tmp("e7"); let root = base.join("root"); fs::create_dir_all(&root).unwrap();
+    #[cfg(unix)]
+    #[test]
+    fn e7_final_symlink_file_rejected() {
+        let base = tmp("e7");
+        let root = base.join("root");
+        fs::create_dir_all(&root).unwrap();
         fs::write(base.join("target.txt"), "orig").unwrap();
         std::os::unix::fs::symlink(base.join("target.txt"), root.join("a.md")).unwrap();
         assert!(export_files_at(root.to_string_lossy().into(), vec![f("a.md")]).is_err());
         assert_eq!(fs::read_to_string(base.join("target.txt")).unwrap(), "orig");
     }
-    #[test] fn e5_nested_ok() {
+    #[test]
+    fn e5_nested_ok() {
         let root = tmp("e5");
         export_files_at(root.to_string_lossy().into(), vec![f("x/y/z.md")]).unwrap();
         assert_eq!(fs::read_to_string(root.join("x/y/z.md")).unwrap(), "x");
@@ -545,15 +635,25 @@ mod import_tests {
         fs::write(&src, b"%PDF x").unwrap();
         let guard = crate::restore::OP_LOCK.blocking_lock();
         let (cfg, s2) = (d.join("cfg"), src.clone());
-        let h = std::thread::spawn(move || tauri::async_runtime::block_on(super::import_pdf_at(cfg, s2)));
+        let h = std::thread::spawn(move || {
+            tauri::async_runtime::block_on(super::import_pdf_at(cfg, s2))
+        });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!h.is_finished(), "import must wait for the restore lock");
-        assert!(!d.join("cfg").join("library").exists(), "nothing written while waiting");
+        assert!(
+            !d.join("cfg").join("library").exists(),
+            "nothing written while waiting"
+        );
         drop(guard);
         let got = h.join().unwrap().unwrap();
-        assert!(got.library_path.starts_with("library/"), "stored relative: {}", got.library_path);
+        assert!(
+            got.library_path.starts_with("library/"),
+            "stored relative: {}",
+            got.library_path
+        );
         let grants = crate::library::PdfGrants::default();
-        let stored = crate::library::authorize_pdf(&d.join("cfg"), &grants, &got.library_path).unwrap();
+        let stored =
+            crate::library::authorize_pdf(&d.join("cfg"), &grants, &got.library_path).unwrap();
         assert_eq!(fs::read(stored).unwrap(), b"%PDF x");
     }
 

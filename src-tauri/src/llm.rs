@@ -37,15 +37,60 @@ pub(crate) struct LlmPreset {
 }
 
 const PRESETS: &[LlmPreset] = &[
-    LlmPreset { id: "openai", label: "OpenAI", base_url: "https://api.openai.com/v1", requires_key: true },
-    LlmPreset { id: "deepseek", label: "DeepSeek", base_url: "https://api.deepseek.com/v1", requires_key: true },
-    LlmPreset { id: "moonshot", label: "Kimi (Moonshot)", base_url: "https://api.moonshot.cn/v1", requires_key: true },
-    LlmPreset { id: "zhipu", label: "智谱 GLM", base_url: "https://open.bigmodel.cn/api/paas/v4", requires_key: true },
-    LlmPreset { id: "qwen", label: "通义千问", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", requires_key: true },
-    LlmPreset { id: "siliconflow", label: "SiliconFlow", base_url: "https://api.siliconflow.cn/v1", requires_key: true },
-    LlmPreset { id: "openrouter", label: "OpenRouter", base_url: "https://openrouter.ai/api/v1", requires_key: true },
-    LlmPreset { id: "ollama", label: "Ollama 本地", base_url: "http://localhost:11434/v1", requires_key: false },
-    LlmPreset { id: "lmstudio", label: "LM Studio", base_url: "http://localhost:1234/v1", requires_key: false },
+    LlmPreset {
+        id: "openai",
+        label: "OpenAI",
+        base_url: "https://api.openai.com/v1",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "deepseek",
+        label: "DeepSeek",
+        base_url: "https://api.deepseek.com/v1",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "moonshot",
+        label: "Kimi (Moonshot)",
+        base_url: "https://api.moonshot.cn/v1",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "zhipu",
+        label: "智谱 GLM",
+        base_url: "https://open.bigmodel.cn/api/paas/v4",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "qwen",
+        label: "通义千问",
+        base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "siliconflow",
+        label: "SiliconFlow",
+        base_url: "https://api.siliconflow.cn/v1",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "openrouter",
+        label: "OpenRouter",
+        base_url: "https://openrouter.ai/api/v1",
+        requires_key: true,
+    },
+    LlmPreset {
+        id: "ollama",
+        label: "Ollama 本地",
+        base_url: "http://localhost:11434/v1",
+        requires_key: false,
+    },
+    LlmPreset {
+        id: "lmstudio",
+        label: "LM Studio",
+        base_url: "http://localhost:1234/v1",
+        requires_key: false,
+    },
 ];
 
 /// baseUrl 前缀 -> 预设：先做精确 / 路径前缀匹配，再退回主机名匹配
@@ -81,10 +126,7 @@ fn url_host(value: &str) -> String {
         .strip_prefix("https://")
         .or_else(|| value.strip_prefix("http://"))
         .unwrap_or(value);
-    rest.split('/')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
+    rest.split('/').next().unwrap_or("").to_ascii_lowercase()
 }
 
 // ---------- 设置：v2 结构、v1 迁移、读写 ----------
@@ -101,7 +143,10 @@ pub struct LlmFileV2 {
 
 impl Default for LlmFileV2 {
     fn default() -> Self {
-        Self { version: 2, providers: Vec::new() }
+        Self {
+            version: 2,
+            providers: Vec::new(),
+        }
     }
 }
 
@@ -393,11 +438,19 @@ fn plaintext_key_target(base_url: &str) -> bool {
     if url.scheme() != "http" {
         return false;
     }
-    let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let host = url
+        .host_str()
+        .unwrap_or("")
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
     let local = match host.parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V4(v4)) => {
             let o = v4.octets();
-            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (o[0] == 100 && (o[1] & 0xc0) == 64)
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
         }
         Ok(std::net::IpAddr::V6(v6)) => {
             let seg = v6.segments();
@@ -443,7 +496,13 @@ fn outbound_key(provider: &ProviderCfg) -> Result<Option<&str>, String> {
     }
     let origin = key_origin(&provider.base_url);
     if origin != provider.key_origin {
-        let shown = |value: &str| if value.is_empty() { "（空）".to_string() } else { value.to_string() };
+        let shown = |value: &str| {
+            if value.is_empty() {
+                "（空）".to_string()
+            } else {
+                value.to_string()
+            }
+        };
         return Err(format!(
             "已保存的 Key 属于 {}，当前地址是 {}，请为新地址重新填写 Key。",
             shown(&provider.key_origin),
@@ -505,7 +564,10 @@ fn normalize_input(input: &LlmSaveInput, existing: &LlmFileV2) -> LlmFileV2 {
             key_origin,
         });
     }
-    LlmFileV2 { version: 2, providers }
+    LlmFileV2 {
+        version: 2,
+        providers,
+    }
 }
 
 fn fallback<'a>(value: &'a str, default_value: &'a str) -> String {
@@ -853,7 +915,11 @@ fn llm_http_client() -> &'static reqwest::Client {
 /// 单次请求的可重试性分类；finish_reason 类错误一律不重试。
 enum ChatError {
     /// 非 2xx：状态码 + 响应体原文 + 服务端要求的等待秒数（如有）。
-    Http { status: u16, body: String, retry_after: Option<u64> },
+    Http {
+        status: u16,
+        body: String,
+        retry_after: Option<u64>,
+    },
     /// 连接失败 / 超时等传输层错误。
     Network(String),
     /// finish_reason=length：JSON 可能被截断（官方文档：JSON mode 只在不截断时保证合法）。
@@ -928,7 +994,10 @@ enum HttpDisposition {
 }
 
 fn http_disposition(status: u16, retry_after: Option<u64>) -> HttpDisposition {
-    if retry_after.map(|secs| secs > LLM_RETRY_AFTER_CAP_SECS).unwrap_or(false) {
+    if retry_after
+        .map(|secs| secs > LLM_RETRY_AFTER_CAP_SECS)
+        .unwrap_or(false)
+    {
         return HttpDisposition::Dead;
     }
     if should_retry_status(status) {
@@ -993,7 +1062,11 @@ async fn chat_once(
         .await
         .map_err(ChatError::Network)?;
     if !(200..300).contains(&status) {
-        return Err(ChatError::Http { status, body: text, retry_after });
+        return Err(ChatError::Http {
+            status,
+            body: text,
+            retry_after,
+        });
     }
     let parsed: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| ChatError::Network(e.to_string()))?;
@@ -1024,11 +1097,17 @@ struct ProviderError {
 
 impl ProviderError {
     fn http(message: String) -> Self {
-        Self { message, http_failure: true }
+        Self {
+            message,
+            http_failure: true,
+        }
     }
 
     fn non_http(message: String) -> Self {
-        Self { message, http_failure: false }
+        Self {
+            message,
+            http_failure: false,
+        }
     }
 }
 
@@ -1044,9 +1123,22 @@ async fn call_provider(
     let mut use_json_mode = true;
     let mut attempt: u32 = 0;
     loop {
-        match chat_once(provider, system_prompt, user_prompt, use_json_mode, 0.2, None).await {
+        match chat_once(
+            provider,
+            system_prompt,
+            user_prompt,
+            use_json_mode,
+            0.2,
+            None,
+        )
+        .await
+        {
             Ok(success) => return Ok(success),
-            Err(ChatError::Http { status, body, retry_after }) => {
+            Err(ChatError::Http {
+                status,
+                body,
+                retry_after,
+            }) => {
                 if use_json_mode && is_response_format_rejection(status, &body) {
                     use_json_mode = false;
                     continue;
@@ -1090,7 +1182,9 @@ async fn call_provider(
                 ));
             }
             Err(ChatError::ContentFilter) => {
-                return Err(ProviderError::non_http("模型拒绝了这次请求（内容过滤）。".into()));
+                return Err(ProviderError::non_http(
+                    "模型拒绝了这次请求（内容过滤）。".into(),
+                ));
             }
             Err(ChatError::EmptyContent) => {
                 return Err(ProviderError::non_http("模型返回为空".into()));
@@ -1153,7 +1247,11 @@ fn aggregate_failures(failures: &[ProviderFailure]) -> String {
     failures
         .iter()
         .map(|f| {
-            let label = if f.label.trim().is_empty() { "未命名服务" } else { &f.label };
+            let label = if f.label.trim().is_empty() {
+                "未命名服务"
+            } else {
+                &f.label
+            };
             format!("{label}：{}", f.message)
         })
         .collect::<Vec<_>>()
@@ -1187,7 +1285,11 @@ pub async fn llm_settings(
     let path = settings_file(&app)?;
     let loaded = load_settings_view(&path);
     Ok(LlmSettingsLoad {
-        settings: to_public_with_keys(&loaded.file, usage_snapshot(&app, &state), loaded.keys_unreadable),
+        settings: to_public_with_keys(
+            &loaded.file,
+            usage_snapshot(&app, &state),
+            loaded.keys_unreadable,
+        ),
         llm_error: loaded.llm_error,
         secrets_error: loaded.secrets_error,
     })
@@ -1242,15 +1344,16 @@ pub async fn llm_test(app: AppHandle, provider_id: String) -> Result<LlmTestResu
         Ok(Err(ChatError::EmptyContent)) => "模型返回为空".to_string(),
         Ok(Err(ChatError::KeyMismatch(message))) => message,
     };
-    Ok(LlmTestResult { ok, latency_ms, message })
+    Ok(LlmTestResult {
+        ok,
+        latency_ms,
+        message,
+    })
 }
 
 /// 模型发现：GET {base}/models（有 Key 且来源相符时带 Bearer），解析 data[].id 去重排序。
 #[tauri::command]
-pub async fn llm_list_models(
-    app: AppHandle,
-    provider_id: String,
-) -> Result<Vec<String>, String> {
+pub async fn llm_list_models(app: AppHandle, provider_id: String) -> Result<Vec<String>, String> {
     let file = read_file(&app)?;
     let provider = file
         .providers
@@ -1318,7 +1421,12 @@ pub async fn llm_complete(
         jobs.handles.remove(&job_key);
     }
     match outcome {
-        JobOutcome::Success { content, provider_id, input_tokens, output_tokens } => {
+        JobOutcome::Success {
+            content,
+            provider_id,
+            input_tokens,
+            output_tokens,
+        } => {
             record_usage(&app, &state, &provider_id, |entry| {
                 entry.record_success(input_tokens, output_tokens)
             });
@@ -1326,7 +1434,9 @@ pub async fn llm_complete(
         }
         JobOutcome::Failed(failures) => {
             for failure in failures.iter().filter(|f| f.http_failure) {
-                record_usage(&app, &state, &failure.provider_id, |entry| entry.record_error());
+                record_usage(&app, &state, &failure.provider_id, |entry| {
+                    entry.record_error()
+                });
             }
             Err(aggregate_failures(&failures))
         }
@@ -1395,7 +1505,8 @@ mod tests {
     fn migrate_v1_clobbered_store_format_still_recovers_fields() {
         // 历史镜像写入的键值格式（无 version/apiKey）曾让启动解析失败；
         // 现在走迁移路径宽容恢复 baseUrl/model（apiKey 缺省为空）。
-        let raw = r#"{"hasKey":true,"model":"deepseek-flash","baseUrl":"https://api.deepseek.com"}"#;
+        let raw =
+            r#"{"hasKey":true,"model":"deepseek-flash","baseUrl":"https://api.deepseek.com"}"#;
         let (file, migrated) = parse_settings(raw).unwrap();
         assert!(migrated);
         let p = &file.providers[0];
@@ -1448,7 +1559,10 @@ mod tests {
     fn corrupt_json_is_not_treated_as_v1() {
         for raw in ["not json at all", "null", "[]"] {
             let err = parse_settings(raw).unwrap_err();
-            assert!(err.contains("保留原文件") || err.contains("无法解析") || err.contains("不是 JSON"), "{raw}: {err}");
+            assert!(
+                err.contains("保留原文件") || err.contains("无法解析") || err.contains("不是 JSON"),
+                "{raw}: {err}"
+            );
         }
     }
 
@@ -1461,17 +1575,26 @@ mod tests {
 
         let file = read_or_migrate_at(&path).unwrap();
         assert_eq!(file.providers[0].api_key, "sk-old");
-        assert_eq!(file.providers[0].key_origin, "https://api.deepseek.com", "v1 的 Key 绑定到原地址");
+        assert_eq!(
+            file.providers[0].key_origin, "https://api.deepseek.com",
+            "v1 的 Key 绑定到原地址"
+        );
 
         let bak = dir.join("llm-settings.json.v1.bak");
         assert!(bak.exists(), "应生成备份 {}", bak.display());
         let bak_raw = fs::read_to_string(&bak).unwrap();
-        assert!(bak_raw.contains("deepseek-chat"), "备份保留非密钥字段：{bak_raw}");
+        assert!(
+            bak_raw.contains("deepseek-chat"),
+            "备份保留非密钥字段：{bak_raw}"
+        );
         assert!(!bak_raw.contains("sk-old"), "备份也要抹掉 Key：{bak_raw}");
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert!(rewritten.contains("\"version\": 2"), "写回 v2：{rewritten}");
-        assert!(!rewritten.contains("sk-old"), "明文 Key 不得留在设置文件：{rewritten}");
+        assert!(
+            !rewritten.contains("sk-old"),
+            "明文 Key 不得留在设置文件：{rewritten}"
+        );
 
         // 二次读取从密钥库取回 Key，不再改写备份。
         let again = read_or_migrate_at(&path).unwrap();
@@ -1505,9 +1628,15 @@ mod tests {
 
     #[test]
     fn parse_v2_corrupt_fields_are_left_untouched() {
-        for raw in [r#"{"version":2,"providers":"oops"}"#, r#"{"version":2,"providers":[{"id":123}]}"#] {
+        for raw in [
+            r#"{"version":2,"providers":"oops"}"#,
+            r#"{"version":2,"providers":[{"id":123}]}"#,
+        ] {
             let err = parse_settings(raw).unwrap_err();
-            assert!(err.contains("无法解析") || err.contains("保留原文件"), "{raw}: {err}");
+            assert!(
+                err.contains("无法解析") || err.contains("保留原文件"),
+                "{raw}: {err}"
+            );
         }
     }
 
@@ -1519,8 +1648,15 @@ mod tests {
         fs::write(&path, corrupt).unwrap();
 
         let err = read_or_migrate_at(&path).unwrap_err();
-        assert!(err.contains("无法解析") || err.contains("保留原文件"), "{err}");
-        assert_eq!(fs::read_to_string(&path).unwrap(), corrupt, "坏文件必须原样保留");
+        assert!(
+            err.contains("无法解析") || err.contains("保留原文件"),
+            "{err}"
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            corrupt,
+            "坏文件必须原样保留"
+        );
         assert!(!dir.join("llm-settings.json.v1.bak").exists());
         fs::remove_dir_all(&dir).ok();
     }
@@ -1552,7 +1688,10 @@ mod tests {
         assert!(loaded.llm_error.is_none());
         assert!(loaded.secrets_error.unwrap().contains("secrets.json"));
         assert!(loaded.keys_unreadable);
-        assert_eq!(loaded.file.providers[0].base_url, "https://api.deepseek.com/v1");
+        assert_eq!(
+            loaded.file.providers[0].base_url,
+            "https://api.deepseek.com/v1"
+        );
         assert_eq!(loaded.file.providers[0].model, "deepseek-chat");
         let view = to_public_with_keys(&loaded.file, HashMap::new(), true);
         let raw_view = serde_json::to_value(&view).unwrap();
@@ -1640,10 +1779,22 @@ mod tests {
     fn normalize_input_generates_ids_for_blank_and_duplicate() {
         let input = LlmSaveInput {
             providers: vec![
-                ProviderInput { id: "  ".into(), ..Default::default() },
-                ProviderInput { id: "  ".into(), ..Default::default() },
-                ProviderInput { id: "dup".into(), ..Default::default() },
-                ProviderInput { id: "dup".into(), ..Default::default() },
+                ProviderInput {
+                    id: "  ".into(),
+                    ..Default::default()
+                },
+                ProviderInput {
+                    id: "  ".into(),
+                    ..Default::default()
+                },
+                ProviderInput {
+                    id: "dup".into(),
+                    ..Default::default()
+                },
+                ProviderInput {
+                    id: "dup".into(),
+                    ..Default::default()
+                },
             ],
         };
         let file = normalize_input(&input, &LlmFileV2::default());
@@ -1668,15 +1819,30 @@ mod tests {
 
     #[test]
     fn key_origin_normalizes_scheme_host_and_default_port() {
-        assert_eq!(key_origin("https://API.OpenAI.com/v1"), "https://api.openai.com");
-        assert_eq!(key_origin(" https://api.openai.com:443/v1/ "), "https://api.openai.com");
-        assert_eq!(key_origin("http://localhost:11434/v1"), "http://localhost:11434");
+        assert_eq!(
+            key_origin("https://API.OpenAI.com/v1"),
+            "https://api.openai.com"
+        );
+        assert_eq!(
+            key_origin(" https://api.openai.com:443/v1/ "),
+            "https://api.openai.com"
+        );
+        assert_eq!(
+            key_origin("http://localhost:11434/v1"),
+            "http://localhost:11434"
+        );
         assert_eq!(key_origin("http://192.168.1.5:80/v1"), "http://192.168.1.5");
         assert_eq!(key_origin("http://[::1]:8080/v1"), "http://[::1]:8080");
-        assert_eq!(key_origin("https://user:pw@api.deepseek.com/v1"), "https://api.deepseek.com");
+        assert_eq!(
+            key_origin("https://user:pw@api.deepseek.com/v1"),
+            "https://api.deepseek.com"
+        );
         // 解析不了 / 非 http(s)：退回原文，只与自身相等
         assert_eq!(key_origin("api.deepseek.com/v1/"), "api.deepseek.com/v1");
-        assert_eq!(key_origin("htps://api.openai.com/v1"), "htps://api.openai.com/v1");
+        assert_eq!(
+            key_origin("htps://api.openai.com/v1"),
+            "htps://api.openai.com/v1"
+        );
         assert_eq!(key_origin(""), "");
     }
 
@@ -1689,10 +1855,16 @@ mod tests {
         existing.providers.push(openai);
 
         // 同一来源只改路径 / 大小写 / 默认端口：保留
-        for same in ["https://api.openai.com/v2", "HTTPS://API.OPENAI.COM:443/v1/"] {
+        for same in [
+            "https://api.openai.com/v2",
+            "HTTPS://API.OPENAI.COM:443/v1/",
+        ] {
             let file = normalize_input(&save_input_at("p1", same, None), &existing);
             assert_eq!(file.providers[0].api_key, "sk-openai", "{same}");
-            assert_eq!(file.providers[0].key_origin, "https://api.openai.com", "{same}");
+            assert_eq!(
+                file.providers[0].key_origin, "https://api.openai.com",
+                "{same}"
+            );
         }
         // 换主机 / 端口 / 协议 / 填错：丢弃
         for other in [
@@ -1716,7 +1888,10 @@ mod tests {
         assert_eq!(file.providers[0].api_key, "sk-ds");
         assert_eq!(file.providers[0].key_origin, "https://api.deepseek.com");
         // 清除 Key：来源一并清掉
-        let file = normalize_input(&save_input_at("p1", "https://api.openai.com/v1", Some("")), &existing);
+        let file = normalize_input(
+            &save_input_at("p1", "https://api.openai.com/v1", Some("")),
+            &existing,
+        );
         assert_eq!(file.providers[0].key_origin, "");
     }
 
@@ -1730,14 +1905,24 @@ mod tests {
         );
         write_file_at(&path, &first).unwrap();
         let raw = fs::read_to_string(&path).unwrap();
-        assert!(raw.contains("\"keyOrigin\": \"https://api.openai.com\""), "{raw}");
+        assert!(
+            raw.contains("\"keyOrigin\": \"https://api.openai.com\""),
+            "{raw}"
+        );
         assert!(!raw.contains("sk-openai"), "{raw}");
 
         let existing = read_or_migrate_at(&path).unwrap();
         assert_eq!(existing.providers[0].api_key, "sk-openai");
-        let moved = normalize_input(&save_input_at("p1", "https://api.deepseek.com/v1", None), &existing);
+        let moved = normalize_input(
+            &save_input_at("p1", "https://api.deepseek.com/v1", None),
+            &existing,
+        );
         write_file_at(&path, &moved).unwrap();
-        assert_eq!(store_for(&dir).get(&llm_account("p1")).unwrap(), None, "旧 Key 必须从密钥库删除");
+        assert_eq!(
+            store_for(&dir).get(&llm_account("p1")).unwrap(),
+            None,
+            "旧 Key 必须从密钥库删除"
+        );
         let raw = fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("keyOrigin"), "无 Key 不写 keyOrigin：{raw}");
         assert_eq!(read_or_migrate_at(&path).unwrap().providers[0].api_key, "");
@@ -1750,13 +1935,21 @@ mod tests {
         let path = dir.join("llm-settings.json");
         let raw = r#"{"version":2,"providers":[{"id":"p1","baseUrl":"https://API.openai.com/v1","model":"gpt-4o-mini","enabled":true,"requiresKey":true},{"id":"p2","baseUrl":"http://localhost:11434/v1","requiresKey":false}]}"#;
         fs::write(&path, raw).unwrap();
-        store_for(&dir).set(&llm_account("p1"), "sk-legacy").unwrap();
+        store_for(&dir)
+            .set(&llm_account("p1"), "sk-legacy")
+            .unwrap();
 
         let loaded = load_settings_view(&path);
-        assert_eq!(loaded.file.providers[0].key_origin, "https://api.openai.com");
+        assert_eq!(
+            loaded.file.providers[0].key_origin,
+            "https://api.openai.com"
+        );
         assert_eq!(loaded.file.providers[1].key_origin, "", "无 Key 不绑定");
         let persisted = fs::read_to_string(&path).unwrap();
-        assert!(persisted.contains("\"keyOrigin\": \"https://api.openai.com\""), "{persisted}");
+        assert!(
+            persisted.contains("\"keyOrigin\": \"https://api.openai.com\""),
+            "{persisted}"
+        );
         assert!(!persisted.contains("sk-legacy"), "{persisted}");
         let view = serde_json::to_value(to_public(&loaded.file, HashMap::new())).unwrap();
         assert_eq!(view["providers"][0]["keyState"], "present");
@@ -1767,7 +1960,10 @@ mod tests {
         assert_eq!(file.providers[0].key_origin, "https://api.openai.com");
         assert!(fs::read_to_string(&path).unwrap().contains("keyOrigin"));
         // 迁移后改地址保存：旧 Key 不跟过去
-        let moved = normalize_input(&save_input_at("p1", "https://api.deepseek.com/v1", None), &file);
+        let moved = normalize_input(
+            &save_input_at("p1", "https://api.deepseek.com/v1", None),
+            &file,
+        );
         assert_eq!(moved.providers[0].api_key, "");
         fs::remove_dir_all(&dir).ok();
     }
@@ -1810,7 +2006,12 @@ mod tests {
         ] {
             assert!(!plaintext_key_target(local), "{local}");
         }
-        for remote in ["http://api.openai.com/v1", "HTTP://8.8.8.8/v1", "http://[2606:4700::1]/v1", "http://localhost.evil.com/v1"] {
+        for remote in [
+            "http://api.openai.com/v1",
+            "HTTP://8.8.8.8/v1",
+            "http://[2606:4700::1]/v1",
+            "http://localhost.evil.com/v1",
+        ] {
             assert!(plaintext_key_target(remote), "{remote}");
         }
     }
@@ -1845,7 +2046,10 @@ mod tests {
         let Err(ChatError::Network(message)) = result else {
             panic!("应为网络错误");
         };
-        assert!(!message.contains("secret") && !message.contains("127.0.0.1"), "{message}");
+        assert!(
+            !message.contains("secret") && !message.contains("127.0.0.1"),
+            "{message}"
+        );
     }
 
     #[test]
@@ -1857,7 +2061,11 @@ mod tests {
             if let Ok((mut conn, _)) = listener.accept() {
                 let mut buf = [0u8; 8192];
                 let _ = conn.read(&mut buf);
-                let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", LLM_BODY_LIMIT + 1);
+                let _ = write!(
+                    conn,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    LLM_BODY_LIMIT + 1
+                );
             }
         });
         let mut p = cfg("local", true, false, "");
@@ -1918,9 +2126,18 @@ mod tests {
         p.base_url = base;
         let result = tauri::async_runtime::block_on(chat_once(&p, None, "hi", false, 0.0, Some(8)));
         assert!(result.is_ok());
-        let request = rx.recv_timeout(Duration::from_secs(5)).unwrap().to_ascii_lowercase();
-        assert!(request.starts_with("post /v1/chat/completions"), "{request}");
-        assert!(!request.contains("authorization"), "免 Key 不发 Authorization：{request}");
+        let request = rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .to_ascii_lowercase();
+        assert!(
+            request.starts_with("post /v1/chat/completions"),
+            "{request}"
+        );
+        assert!(
+            !request.contains("authorization"),
+            "免 Key 不发 Authorization：{request}"
+        );
     }
 
     #[test]
@@ -1931,19 +2148,29 @@ mod tests {
         p.base_url = base;
         let result = tauri::async_runtime::block_on(chat_once(&p, None, "hi", false, 0.0, Some(8)));
         assert!(result.is_ok());
-        let request = rx.recv_timeout(Duration::from_secs(5)).unwrap().to_ascii_lowercase();
-        assert!(request.contains("authorization: bearer sk-bound"), "{request}");
+        let request = rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .to_ascii_lowercase();
+        assert!(
+            request.contains("authorization: bearer sk-bound"),
+            "{request}"
+        );
 
         // 来源不符：不建连接，直接报错
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let mut moved = cfg("p1", true, true, "sk-bound");
         moved.base_url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let result = tauri::async_runtime::block_on(chat_once(&moved, None, "hi", false, 0.0, Some(8)));
+        let result =
+            tauri::async_runtime::block_on(chat_once(&moved, None, "hi", false, 0.0, Some(8)));
         let Err(ChatError::KeyMismatch(message)) = result else {
             panic!("来源不符必须拒发");
         };
-        assert!(message.starts_with("已保存的 Key 属于 https://api.deepseek.com"), "{message}");
+        assert!(
+            message.starts_with("已保存的 Key 属于 https://api.deepseek.com"),
+            "{message}"
+        );
         assert!(listener.accept().is_err(), "不得连到新地址");
     }
 
@@ -1969,7 +2196,10 @@ mod tests {
             raw["providers"][0].get("apiKey").is_none(),
             "密钥字段绝不出现在公共视图"
         );
-        assert!(raw["providers"][0].get("keyOrigin").is_none(), "前端不需要 keyOrigin");
+        assert!(
+            raw["providers"][0].get("keyOrigin").is_none(),
+            "前端不需要 keyOrigin"
+        );
         assert_eq!(raw["providers"][0]["presetId"], serde_json::Value::Null);
         assert!(!raw["providers"][1]["hasKey"].as_bool().unwrap());
         assert_eq!(raw["usage"]["p1"]["requests"], 1);
@@ -1997,11 +2227,23 @@ mod tests {
             );
         }
         // Retry-After 超过 30s：额度类限流，判该提供商失败
-        assert!(matches!(http_disposition(429, Some(31)), HttpDisposition::Dead));
-        assert!(matches!(http_disposition(503, Some(120)), HttpDisposition::Dead));
+        assert!(matches!(
+            http_disposition(429, Some(31)),
+            HttpDisposition::Dead
+        ));
+        assert!(matches!(
+            http_disposition(503, Some(120)),
+            HttpDisposition::Dead
+        ));
         // 阈值边界：30s 仍走重试
-        assert!(matches!(http_disposition(429, Some(30)), HttpDisposition::Retry));
-        assert!(matches!(http_disposition(429, Some(5)), HttpDisposition::Retry));
+        assert!(matches!(
+            http_disposition(429, Some(30)),
+            HttpDisposition::Retry
+        ));
+        assert!(matches!(
+            http_disposition(429, Some(5)),
+            HttpDisposition::Retry
+        ));
     }
 
     #[test]
@@ -2015,7 +2257,11 @@ mod tests {
             .iter()
             .map(|p| p.id.clone())
             .collect();
-        assert_eq!(ids, vec!["keyed".to_string(), "local".to_string()], "顺序即回退顺序");
+        assert_eq!(
+            ids,
+            vec!["keyed".to_string(), "local".to_string()],
+            "顺序即回退顺序"
+        );
     }
 
     #[test]
@@ -2037,7 +2283,11 @@ mod tests {
         let message = aggregate_failures(&failures);
         assert!(message.starts_with("DeepSeek："), "{message}");
         assert!(message.contains("智谱 GLM："), "{message}");
-        assert_eq!(message.matches('；').count(), 1, "多家之间用分号：{message}");
+        assert_eq!(
+            message.matches('；').count(),
+            1,
+            "多家之间用分号：{message}"
+        );
         // 空 label 兜底，不留空冒号
         let anonymous = vec![ProviderFailure {
             provider_id: "c".into(),
@@ -2119,9 +2369,18 @@ mod tests {
 
     #[test]
     fn preset_lookup_by_exact_prefix_and_host() {
-        assert_eq!(preset_for_base_url("https://api.deepseek.com/v1").map(|p| p.id), Some("deepseek"));
-        assert_eq!(preset_for_base_url("https://api.deepseek.com/v1/").map(|p| p.id), Some("deepseek"));
-        assert_eq!(preset_for_base_url("https://api.deepseek.com").map(|p| p.id), Some("deepseek"));
+        assert_eq!(
+            preset_for_base_url("https://api.deepseek.com/v1").map(|p| p.id),
+            Some("deepseek")
+        );
+        assert_eq!(
+            preset_for_base_url("https://api.deepseek.com/v1/").map(|p| p.id),
+            Some("deepseek")
+        );
+        assert_eq!(
+            preset_for_base_url("https://api.deepseek.com").map(|p| p.id),
+            Some("deepseek")
+        );
         assert_eq!(
             preset_for_base_url("https://dashscope.aliyuncs.com/compatible-mode/v1").map(|p| p.id),
             Some("qwen")
@@ -2130,8 +2389,14 @@ mod tests {
             preset_for_base_url("https://open.bigmodel.cn/api/paas/v4").map(|p| p.id),
             Some("zhipu")
         );
-        assert_eq!(preset_for_base_url("http://localhost:11434/v1").map(|p| p.id), Some("ollama"));
-        assert_eq!(preset_for_base_url("  https://api.moonshot.cn/v1  ").map(|p| p.id), Some("moonshot"));
+        assert_eq!(
+            preset_for_base_url("http://localhost:11434/v1").map(|p| p.id),
+            Some("ollama")
+        );
+        assert_eq!(
+            preset_for_base_url("  https://api.moonshot.cn/v1  ").map(|p| p.id),
+            Some("moonshot")
+        );
         // 前缀相似但主机不同 / 空值 → 反查不到
         assert!(preset_for_base_url("https://api.openai.com.evil.com/v1").is_none());
         assert!(preset_for_base_url("https://my-proxy.example.com/v1").is_none());
@@ -2152,7 +2417,10 @@ mod tests {
                 vec![8, 4, 4, 4, 12],
                 "{id}"
             );
-            assert!(id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'), "{id}");
+            assert!(
+                id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'),
+                "{id}"
+            );
             assert!(parts[2].starts_with('4'), "v4 版本位：{id}");
         }
     }
@@ -2176,7 +2444,10 @@ mod tests {
             let delay = backoff_delay_ms(attempt);
             let base = LLM_BACKOFF_BASE_MS << attempt;
             assert!(delay >= base, "attempt {attempt}: {delay} < {base}");
-            assert!(delay < base + LLM_BACKOFF_JITTER_MS, "attempt {attempt}: {delay}");
+            assert!(
+                delay < base + LLM_BACKOFF_JITTER_MS,
+                "attempt {attempt}: {delay}"
+            );
         }
     }
 
@@ -2185,7 +2456,10 @@ mod tests {
         assert_eq!(parse_retry_after_secs("7"), Some(7));
         assert_eq!(parse_retry_after_secs(" 30 "), Some(30));
         assert_eq!(parse_retry_after_secs("0"), None);
-        assert_eq!(parse_retry_after_secs("Wed, 21 Oct 2015 07:28:00 GMT"), None);
+        assert_eq!(
+            parse_retry_after_secs("Wed, 21 Oct 2015 07:28:00 GMT"),
+            None
+        );
     }
 
     #[test]
@@ -2214,7 +2488,10 @@ mod tests {
             400,
             r#"{"error":{"message":"'response_format' is not supported"}}"#
         ));
-        assert!(is_response_format_rejection(400, "json_object not supported"));
+        assert!(is_response_format_rejection(
+            400,
+            "json_object not supported"
+        ));
         assert!(!is_response_format_rejection(401, "response_format"));
         assert!(!is_response_format_rejection(400, "invalid model"));
     }
@@ -2227,15 +2504,24 @@ mod client_contract_tests {
 
     fn provider(base: &str, key: &str) -> ProviderCfg {
         ProviderCfg {
-            id: "fixture".into(), preset_id: None, label: "Loopback fixture".into(),
-            base_url: format!("{base}/v1/"), model: "fixture-model".into(), enabled: true,
-            requires_key: !key.is_empty(), api_key: key.into(), key_origin: key_origin(base),
+            id: "fixture".into(),
+            preset_id: None,
+            label: "Loopback fixture".into(),
+            base_url: format!("{base}/v1/"),
+            model: "fixture-model".into(),
+            enabled: true,
+            requires_key: !key.is_empty(),
+            api_key: key.into(),
+            key_origin: key_origin(base),
         }
     }
 
     fn success() -> Response {
-        Response::json(200, json!({"choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}],
-            "usage":{"prompt_tokens":12,"completion_tokens":5}}))
+        Response::json(
+            200,
+            json!({"choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}],
+            "usage":{"prompt_tokens":12,"completion_tokens":5}}),
+        )
     }
 
     #[tokio::test]
@@ -2264,33 +2550,61 @@ mod client_contract_tests {
     #[tokio::test]
     async fn json_mode_rejection_retries_actual_request_without_response_format() {
         bounded(async {
-            let server = Server::start(|_| vec![
-                Response::json(400, json!({"error":{"message":"response_format unsupported"}})), success(),
-            ]).await;
-            let result = call_provider(&provider(&server.base, ""), None, "hello").await
+            let server = Server::start(|_| {
+                vec![
+                    Response::json(
+                        400,
+                        json!({"error":{"message":"response_format unsupported"}}),
+                    ),
+                    success(),
+                ]
+            })
+            .await;
+            let result = call_provider(&provider(&server.base, ""), None, "hello")
+                .await
                 .unwrap_or_else(|e| panic!("JSON fallback failed: {}", e.message));
             assert_eq!(result.content, "{\"ok\":true}");
             let requests = server.finish().await;
             assert_eq!(requests.len(), 2);
-            assert_eq!(requests[0].json()["response_format"], json!({"type":"json_object"}));
+            assert_eq!(
+                requests[0].json()["response_format"],
+                json!({"type":"json_object"})
+            );
             let mut first = requests[0].json();
             first.as_object_mut().unwrap().remove("response_format");
             assert_eq!(requests[1].json(), first, "fallback changes only JSON mode");
             assert!(requests.iter().all(|r| r.header("authorization").is_none()));
-        }).await;
+        })
+        .await;
     }
 
     #[tokio::test]
     async fn http_errors_keep_status_body_and_retry_after() {
         bounded(async {
             for status in [401, 429, 503] {
-                let server = Server::start(|_| vec![Response {
-                    status, headers: vec![("Retry-After".into(), "31".into())],
-                    body: br#"{"error":{"message":"fixture failure"}}"#.to_vec(),
-                }]).await;
-                let result = chat_once(&provider(&server.base, "fixture-key"), None, "hi", false, 0.0, None).await;
+                let server = Server::start(|_| {
+                    vec![Response {
+                        status,
+                        headers: vec![("Retry-After".into(), "31".into())],
+                        body: br#"{"error":{"message":"fixture failure"}}"#.to_vec(),
+                    }]
+                })
+                .await;
+                let result = chat_once(
+                    &provider(&server.base, "fixture-key"),
+                    None,
+                    "hi",
+                    false,
+                    0.0,
+                    None,
+                )
+                .await;
                 match result {
-                    Err(ChatError::Http { status: actual, body, retry_after }) => {
+                    Err(ChatError::Http {
+                        status: actual,
+                        body,
+                        retry_after,
+                    }) => {
                         assert_eq!(actual, status);
                         assert!(body.contains("fixture failure"));
                         assert_eq!(retry_after, Some(31));
@@ -2299,28 +2613,47 @@ mod client_contract_tests {
                 }
                 assert_eq!(server.finish().await.len(), 1);
             }
-        }).await;
+        })
+        .await;
     }
 
     #[tokio::test]
     async fn quota_wait_is_not_retried_and_auth_failure_is_actionable() {
         bounded(async {
             for status in [401, 429] {
-                let server = Server::start(|_| vec![Response {
-                    status, headers: if status == 429 { vec![("Retry-After".into(), "31".into())] } else { vec![] },
-                    body: br#"{"error":{"message":"fixture failure"}}"#.to_vec(),
-                }]).await;
-                let result = call_provider(&provider(&server.base, "fixture-key"), None, "hi").await;
+                let server = Server::start(|_| {
+                    vec![Response {
+                        status,
+                        headers: if status == 429 {
+                            vec![("Retry-After".into(), "31".into())]
+                        } else {
+                            vec![]
+                        },
+                        body: br#"{"error":{"message":"fixture failure"}}"#.to_vec(),
+                    }]
+                })
+                .await;
+                let result =
+                    call_provider(&provider(&server.base, "fixture-key"), None, "hi").await;
                 match result {
                     Err(error) => {
                         assert!(error.http_failure);
-                        assert!(error.message.contains(if status == 401 { "API Key" } else { "已停止重试" }), "{}", error.message);
+                        assert!(
+                            error.message.contains(if status == 401 {
+                                "API Key"
+                            } else {
+                                "已停止重试"
+                            }),
+                            "{}",
+                            error.message
+                        );
                     }
                     Ok(_) => panic!("expected provider failure"),
                 }
                 assert_eq!(server.finish().await.len(), 1);
             }
-        }).await;
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -2345,17 +2678,24 @@ mod client_contract_tests {
     #[tokio::test]
     async fn transient_server_failure_retries_the_same_production_request() {
         bounded(async {
-            let server = Server::start(|_| vec![
-                Response::json(503, json!({"error":{"message":"temporarily unavailable"}})), success(),
-            ]).await;
-            let result = call_provider(&provider(&server.base, "fixture-key"), None, "hello").await
+            let server = Server::start(|_| {
+                vec![
+                    Response::json(503, json!({"error":{"message":"temporarily unavailable"}})),
+                    success(),
+                ]
+            })
+            .await;
+            let result = call_provider(&provider(&server.base, "fixture-key"), None, "hello")
+                .await
                 .unwrap_or_else(|e| panic!("transient retry failed: {}", e.message));
             assert_eq!(result.input_tokens, Some(12));
             let requests = server.finish().await;
             assert_eq!(requests.len(), 2);
             assert_eq!(requests[0].json(), requests[1].json());
-            assert!(requests.iter().all(|r| r.header("authorization") == Some("Bearer fixture-key")));
-        }).await;
+            assert!(requests
+                .iter()
+                .all(|r| r.header("authorization") == Some("Bearer fixture-key")));
+        })
+        .await;
     }
-
 }

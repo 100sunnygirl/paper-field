@@ -83,7 +83,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, 2026-10
         with:
-          components: clippy
+          components: clippy, rustfmt
           targets: ${{ matrix.target }}
 
       - name: Verify native Rust host
@@ -100,6 +100,10 @@ jobs:
           workspaces: src-tauri
           # The action also hashes the compiler and Cargo manifests/lockfile.
           key: ci-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Rust format check
+        if: matrix.os == 'windows-2022'
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 
       - name: Native Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}

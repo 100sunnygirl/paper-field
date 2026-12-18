@@ -29,7 +29,9 @@ fn lock_with_grace(file: &File, grace: Duration) -> Locked {
     loop {
         match file.try_lock() {
             Ok(()) => return Locked::Yes,
-            Err(TryLockError::WouldBlock) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100))
+            }
             Err(TryLockError::WouldBlock) => return Locked::Busy,
             Err(TryLockError::Error(err)) => {
                 eprintln!("[paper-field] 数据目录不支持文件锁（{err}），只靠单实例保护");
@@ -48,7 +50,12 @@ pub fn acquire(dir: &Path) -> bool {
     if std::fs::create_dir_all(dir).is_err() {
         return false;
     }
-    let Ok(file) = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("app.lock")) else {
+    let Ok(file) = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("app.lock"))
+    else {
         return false;
     };
     // 不支持加锁的文件系统不能把用户挡在自己的文库外面。
@@ -78,10 +85,21 @@ mod tests {
     fn second_handle_cannot_take_the_lock() {
         let dir = crate::test_util::unique_temp_dir("pf-instance");
         std::fs::create_dir_all(&dir).unwrap();
-        let first = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("app.lock")).unwrap();
+        let first = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("app.lock"))
+            .unwrap();
         first.try_lock().unwrap();
-        let second = OpenOptions::new().write(true).open(dir.join("app.lock")).unwrap();
-        assert!(second.try_lock().is_err(), "a second process must not get the library lock");
+        let second = OpenOptions::new()
+            .write(true)
+            .open(dir.join("app.lock"))
+            .unwrap();
+        assert!(
+            second.try_lock().is_err(),
+            "a second process must not get the library lock"
+        );
         drop(first);
         assert!(second.try_lock().is_ok());
     }
@@ -90,10 +108,21 @@ mod tests {
     fn waits_for_a_relaunching_process_to_let_go() {
         let dir = crate::test_util::unique_temp_dir("pf-instance-grace");
         std::fs::create_dir_all(&dir).unwrap();
-        let old = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("app.lock")).unwrap();
+        let old = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("app.lock"))
+            .unwrap();
         old.try_lock().unwrap();
-        let new = OpenOptions::new().write(true).open(dir.join("app.lock")).unwrap();
-        assert_eq!(lock_with_grace(&new, Duration::from_millis(200)), Locked::Busy);
+        let new = OpenOptions::new()
+            .write(true)
+            .open(dir.join("app.lock"))
+            .unwrap();
+        assert_eq!(
+            lock_with_grace(&new, Duration::from_millis(200)),
+            Locked::Busy
+        );
         let exiting = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
             drop(old);

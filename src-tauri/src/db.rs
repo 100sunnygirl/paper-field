@@ -14,7 +14,9 @@ use std::time::Duration;
 use libsqlite3_sys as ffi;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
+use sqlx::sqlite::{
+    SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePool, SqlitePoolOptions,
+};
 use sqlx::{Column, Decode, Row, Sqlite, TypeInfo, ValueRef};
 use tauri::{AppHandle, State};
 
@@ -39,12 +41,19 @@ impl Db {
             return Ok(pools.clone());
         }
         if !crate::instance::held() {
-            return Err(DbError::sql("另一个 Paper Field 正在使用这个文库，请先关闭它再打开"));
+            return Err(DbError::sql(
+                "另一个 Paper Field 正在使用这个文库，请先关闭它再打开",
+            ));
         }
-        if matches!(crate::restore::restore_status(), crate::restore::RestoreStatus::Stuck { .. }) {
+        if matches!(
+            crate::restore::restore_status(),
+            crate::restore::RestoreStatus::Stuck { .. }
+        ) {
             return Err(DbError::sql("上一次恢复没有完成，为保护数据暂不打开文库"));
         }
-        let path = crate::app_config_dir(app).map_err(DbError::sql)?.join(DB_FILE);
+        let path = crate::app_config_dir(app)
+            .map_err(DbError::sql)?
+            .join(DB_FILE);
         let pools = open_pools(&path).await?;
         *guard = Some(pools.clone());
         Ok(pools)
@@ -131,7 +140,9 @@ pub enum DbError {
 
 impl DbError {
     fn sql(message: impl Into<String>) -> Self {
-        DbError::Sql { message: message.into() }
+        DbError::Sql {
+            message: message.into(),
+        }
     }
 }
 
@@ -169,18 +180,26 @@ async fn open_pools(path: &Path) -> Result<Pools, DbError> {
         .min_connections(0)
         .idle_timeout(None)
         .max_lifetime(None)
-        .after_connect(|conn, _| Box::pin(async move { install_authorizer(conn, Role::Writer).await }))
+        .after_connect(|conn, _| {
+            Box::pin(async move { install_authorizer(conn, Role::Writer).await })
+        })
         .connect_with(base_options(path))
         .await?;
     let reader = open_reader(path).await?;
-    Ok(Pools { path: path.to_path_buf(), reader, writer })
+    Ok(Pools {
+        path: path.to_path_buf(),
+        reader,
+        writer,
+    })
 }
 
 async fn open_reader(path: &Path) -> Result<SqlitePool, DbError> {
     Ok(SqlitePoolOptions::new()
         .max_connections(4)
         .min_connections(0)
-        .after_connect(|conn, _| Box::pin(async move { install_authorizer(conn, Role::Reader).await }))
+        .after_connect(|conn, _| {
+            Box::pin(async move { install_authorizer(conn, Role::Reader).await })
+        })
         .connect_with(base_options(path))
         .await?)
 }
@@ -213,11 +232,17 @@ enum Role {
 async fn install_authorizer(conn: &mut SqliteConnection, role: Role) -> Result<(), sqlx::Error> {
     let mut handle = conn.lock_handle().await?;
     let db = handle.as_raw_handle().as_ptr();
-    let callback: unsafe extern "C" fn(*mut c_void, c_int, *const c_char, *const c_char, *const c_char, *const c_char) -> c_int =
-        match role {
-            Role::Reader => authorize_reader,
-            Role::Writer => authorize_writer,
-        };
+    let callback: unsafe extern "C" fn(
+        *mut c_void,
+        c_int,
+        *const c_char,
+        *const c_char,
+        *const c_char,
+        *const c_char,
+    ) -> c_int = match role {
+        Role::Reader => authorize_reader,
+        Role::Writer => authorize_writer,
+    };
     // SAFETY: db 是本连接的有效句柄，lock_handle 期间独占；回调不持有任何指针。
     let rc = unsafe { ffi::sqlite3_set_authorizer(db, Some(callback), ptr::null_mut()) };
     if rc != ffi::SQLITE_OK {
@@ -236,11 +261,15 @@ unsafe fn arg_str<'a>(p: *const c_char) -> Option<&'a str> {
 }
 
 fn pragma_allowed(name: Option<&str>, value: Option<&str>, role: Role) -> bool {
-    let Some(name) = name.map(str::to_ascii_lowercase) else { return false };
+    let Some(name) = name.map(str::to_ascii_lowercase) else {
+        return false;
+    };
     match name.as_str() {
         // 只读查询：表结构、版本号、日志模式
         "table_info" | "table_xinfo" | "index_list" => true,
-        "user_version" | "journal_mode" => value.is_none() || (role == Role::Writer && name == "user_version"),
+        "user_version" | "journal_mode" => {
+            value.is_none() || (role == Role::Writer && name == "user_version")
+        }
         "foreign_keys" | "wal_checkpoint" => role == Role::Writer,
         _ => false,
     }
@@ -276,7 +305,9 @@ unsafe extern "C" fn authorize_reader(
     _: *const c_char,
 ) -> c_int {
     match action {
-        ffi::SQLITE_SELECT | ffi::SQLITE_READ | ffi::SQLITE_FUNCTION | ffi::SQLITE_RECURSIVE => ffi::SQLITE_OK,
+        ffi::SQLITE_SELECT | ffi::SQLITE_READ | ffi::SQLITE_FUNCTION | ffi::SQLITE_RECURSIVE => {
+            ffi::SQLITE_OK
+        }
         ffi::SQLITE_PRAGMA => {
             if pragma_allowed(arg_str(arg1), arg_str(arg2), Role::Reader) {
                 ffi::SQLITE_OK
@@ -302,13 +333,19 @@ fn leading_keyword(sql: &str) -> String {
             break;
         }
     }
-    rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_uppercase()
+    rest.chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_uppercase()
 }
 
 /// 在本连接上预编译整段 SQL：必须恰好一条语句；读连接上还必须是只读语句。
 /// 授权回调在预编译时生效，被拒的语句在这里就报错。
 async fn vet(conn: &mut SqliteConnection, sql: &str, role: Role) -> Result<(), DbError> {
-    if matches!(leading_keyword(sql).as_str(), "VACUUM" | "ATTACH" | "DETACH") {
+    if matches!(
+        leading_keyword(sql).as_str(),
+        "VACUUM" | "ATTACH" | "DETACH"
+    ) {
         return Err(DbError::sql("不允许的语句"));
     }
     let mut handle = conn.lock_handle().await?;
@@ -327,7 +364,9 @@ async fn vet(conn: &mut SqliteConnection, sql: &str, role: Role) -> Result<(), D
             let remaining = c_int::try_from(end.offset_from(cursor)).unwrap_or(len);
             let rc = ffi::sqlite3_prepare_v2(db, cursor, remaining, &mut stmt, &mut tail);
             if rc != ffi::SQLITE_OK {
-                let message = CStr::from_ptr(ffi::sqlite3_errmsg(db)).to_string_lossy().into_owned();
+                let message = CStr::from_ptr(ffi::sqlite3_errmsg(db))
+                    .to_string_lossy()
+                    .into_owned();
                 return Err(DbError::sql(message));
             }
             if stmt.is_null() {
@@ -381,12 +420,22 @@ fn to_json(row: &sqlx::sqlite::SqliteRow) -> Result<Map<String, Value>, DbError>
             Value::Null
         } else {
             match raw.type_info().name() {
-                "INTEGER" | "NUMERIC" | "BOOLEAN" => {
-                    Value::from(<i64 as Decode<Sqlite>>::decode(raw).map_err(|e| DbError::sql(e.to_string()))?)
-                }
-                "REAL" => Value::from(<f64 as Decode<Sqlite>>::decode(raw).map_err(|e| DbError::sql(e.to_string()))?),
-                "BLOB" => Value::from(<Vec<u8> as Decode<Sqlite>>::decode(raw).map_err(|e| DbError::sql(e.to_string()))?),
-                _ => Value::from(<String as Decode<Sqlite>>::decode(raw).map_err(|e| DbError::sql(e.to_string()))?),
+                "INTEGER" | "NUMERIC" | "BOOLEAN" => Value::from(
+                    <i64 as Decode<Sqlite>>::decode(raw)
+                        .map_err(|e| DbError::sql(e.to_string()))?,
+                ),
+                "REAL" => Value::from(
+                    <f64 as Decode<Sqlite>>::decode(raw)
+                        .map_err(|e| DbError::sql(e.to_string()))?,
+                ),
+                "BLOB" => Value::from(
+                    <Vec<u8> as Decode<Sqlite>>::decode(raw)
+                        .map_err(|e| DbError::sql(e.to_string()))?,
+                ),
+                _ => Value::from(
+                    <String as Decode<Sqlite>>::decode(raw)
+                        .map_err(|e| DbError::sql(e.to_string()))?,
+                ),
             }
         };
         out.insert(column.name().to_string(), value);
@@ -394,10 +443,16 @@ fn to_json(row: &sqlx::sqlite::SqliteRow) -> Result<Map<String, Value>, DbError>
     Ok(out)
 }
 
-async fn select_on(pool: &SqlitePool, sql: &str, params: &[Value]) -> Result<Vec<Map<String, Value>>, DbError> {
+async fn select_on(
+    pool: &SqlitePool,
+    sql: &str,
+    params: &[Value],
+) -> Result<Vec<Map<String, Value>>, DbError> {
     let mut conn = pool.acquire().await?;
     vet(&mut conn, sql, Role::Reader).await?;
-    let rows = bind_all(sqlx::query(sql), params).fetch_all(&mut *conn).await?;
+    let rows = bind_all(sqlx::query(sql), params)
+        .fetch_all(&mut *conn)
+        .await?;
     rows.iter().map(to_json).collect()
 }
 
@@ -406,7 +461,10 @@ async fn execute_on(pool: &SqlitePool, sql: &str, params: &[Value]) -> Result<u6
     let mut conn = pool.acquire().await?;
     end_stray_transaction(&mut conn).await?;
     vet(&mut conn, sql, Role::Writer).await?;
-    Ok(bind_all(sqlx::query(sql), params).execute(&mut *conn).await?.rows_affected())
+    Ok(bind_all(sqlx::query(sql), params)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected())
 }
 
 async fn batch_on(pool: &SqlitePool, steps: &[Step]) -> Result<Vec<u64>, DbError> {
@@ -417,7 +475,10 @@ async fn batch_on(pool: &SqlitePool, steps: &[Step]) -> Result<Vec<u64>, DbError
     for (index, step) in steps.iter().enumerate() {
         let result = async {
             vet(&mut conn, &step.sql, Role::Writer).await?;
-            let rows = bind_all(sqlx::query(&step.sql), &step.params).execute(&mut *conn).await?.rows_affected();
+            let rows = bind_all(sqlx::query(&step.sql), &step.params)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected();
             if step.expect.accepts(rows) {
                 Ok(rows)
             } else {
@@ -452,13 +513,22 @@ pub async fn db_select(
 }
 
 #[tauri::command]
-pub async fn db_execute(app: AppHandle, db: State<'_, Db>, sql: String, params: Vec<Value>) -> Result<u64, DbError> {
+pub async fn db_execute(
+    app: AppHandle,
+    db: State<'_, Db>,
+    sql: String,
+    params: Vec<Value>,
+) -> Result<u64, DbError> {
     let pools = db.pools(&app).await?;
     db.execute(&pools, &sql, &params).await
 }
 
 #[tauri::command]
-pub async fn db_batch(app: AppHandle, db: State<'_, Db>, steps: Vec<Step>) -> Result<Vec<u64>, DbError> {
+pub async fn db_batch(
+    app: AppHandle,
+    db: State<'_, Db>,
+    steps: Vec<Step>,
+) -> Result<Vec<u64>, DbError> {
     let pools = db.pools(&app).await?;
     db.batch(&pools, &steps).await
 }
@@ -480,27 +550,48 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(DB_FILE);
         let pools = open_pools(&path).await.unwrap();
-        execute_on(&pools.writer, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT, n REAL)", &[]).await.unwrap();
+        execute_on(
+            &pools.writer,
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT, n REAL)",
+            &[],
+        )
+        .await
+        .unwrap();
         (dir, pools)
     }
 
     fn step(sql: &str, params: Vec<Value>, expect: Expect) -> Step {
-        Step { sql: sql.into(), params, expect }
+        Step {
+            sql: sql.into(),
+            params,
+            expect,
+        }
     }
 
     #[tokio::test]
     async fn execute_reports_rows_and_select_returns_typed_json() {
         let (_dir, p) = pools("rows").await;
-        let n = execute_on(&p.writer, "INSERT INTO t (v, n) VALUES (?, ?), (?, ?)", &[json!("a"), json!(1.5), json!(null), json!(2)])
+        let n = execute_on(
+            &p.writer,
+            "INSERT INTO t (v, n) VALUES (?, ?), (?, ?)",
+            &[json!("a"), json!(1.5), json!(null), json!(2)],
+        )
+        .await
+        .unwrap();
+        assert_eq!(n, 2);
+        let rows = select_on(&p.reader, "SELECT id, v, n FROM t ORDER BY id", &[])
             .await
             .unwrap();
-        assert_eq!(n, 2);
-        let rows = select_on(&p.reader, "SELECT id, v, n FROM t ORDER BY id", &[]).await.unwrap();
         assert_eq!(rows[0]["v"], json!("a"));
         assert_eq!(rows[0]["n"], json!(1.5));
         assert_eq!(rows[1]["v"], Value::Null);
         assert_eq!(rows[0]["id"], json!(1));
-        assert_eq!(execute_on(&p.writer, "UPDATE t SET v = 'x' WHERE v = 'missing'", &[]).await.unwrap(), 0);
+        assert_eq!(
+            execute_on(&p.writer, "UPDATE t SET v = 'x' WHERE v = 'missing'", &[])
+                .await
+                .unwrap(),
+            0
+        );
     }
 
     #[tokio::test]
@@ -516,10 +607,17 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err, DbError::Conflict { step: 1 });
-        let rows = select_on(&p.reader, "SELECT count(*) AS c FROM t", &[]).await.unwrap();
+        let rows = select_on(&p.reader, "SELECT count(*) AS c FROM t", &[])
+            .await
+            .unwrap();
         assert_eq!(rows[0]["c"], json!(0));
         // 回滚后连接仍可用
-        let ok = batch_on(&p.writer, &[step("INSERT INTO t (v) VALUES ('a')", vec![], Expect::One)]).await.unwrap();
+        let ok = batch_on(
+            &p.writer,
+            &[step("INSERT INTO t (v) VALUES ('a')", vec![], Expect::One)],
+        )
+        .await
+        .unwrap();
         assert_eq!(ok, vec![1]);
     }
 
@@ -528,12 +626,17 @@ mod tests {
         let (_dir, p) = pools("sqlerr").await;
         let err = batch_on(
             &p.writer,
-            &[step("INSERT INTO t (v) VALUES ('a')", vec![], Expect::Any), step("INSERT INTO nope VALUES (1)", vec![], Expect::Any)],
+            &[
+                step("INSERT INTO t (v) VALUES ('a')", vec![], Expect::Any),
+                step("INSERT INTO nope VALUES (1)", vec![], Expect::Any),
+            ],
         )
         .await
         .unwrap_err();
         assert!(matches!(err, DbError::Sql { .. }));
-        let rows = select_on(&p.reader, "SELECT count(*) AS c FROM t", &[]).await.unwrap();
+        let rows = select_on(&p.reader, "SELECT count(*) AS c FROM t", &[])
+            .await
+            .unwrap();
         assert_eq!(rows[0]["c"], json!(0));
     }
 
@@ -550,9 +653,17 @@ mod tests {
         )
         .await;
         assert!(err.is_err());
-        let v = select_on(&p.reader, "PRAGMA user_version", &[]).await.unwrap();
+        let v = select_on(&p.reader, "PRAGMA user_version", &[])
+            .await
+            .unwrap();
         assert_eq!(v[0]["user_version"], json!(0));
-        let cols = select_on(&p.reader, "SELECT name FROM pragma_table_info('t') WHERE name = 'extra'", &[]).await.unwrap();
+        let cols = select_on(
+            &p.reader,
+            "SELECT name FROM pragma_table_info('t') WHERE name = 'extra'",
+            &[],
+        )
+        .await
+        .unwrap();
         assert!(cols.is_empty());
     }
 
@@ -568,24 +679,52 @@ mod tests {
             format!("/* c */ vacuum into '{outside_sql}'"),
             "PRAGMA writable_schema = 1".to_string(),
         ] {
-            assert!(execute_on(&p.writer, &sql, &[]).await.is_err(), "writer must reject: {sql}");
+            assert!(
+                execute_on(&p.writer, &sql, &[]).await.is_err(),
+                "writer must reject: {sql}"
+            );
         }
-        assert!(select_on(&p.reader, &format!("SELECT 1; VACUUM INTO '{outside_sql}'"), &[]).await.is_err());
+        assert!(select_on(
+            &p.reader,
+            &format!("SELECT 1; VACUUM INTO '{outside_sql}'"),
+            &[]
+        )
+        .await
+        .is_err());
         assert!(!outside.exists());
         // 尾随分号与注释不算第二条语句
-        assert_eq!(execute_on(&p.writer, "INSERT INTO t (v) VALUES ('a'); -- note", &[]).await.unwrap(), 1);
+        assert_eq!(
+            execute_on(&p.writer, "INSERT INTO t (v) VALUES ('a'); -- note", &[])
+                .await
+                .unwrap(),
+            1
+        );
     }
 
     #[tokio::test]
     async fn reader_cannot_write() {
         let (_dir, p) = pools("reader").await;
-        for sql in ["INSERT INTO t (v) VALUES ('a')", "DELETE FROM t", "CREATE TABLE x (a)", "PRAGMA user_version = 3"] {
-            assert!(select_on(&p.reader, sql, &[]).await.is_err(), "reader must reject: {sql}");
+        for sql in [
+            "INSERT INTO t (v) VALUES ('a')",
+            "DELETE FROM t",
+            "CREATE TABLE x (a)",
+            "PRAGMA user_version = 3",
+        ] {
+            assert!(
+                select_on(&p.reader, sql, &[]).await.is_err(),
+                "reader must reject: {sql}"
+            );
         }
         assert!(select_on(&p.reader, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3) SELECT count(*) AS n FROM c", &[])
             .await
             .is_ok());
-        assert!(select_on(&p.reader, "SELECT json_extract('{\"a\":1}', '$.a') AS a", &[]).await.is_ok());
+        assert!(select_on(
+            &p.reader,
+            "SELECT json_extract('{\"a\":1}', '$.a') AS a",
+            &[]
+        )
+        .await
+        .is_ok());
     }
 
     #[tokio::test]
@@ -598,26 +737,49 @@ mod tests {
         )
         .await
         .unwrap();
-        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('x')", &[]).await.unwrap();
+        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('x')", &[])
+            .await
+            .unwrap();
         let rows = select_on(&p.reader, "SELECT v FROM t", &[]).await.unwrap();
         assert_eq!(rows[0]["v"], json!("set"));
-        execute_on(&p.writer, "PRAGMA wal_checkpoint(FULL)", &[]).await.unwrap();
-        execute_on(&p.writer, "PRAGMA foreign_keys = ON", &[]).await.unwrap();
+        execute_on(&p.writer, "PRAGMA wal_checkpoint(FULL)", &[])
+            .await
+            .unwrap();
+        execute_on(&p.writer, "PRAGMA foreign_keys = ON", &[])
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
     async fn readers_see_new_columns_after_a_schema_batch() {
         let (_dir, p) = pools("schema").await;
-        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('a')", &[]).await.unwrap();
+        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('a')", &[])
+            .await
+            .unwrap();
         let db = Db::default();
         *db.pools.lock().await = Some(p.clone());
         // 让读连接先载入旧表结构
-        select_on(&p.reader, "SELECT name FROM pragma_table_info('t') WHERE name = 'extra'", &[]).await.unwrap();
-        db.batch(&p, &[step("ALTER TABLE t ADD COLUMN extra TEXT NOT NULL DEFAULT 'e'", vec![], Expect::Any)])
+        select_on(
+            &p.reader,
+            "SELECT name FROM pragma_table_info('t') WHERE name = 'extra'",
+            &[],
+        )
+        .await
+        .unwrap();
+        db.batch(
+            &p,
+            &[step(
+                "ALTER TABLE t ADD COLUMN extra TEXT NOT NULL DEFAULT 'e'",
+                vec![],
+                Expect::Any,
+            )],
+        )
+        .await
+        .unwrap();
+        let reader = db.pools.lock().await.as_ref().unwrap().reader.clone();
+        let rows = select_on(&reader, "SELECT * FROM t WHERE v = ?", &[json!("a")])
             .await
             .unwrap();
-        let reader = db.pools.lock().await.as_ref().unwrap().reader.clone();
-        let rows = select_on(&reader, "SELECT * FROM t WHERE v = ?", &[json!("a")]).await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["extra"], json!("e"));
     }
@@ -627,13 +789,32 @@ mod tests {
         let (_dir, p) = pools("stray").await;
         {
             let mut conn = p.writer.acquire().await.unwrap();
-            sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await.unwrap();
-            sqlx::query("INSERT INTO t (v) VALUES ('lost')").execute(&mut *conn).await.unwrap();
+            sqlx::query("BEGIN IMMEDIATE")
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO t (v) VALUES ('lost')")
+                .execute(&mut *conn)
+                .await
+                .unwrap();
             // 不提交、不回滚就把连接还回池里
         }
-        batch_on(&p.writer, &[step("INSERT INTO t (v) VALUES ('kept')", vec![], Expect::One)]).await.unwrap();
-        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('also')", &[]).await.unwrap();
-        let rows = select_on(&p.reader, "SELECT v FROM t ORDER BY id", &[]).await.unwrap();
+        batch_on(
+            &p.writer,
+            &[step(
+                "INSERT INTO t (v) VALUES ('kept')",
+                vec![],
+                Expect::One,
+            )],
+        )
+        .await
+        .unwrap();
+        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('also')", &[])
+            .await
+            .unwrap();
+        let rows = select_on(&p.reader, "SELECT v FROM t ORDER BY id", &[])
+            .await
+            .unwrap();
         let values: Vec<_> = rows.iter().map(|row| row["v"].clone()).collect();
         assert_eq!(values, vec![json!("kept"), json!("also")]);
     }
@@ -644,7 +825,10 @@ mod tests {
         assert_eq!(leading_keyword("SELECT 1"), "SELECT");
         assert_eq!(leading_keyword("/* unterminated"), "");
         assert_eq!(leading_keyword(";VACUUM INTO 'x'"), "VACUUM");
-        assert_eq!(leading_keyword(" ; ;\n-- c\n; /* d */ ;attach 'x' AS y"), "ATTACH");
+        assert_eq!(
+            leading_keyword(" ; ;\n-- c\n; /* d */ ;attach 'x' AS y"),
+            "ATTACH"
+        );
     }
 
     #[tokio::test]
@@ -662,8 +846,15 @@ mod tests {
             ";DETACH DATABASE evil".to_string(),
         ] {
             let err = execute_on(&p.writer, &sql, &[]).await.unwrap_err();
-            assert_eq!(err, DbError::sql("不允许的语句"), "writer must reject: {sql}");
-            assert!(select_on(&p.reader, &sql, &[]).await.is_err(), "reader must reject: {sql}");
+            assert_eq!(
+                err,
+                DbError::sql("不允许的语句"),
+                "writer must reject: {sql}"
+            );
+            assert!(
+                select_on(&p.reader, &sql, &[]).await.is_err(),
+                "reader must reject: {sql}"
+            );
         }
         assert!(!outside.exists());
     }

@@ -1107,7 +1107,8 @@ pub(crate) fn is_forbidden(ip: std::net::IpAddr) -> bool {
                     return is_forbidden(IpAddr::V4(v4));
                 }
             }
-            let embedded = |hi: u16, lo: u16| std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
+            let embedded =
+                |hi: u16, lo: u16| std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
             // 64:ff9b::/96 well-known NAT64: the gateway dials the embedded IPv4
             if seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
                 return is_forbidden(IpAddr::V4(embedded(seg[6], seg[7])));
@@ -1139,9 +1140,16 @@ pub enum Reach {
 
 /// Mirrors reqwest's env-based proxy detection (system-proxy feature is off).
 pub(crate) fn proxy_configured() -> bool {
-    ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]
-        .iter()
-        .any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
+    [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ]
+    .iter()
+    .any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
 }
 
 pub(crate) enum Resolved {
@@ -1166,7 +1174,10 @@ async fn check_target(
 /// Name resolver; injectable so tests can point a name anywhere without DNS.
 pub(crate) type Resolver = fn(String, u16) -> std::io::Result<Vec<std::net::SocketAddr>>;
 
-pub(crate) fn system_resolve(host: String, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+pub(crate) fn system_resolve(
+    host: String,
+    port: u16,
+) -> std::io::Result<Vec<std::net::SocketAddr>> {
     use std::net::ToSocketAddrs as _;
     Ok((host.as_str(), port).to_socket_addrs()?.collect())
 }
@@ -1179,7 +1190,10 @@ pub(crate) async fn check_target_with(
 ) -> Option<Resolved> {
     let port = url.port_or_known_default()?;
     let host = url.host_str()?;
-    let literal = host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>();
+    let literal = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<std::net::IpAddr>();
     let addrs: Vec<std::net::SocketAddr> = match literal {
         Ok(ip) => vec![(ip, port).into()],
         Err(_) => {
@@ -1229,7 +1243,10 @@ async fn probe_with(url: &str, proxied: bool, forbidden: fn(std::net::IpAddr) ->
         match target {
             Resolved::Pinned(addr) => {
                 builder = builder.no_proxy();
-                if let Some(d) = current.host_str().filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('[')) {
+                if let Some(d) = current
+                    .host_str()
+                    .filter(|h| h.parse::<std::net::IpAddr>().is_err() && !h.starts_with('['))
+                {
                     builder = builder.resolve(d, addr);
                 }
             }
@@ -1239,9 +1256,17 @@ async fn probe_with(url: &str, proxied: bool, forbidden: fn(std::net::IpAddr) ->
             return Reach::Unknown;
         };
         let mut response = client.head(current.clone()).send().await.ok();
-        if !response.as_ref().is_some_and(|r| r.status().is_success() || r.status().is_redirection()) {
+        if !response
+            .as_ref()
+            .is_some_and(|r| r.status().is_success() || r.status().is_redirection())
+        {
             // many servers reject HEAD; ask with GET before judging
-            response = client.get(current.clone()).header("Range", "bytes=0-0").send().await.ok();
+            response = client
+                .get(current.clone())
+                .header("Range", "bytes=0-0")
+                .send()
+                .await
+                .ok();
         }
         let Some(response) = response else {
             return Reach::Unknown;
@@ -2050,25 +2075,43 @@ mod tests {
         #[tokio::test]
         async fn tester_ssrf_ipv4_loopback_rejected() {
             let p = serve("127.0.0.1:0", OK).unwrap();
-            assert!(!url_reachable(&format!("http://127.0.0.1:{p}/")).await, "loopback probed");
+            assert!(
+                !url_reachable(&format!("http://127.0.0.1:{p}/")).await,
+                "loopback probed"
+            );
         }
 
         #[tokio::test]
         async fn tester_ssrf_localhost_name_rejected() {
             let p = serve("127.0.0.1:0", OK).unwrap();
-            assert!(!url_reachable(&format!("http://localhost:{p}/")).await, "localhost probed");
+            assert!(
+                !url_reachable(&format!("http://localhost:{p}/")).await,
+                "localhost probed"
+            );
         }
 
         #[tokio::test]
         async fn tester_ssrf_ipv6_loopback_rejected() {
-            let Some(p) = serve("[::1]:0", OK) else { eprintln!("no ipv6, skip"); return };
-            assert!(!url_reachable(&format!("http://[::1]:{p}/")).await, "[::1] probed");
+            let Some(p) = serve("[::1]:0", OK) else {
+                eprintln!("no ipv6, skip");
+                return;
+            };
+            assert!(
+                !url_reachable(&format!("http://[::1]:{p}/")).await,
+                "[::1] probed"
+            );
         }
 
         #[tokio::test]
         async fn tester_ssrf_ipv4_mapped_v6_rejected() {
-            let Some(p) = serve("[::]:0", OK) else { eprintln!("no ipv6, skip"); return };
-            assert!(!url_reachable(&format!("http://[::ffff:127.0.0.1]:{p}/")).await, "mapped probed");
+            let Some(p) = serve("[::]:0", OK) else {
+                eprintln!("no ipv6, skip");
+                return;
+            };
+            assert!(
+                !url_reachable(&format!("http://[::ffff:127.0.0.1]:{p}/")).await,
+                "mapped probed"
+            );
         }
 
         #[tokio::test]
@@ -2088,25 +2131,69 @@ mod tests {
         // shows the address was refused up front, not just timed out.
         #[tokio::test]
         async fn tester_ssrf_private_and_metadata_rejected_without_connecting() {
-            for u in ["http://10.0.0.1/", "http://169.254.169.254/latest/meta-data/", "http://192.168.1.1/"] {
+            for u in [
+                "http://10.0.0.1/",
+                "http://169.254.169.254/latest/meta-data/",
+                "http://192.168.1.1/",
+            ] {
                 let t = std::time::Instant::now();
                 assert!(!url_reachable(u).await, "{u}");
-                assert!(t.elapsed() < std::time::Duration::from_secs(1), "{u} was dialed ({:?})", t.elapsed());
+                assert!(
+                    t.elapsed() < std::time::Duration::from_secs(1),
+                    "{u} was dialed ({:?})",
+                    t.elapsed()
+                );
             }
         }
     }
 
     #[test]
     fn is_forbidden_covers_internal_ranges() {
-        for ip in ["127.0.0.1", "10.0.0.1", "172.16.5.4", "192.168.1.1", "169.254.169.254", "0.0.0.0",
-                   "100.64.0.1", "255.255.255.255", "224.0.0.1", "::1", "::", "fc00::1", "fd12::1",
-                   "fe80::1", "::ffff:127.0.0.1", "::127.0.0.1", "::10.0.0.1", "::ffff:10.0.0.1", "64:ff9b::a00:1",
-                   "192.0.0.1", "192.0.0.170", "fec0::1", "feff::1", "2002:7f00:1::", "2002:a9fe:a9fe::1",
-                   "2002:c0a8:101:1::1", "64:ff9b::127.0.0.1", "64:ff9b::169.254.169.254", "64:ff9b:1::808:808"] {
+        for ip in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.5.4",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "255.255.255.255",
+            "224.0.0.1",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::127.0.0.1",
+            "::10.0.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::a00:1",
+            "192.0.0.1",
+            "192.0.0.170",
+            "fec0::1",
+            "feff::1",
+            "2002:7f00:1::",
+            "2002:a9fe:a9fe::1",
+            "2002:c0a8:101:1::1",
+            "64:ff9b::127.0.0.1",
+            "64:ff9b::169.254.169.254",
+            "64:ff9b:1::808:808",
+        ] {
             assert!(is_forbidden(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8", "::8.8.8.8",
-                   "192.0.1.1", "191.255.255.255", "2002:808:808::1", "64:ff9b::8.8.8.8", "fe7f::1"] {
+        for ip in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "2606:4700:4700::1111",
+            "::ffff:8.8.8.8",
+            "::8.8.8.8",
+            "192.0.1.1",
+            "191.255.255.255",
+            "2002:808:808::1",
+            "64:ff9b::8.8.8.8",
+            "fe7f::1",
+        ] {
             assert!(!is_forbidden(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -2134,45 +2221,86 @@ mod tests {
 
         #[tokio::test]
         async fn definite_404_and_410_are_unreachable() {
-            for r in ["HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                      "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"] {
+            for r in [
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ] {
                 let p = serve(r);
-                assert_eq!(probe_with(&format!("http://127.0.0.1:{p}/"), false, allow_all).await, Reach::Unreachable);
+                assert_eq!(
+                    probe_with(&format!("http://127.0.0.1:{p}/"), false, allow_all).await,
+                    Reach::Unreachable
+                );
             }
         }
 
         #[tokio::test]
         async fn server_errors_and_refused_connections_are_unknown() {
             let p = serve("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            assert_eq!(probe_with(&format!("http://127.0.0.1:{p}/"), false, allow_all).await, Reach::Unknown);
-            let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            assert_eq!(probe_with(&format!("http://127.0.0.1:{closed}/"), false, allow_all).await, Reach::Unknown);
+            assert_eq!(
+                probe_with(&format!("http://127.0.0.1:{p}/"), false, allow_all).await,
+                Reach::Unknown
+            );
+            let closed = TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            assert_eq!(
+                probe_with(&format!("http://127.0.0.1:{closed}/"), false, allow_all).await,
+                Reach::Unknown
+            );
         }
 
         #[tokio::test]
         async fn dns_failure_is_unknown_not_unreachable() {
-            assert_eq!(probe_with("http://no-such-host.invalid/", false, is_forbidden).await, Reach::Unknown);
+            assert_eq!(
+                probe_with("http://no-such-host.invalid/", false, is_forbidden).await,
+                Reach::Unknown
+            );
         }
 
         #[tokio::test]
         async fn forbidden_target_is_unknown_so_link_is_kept() {
-            assert_eq!(probe_with("http://10.0.0.1/", false, is_forbidden).await, Reach::Unknown);
+            assert_eq!(
+                probe_with("http://10.0.0.1/", false, is_forbidden).await,
+                Reach::Unknown
+            );
         }
 
         #[tokio::test]
         async fn with_proxy_internal_literals_and_names_are_still_refused_without_dialing() {
-            for u in ["http://10.0.0.1/", "http://169.254.169.254/", "http://[::1]/", "http://localhost/"] {
+            for u in [
+                "http://10.0.0.1/",
+                "http://169.254.169.254/",
+                "http://[::1]/",
+                "http://localhost/",
+            ] {
                 let t = std::time::Instant::now();
-                assert_eq!(probe_with(u, true, is_forbidden).await, Reach::Unknown, "{u}");
-                assert!(t.elapsed() < std::time::Duration::from_secs(1), "{u} dialed");
+                assert_eq!(
+                    probe_with(u, true, is_forbidden).await,
+                    Reach::Unknown,
+                    "{u}"
+                );
+                assert!(
+                    t.elapsed() < std::time::Duration::from_secs(1),
+                    "{u} dialed"
+                );
             }
         }
 
         #[test]
         fn proxy_env_is_detected() {
             // read-only check of the detector's key list; no env mutation (tests run in parallel)
-            let any = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]
-                .iter().any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()));
+            let any = [
+                "HTTPS_PROXY",
+                "https_proxy",
+                "HTTP_PROXY",
+                "http_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+            ]
+            .iter()
+            .any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()));
             assert_eq!(proxy_configured(), any);
         }
     }

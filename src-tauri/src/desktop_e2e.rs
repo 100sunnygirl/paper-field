@@ -12,16 +12,26 @@ fn validate_root(root: &Path, temporary: &Path) -> Result<PathBuf, String> {
     let canonical = dunce::canonicalize(root).map_err(|err| err.to_string())?;
     let temporary = dunce::canonicalize(temporary).map_err(|err| err.to_string())?;
     if !canonical.starts_with(&temporary)
-        || !canonical.file_name().and_then(|s| s.to_str()).is_some_and(|s| s.starts_with("paper-field-e2e-"))
-        || !matches!(fs::read_to_string(canonical.join(".paper-field-e2e")).as_deref(), Ok(MARKER))
+        || !canonical
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with("paper-field-e2e-"))
+        || !matches!(
+            fs::read_to_string(canonical.join(".paper-field-e2e")).as_deref(),
+            Ok(MARKER)
+        )
     {
-        return Err("PF_E2E_ROOT must be a marked paper-field-e2e-* directory inside the OS temp directory".into());
+        return Err(
+            "PF_E2E_ROOT must be a marked paper-field-e2e-* directory inside the OS temp directory"
+                .into(),
+        );
     }
     Ok(canonical)
 }
 
 fn root() -> Result<PathBuf, String> {
-    let root = std::env::var_os("PF_E2E_ROOT").ok_or("PF_E2E_ROOT is required for desktop-e2e binaries")?;
+    let root = std::env::var_os("PF_E2E_ROOT")
+        .ok_or("PF_E2E_ROOT is required for desktop-e2e binaries")?;
     validate_root(Path::new(&root), &std::env::temp_dir())
 }
 
@@ -38,7 +48,9 @@ pub(crate) fn profile_dir() -> Result<PathBuf, String> {
 pub(crate) fn fixture_pdf() -> Result<PathBuf, String> {
     let root = root()?;
     let fixture = root.join("smoke.pdf");
-    if !fixture.is_file() || dunce::canonicalize(&fixture).map_err(|err| err.to_string())? != fixture {
+    if !fixture.is_file()
+        || dunce::canonicalize(&fixture).map_err(|err| err.to_string())? != fixture
+    {
         return Err("desktop-e2e requires a regular, non-symlink smoke.pdf in its root".into());
     }
     // The caller still applies the production canonical-PDF validation and grants.
@@ -46,7 +58,8 @@ pub(crate) fn fixture_pdf() -> Result<PathBuf, String> {
 }
 
 pub(crate) fn record_process() -> Result<(), String> {
-    fs::write(root()?.join("process-id"), std::process::id().to_string()).map_err(|err| err.to_string())
+    fs::write(root()?.join("process-id"), std::process::id().to_string())
+        .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]
@@ -60,7 +73,10 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         assert!(validate_root(&root, &temp).is_err());
         fs::write(root.join(".paper-field-e2e"), MARKER).unwrap();
-        assert_eq!(validate_root(&root, &temp).unwrap(), dunce::canonicalize(&root).unwrap());
+        assert_eq!(
+            validate_root(&root, &temp).unwrap(),
+            dunce::canonicalize(&root).unwrap()
+        );
         let other = temp.join("other");
         fs::create_dir_all(&other).unwrap();
         assert!(validate_root(&root, &other).is_err());
