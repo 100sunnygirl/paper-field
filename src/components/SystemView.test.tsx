@@ -1272,6 +1272,22 @@ describe("SystemView · 未保存修改拦截与草稿保留", () => {
     expect(localStorage.getItem("paper-field.settings-draft.llm")).toBeNull();
   });
 
+  it("MinerU 与文献库的非敏感草稿在重新进入设置页后恢复", () => {
+    useField.setState({ mineru: mineruState() });
+    const { unmount } = render(<SystemView />);
+    const openSsh = () => {
+      const ssh = screen.getByRole("region", { name: "SSH 远程" });
+      fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
+      return within(ssh).getByLabelText("主机");
+    };
+    fireEvent.change(openSsh(), { target: { value: "draft-host" } });
+    fireEvent.change(screen.getByLabelText("联系邮箱"), { target: { value: "draft@example.com" } });
+    unmount();
+    render(<SystemView />);
+    expect(openSsh()).toHaveValue("draft-host");
+    expect(screen.getByLabelText("联系邮箱")).toHaveValue("draft@example.com");
+  });
+
   it("MinerU 与文献库表单也注册守卫：改脏后离开被拦下", async () => {
     useField.setState({
       mode: "system",

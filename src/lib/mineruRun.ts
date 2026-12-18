@@ -5,6 +5,7 @@ import {
   mineruSubmit,
   type MineruSettingsV2,
 } from "./mineru";
+import { ConflictError } from "./engine";
 import type { MineruProviderKind } from "./types";
 import {
   beginBatchItem,
@@ -345,7 +346,10 @@ async function processOne(
 ): Promise<BatchItemResult> {
   const paper = await repo.getPaper(paperId);
   if (!paper?.pdfPath) return "skip";
-  if (batchId !== undefined && dequeued.has(queueKey(batchId, paperId))) return "cancelled";
+  if (batchId !== undefined && dequeued.has(queueKey(batchId, paperId))) {
+    await repo.setMineruState(paperId, { status: "cancelled" });
+    return "cancelled";
+  }
   if (paper.mineruStatus === "done" && paper.parsedMarkdown.trim()) {
     if (host.autoMeta !== false) enqueueMeta(async () => void (await autoPrepare(host, paperId)));
     return "ok";
@@ -453,7 +457,11 @@ async function processOne(
       newProvider = provider;
       return (await commitParseSuccess(ctx, markdown)) ? "done" : "cancelled";
     },
-  );
+  ).catch((err: unknown) => {
+    // 认领作业时论文已被删除：只取消本篇，不中断整批。
+    if (err instanceof ConflictError) return { outcome: "cancelled" as const, error: null };
+    throw err;
+  });
   await host.refresh();
   if (hadPrevFulltext) {
     if (result.outcome === "done" && newMarkdown) {

@@ -8,10 +8,11 @@ Its stable aggregate check is **CI Gate**.
 
 | Job | Runner | What it checks |
 | --- | --- | --- |
-| Frontend | `ubuntu-24.04` | `npm ci`, Vitest unit tests, TypeScript checking and Vite build |
-| Rust (Windows x64) | `windows-2022` | `cargo fmt --check` (once, here), native `x86_64-pc-windows-msvc` tests and string-slice lint |
-| Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests and string-slice lint |
-| Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests and string-slice lint |
+| Frontend | `ubuntu-24.04` | `npm ci`, ESLint hook rules, Vitest unit tests, TypeScript checking and Vite build |
+| Browser journeys | `ubuntu-24.04` | `npm run verify -- all` in Chromium; uploads screenshots and traces |
+| Rust (Windows x64) | `windows-2022` | `cargo fmt --check` (once, here), native `x86_64-pc-windows-msvc` tests, string-slice and dead-code lint |
+| Rust (macOS arm64) | `macos-15` | Native `aarch64-apple-darwin` tests, string-slice and dead-code lint |
+| Rust (macOS Intel) | `macos-15-intel` | Native `x86_64-apple-darwin` tests, string-slice and dead-code lint |
 
 The frontend is built once within this workflow. Its real `dist` artifact is
 passed to each Rust job for the Tauri context; Rust jobs do not install Node or
@@ -21,9 +22,9 @@ native tests; cross-compilation alone is not execution coverage.
 
 Node 24 follows the existing Desktop workflow. Rust is pinned to one version in
 `rust-toolchain.toml` (with clippy, rustfmt and the three targets), so CI, the
-native smoke and release builds all use the same compiler; bump it there by hand. The
-existing clippy scope is retained: `--all-targets -- -A clippy::all -D
-clippy::string_slice`, not a new all-warnings policy. Cargo uses `--locked`.
+native smoke and release builds all use the same compiler; bump it there by hand.
+The clippy scope is `--all-targets -- -A clippy::all -D clippy::string_slice
+-D dead_code -D unused_imports`, not an all-warnings policy. Cargo uses `--locked`.
 Frontend caching is keyed by setup-node's OS/architecture and package lock;
 Rust caching separates OS, architecture, target, compiler and Cargo lock inputs.
 Actions are pinned to the same full commit SHAs used by Desktop. Permissions
@@ -32,7 +33,7 @@ new runs cancel obsolete runs for the same ref. Matrix fail-fast is disabled
 so one platform failure does not hide the other platform results.
 
 `CI Gate` runs even after a dependency failure and accepts only `success` from
-both Frontend and the complete Rust matrix. Failed, canceled, or skipped
+Frontend, Browser journeys and the complete Rust matrix. Failed, canceled, or skipped
 prerequisites do not pass. A canceled workflow itself is not a successful gate.
 Keep this job name stable when configuring branch protection. Adding this file
 **does not change branch protection**; only adopt this check after it has run
@@ -55,7 +56,9 @@ successfully, and do not remove existing required checks prematurely.
   NSIS install on Windows, `.dmg` copy on Apple-silicon and Intel macOS) and
   check that the app is still running 20 seconds after launch. Native dialogs,
   updater behavior and interactive keychain access remain untested.
-- Frontend tests run in Vitest, not a real desktop webview. Native Rust unit and
+  `native-smoke.yml` covers the real Tauri webview, SQLite persistence and
+  process restart.
+- Frontend tests run in Vitest and Chromium, not a real desktop webview. Native Rust unit and
   local mock HTTP tests do not prove a real provider is available or compatible.
 - Optional live-provider tests are **not enabled**. PR validation must not need
   API keys, paid services, or external provider uptime. A future opt-in live
@@ -66,11 +69,14 @@ successfully, and do not remove existing required checks prematurely.
 
 ```sh
 npm ci
+npm run lint
 npm test
 npm run build
 cargo fmt --manifest-path src-tauri/Cargo.toml --all --check   # drop --check to fix the formatting
+npx playwright install chromium
+npm run verify -- all
 cargo test --locked --manifest-path src-tauri/Cargo.toml
-cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -A clippy::all -D clippy::string_slice -D dead_code -D unused_imports
 ```
 
 Run the Rust commands on a supported native Windows/macOS development machine

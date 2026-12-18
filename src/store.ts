@@ -50,7 +50,7 @@ import {
 } from "./lib/aiAudit";
 import { cancelJob as cancelTrackedJob, jobDoneStep, runTracked } from "./lib/jobs";
 import { pickProviderFromHealths, providerLabel, summarizeHealths } from "./lib/mineruPlan";
-import { backupLibrary, writeLastBackup } from "./lib/backup";
+import { backupLibrary, restoreSummaryLines, writeLastBackup, type BackupSummary } from "./lib/backup";
 import { saveReparseSnapshot } from "./lib/reparse";
 import { resetEngine } from "./lib/engine";
 import {
@@ -343,7 +343,7 @@ interface FieldState {
   drafts: Record<string, Partial<Record<NoteKind, string>>>;
   stageHold: { paperId: string; prose: StageProse } | null;
   pendingReadingUndo: (ReadingUndo & { gen: number }) | null;
-  restorePreview: { phase: "idle" } | { phase: "previewed" | "staged"; diff: PartitionedTitles };
+  restorePreview: { phase: "idle" } | { phase: "previewed" | "staged"; summary: string[]; diff: PartitionedTitles };
   loadError: string | null;
   /** 作业面板（状态条「作业」入口 / ⌘J）：非模态浮层，不拦截阅读区操作。 */
   jobsOpen: boolean;
@@ -3226,19 +3226,22 @@ export const useField = create<FieldState>((set, get) => ({
     }
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const summary = await invoke<{ papers: number } | null>("restore_library_backup");
+      const summary = await invoke<BackupSummary | null>("restore_library_backup");
       if (!summary) return;
       try {
         const backup = await invoke<Array<{ id: string } & Parameters<typeof restoreRowLabel>[0]>>("restore_staged_titles");
         const current = await liveLibraryTitles();
+        const diff = partitionTitles(
+          current,
+          backup.map((row) => ({ id: row.id, label: restoreRowLabel(row) })),
+          RESTORE_TITLE_CAP,
+        );
+        const lost = diff.onlyCurrent.rows.length + diff.onlyCurrent.hidden;
         set({
           restorePreview: {
             phase: "previewed",
-            diff: partitionTitles(
-              current,
-              backup.map((row) => ({ id: row.id, label: restoreRowLabel(row) })),
-              RESTORE_TITLE_CAP,
-            ),
+            summary: restoreSummaryLines(summary, current.length, lost),
+            diff,
           },
         });
         get().openDialog("restore-diff");
@@ -3262,7 +3265,7 @@ export const useField = create<FieldState>((set, get) => ({
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("restore_commit_preview");
-      set({ restorePreview: { phase: "staged", diff: preview.diff } });
+      set({ restorePreview: { ...preview, phase: "staged" } });
       await resetEngine();
       const { relaunch } = await import("@tauri-apps/plugin-process");
       await relaunch();

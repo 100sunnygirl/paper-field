@@ -1,92 +1,18 @@
-#!/usr/bin/env node
-/**
- * Drive the Paper Field reading workstation in a headless browser.
- *
- * Journeys (each gets a fresh browser context, so IndexedDB starts empty and the
- * sql.js seed loads again):
- *   reading-shell, paper-list-and-notes, add-paper-manual,
- *   mark-reading-status, system-settings, reading-holds, all
- *
- * Requires env from scripts/_env.sh (PF_TOOLS, PF_URL, PF_EVIDENCE, PLAYWRIGHT_BROWSERS_PATH).
- */
-import { createRequire } from "node:module";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { existsSync } from "node:fs";
-
-const tools = process.env.PF_TOOLS || path.join(process.env.HOME || "", ".cache", "pf-verify-tools");
-const baseURL = process.env.PF_URL || "http://127.0.0.1:43173";
-const evidence =
-  process.env.PF_EVIDENCE ||
-  path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "evidence");
-
-process.env.PLAYWRIGHT_BROWSERS_PATH ||= path.join(tools, "browsers");
-
-const JOURNEY_NAMES = [
-  "reading-shell",
-  "paper-list-and-notes",
-  "add-paper-manual",
-  "mark-reading-status",
-  "system-settings",
-  "reading-holds",
-];
-
 const CLIP_TITLE = "从自然语言监督中学习可迁移视觉模型";
 const LLAVA_TITLE = "视觉指令微调";
 const INSTRUCT_TITLE = "用人类反馈训练语言模型遵循指令";
 const MANUAL_TITLE = "浏览器预览验收条目";
 const FILENAME_TITLE = "visual-instruction-tuning.pdf";
 
-function loadChromium() {
-  const pkg = path.join(tools, "package.json");
-  if (!existsSync(path.join(tools, "node_modules", "playwright"))) {
-    console.error(`Playwright is not installed in ${tools}. Run scripts/setup-tools.sh`);
-    process.exit(2);
-  }
-  const require = createRequire(pkg);
-  return require("playwright").chromium;
-}
-
-function parseArgs(argv) {
-  const requested = argv.filter((arg) => arg !== "--");
-  if (requested.length === 0) return ["reading-shell"];
-  if (requested.includes("all")) return [...JOURNEY_NAMES];
-  const unknown = requested.filter((name) => !JOURNEY_NAMES.includes(name));
-  if (unknown.length) {
-    console.error(`Unknown journey: ${unknown.join(", ")}`);
-    console.error(`Known: ${JOURNEY_NAMES.join(", ")}, all`);
-    process.exit(2);
-  }
-  return requested;
-}
-
-async function shot(page, name) {
-  await mkdir(evidence, { recursive: true });
-  const file = path.join(evidence, `${name}.png`);
-  await page.screenshot({ path: file });
-  return file;
-}
-
-/** Wait until the workstation shell is up and the seeded paper list is on screen. */
 async function openWorkstation(page) {
-  await page.goto(baseURL, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    () => {
-      if (document.querySelector('nav[aria-label="主导航"]')) return true;
-      return document.body.innerText.includes("存储无法打开");
-    },
-    null,
-    { timeout: 45000 },
-  );
-  if (await page.getByRole("heading", { name: "存储无法打开" }).count()) {
-    throw new Error(`browser preview failed to open storage:\n${await page.locator("body").innerText()}`);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const storageError = page.getByRole("heading", { name: "存储无法打开" });
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  await nav.or(storageError).first().waitFor({ timeout: 45000 });
+  if (await storageError.count()) {
+    throw new Error(`浏览器预览无法打开存储：\n${await page.locator("body").innerText()}`);
   }
-  await page.getByRole("navigation", { name: "主导航" }).waitFor({ state: "visible" });
-  await page.getByRole("listbox", { name: "论文列表" }).waitFor({ state: "visible" });
-  await page
-    .getByRole("listbox", { name: "论文列表" })
-    .getByRole("button", { name: new RegExp(LLAVA_TITLE) })
-    .waitFor({ state: "visible" });
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
 }
 
 async function clickMode(page, label) {
@@ -210,13 +136,13 @@ async function systemSettings(page) {
   await biblio.locator("li").filter({ hasText: "Crossref" }).filter({ hasText: "已配置" }).waitFor();
 }
 
-async function readingHolds(page) {
+async function readingHolds(page, capture) {
   await openWorkstation(page);
   await paperList(page).getByRole("button", { name: new RegExp(FILENAME_TITLE) }).click();
   await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
   await page.getByText("文件名", { exact: true }).waitFor();
   await page.getByRole("button", { name: "认领标题" }).waitFor();
-  await shot(page, "reading-holds-filename");
+  await capture("filename");
   await page.getByRole("button", { name: "认领标题" }).click();
   await page.getByRole("status").filter({ hasText: "标题已记为你的。" }).waitFor();
   await page.getByRole("button", { name: "认领标题" }).waitFor({ state: "hidden" });
@@ -224,7 +150,7 @@ async function readingHolds(page) {
   if (await page.getByText("文件名", { exact: true }).count()) {
     throw new Error("filename badge stayed after the reader claimed the title");
   }
-  await shot(page, "reading-holds-claim");
+  await capture("claim");
 
   await page.getByRole("button", { name: "写总结" }).click();
   await page.getByRole("textbox", { name: "总结内容" }).waitFor();
@@ -245,7 +171,7 @@ async function readingHolds(page) {
   await page.getByRole("button", { name: "切换研究领域：对齐验收" }).waitFor();
   await move.waitFor({ state: "hidden" });
   await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
-  await shot(page, "reading-holds-moved");
+  await capture("moved");
 
   await page.evaluate(() => {
     window.dispatchEvent(
@@ -260,7 +186,7 @@ async function readingHolds(page) {
     throw new Error("undo did not return the filename paper to 未读");
   }
   await statusStrip(page).filter({ hasText: /已读\s*1\s*\/\s*4/ }).waitFor();
-  await shot(page, "reading-holds-undo");
+  await capture("undo");
 
   await clickMode(page, "设置");
   await page.getByRole("heading", { name: "AI 服务设置", exact: true }).scrollIntoViewIfNeeded();
@@ -278,7 +204,7 @@ async function readingHolds(page) {
     await draft.getByText(label, { exact: true }).waitFor();
   }
   await draft.getByRole("button", { name: /起草选中/ }).waitFor();
-  await shot(page, "reading-holds-permit");
+  await capture("permit");
   await page.getByRole("button", { name: "起草阅读笔记" }).click();
   await draft.waitFor({ state: "hidden" });
 
@@ -291,71 +217,50 @@ async function readingHolds(page) {
   if (await page.getByRole("dialog", { name: "恢复前的文献" }).count()) {
     throw new Error("browser restore opened a title diff");
   }
-  await shot(page, "reading-holds-restore");
+  await capture("restore");
 }
 
-const JOURNEYS = {
-  "reading-shell": readingShell,
-  "paper-list-and-notes": paperListAndNotes,
-  "add-paper-manual": addPaperManual,
-  "mark-reading-status": markReadingStatus,
-  "system-settings": systemSettings,
-  "reading-holds": readingHolds,
-};
-
-async function main() {
-  const names = parseArgs(process.argv.slice(2));
-  const chromium = loadChromium();
-  await mkdir(evidence, { recursive: true });
-  const browser = await chromium.launch({ headless: true });
-  const results = [];
-  let failed = false;
-  try {
-    for (const name of names) {
-      const context = await browser.newContext({
-        viewport: { width: 1600, height: 1000 },
-        locale: "zh-CN",
-      });
-      const page = await context.newPage();
-      page.setDefaultTimeout(20000);
-      page.setDefaultNavigationTimeout(30000);
-      const pageErrors = [];
-      page.on("pageerror", (err) => pageErrors.push(err instanceof Error ? err.message : String(err)));
-      try {
-        await JOURNEYS[name](page);
-        if (pageErrors.length) {
-          throw new Error(`uncaught page error:\n${pageErrors.join("\n")}`);
-        }
-        const screenshot = await shot(page, name);
-        results.push({ name, ok: true, screenshot });
-        console.log(`PASS ${name}`);
-      } catch (err) {
-        failed = true;
-        const message = err instanceof Error ? err.message : String(err);
-        let screenshot = null;
-        try {
-          screenshot = await shot(page, `${name}-failed`);
-        } catch {
-          screenshot = null;
-        }
-        results.push({ name, ok: false, error: message, screenshot, pageErrors });
-        console.error(`FAIL ${name}\n${message}`);
-      } finally {
-        await context.close();
-      }
-    }
-  } finally {
-    await browser.close();
-  }
-
-  const report = {
-    url: baseURL,
-    viewport: "1600x1000",
-    ok: !failed,
-    results,
-  };
-  await writeFile(path.join(evidence, "drive-report.json"), `${JSON.stringify(report, null, 2)}\n`);
-  if (failed) process.exit(1);
-}
-
-await main();
+export const journeys = [
+  {
+    name: "reading-shell",
+    entry: "主导航：阅读、归档、入库、设置",
+    proves: "四个模式可切换，状态栏计数正确，归档只列已读论文",
+    sources: ["src/App.tsx", "src/components/Shell.tsx", "src/components/FieldView.tsx", "src/lib/seed.ts"],
+    run: readingShell,
+  },
+  {
+    name: "paper-list-and-notes",
+    entry: "阅读 → 搜索论文 → 写总结 → 保存笔记",
+    proves: "跨领域搜索能打开论文，手动笔记保存后显示来源",
+    sources: ["src/components/PaperSearch.tsx", "src/components/Dossier.tsx", "src/lib/searchQuery.ts"],
+    run: paperListAndNotes,
+  },
+  {
+    name: "add-paper-manual",
+    entry: "阅读 → 添加论文 → 创建论文",
+    proves: "没有 PDF 也能创建论文，标题保持用户输入",
+    sources: ["src/components/Dialogs.tsx", "src/store.ts"],
+    run: addPaperManual,
+  },
+  {
+    name: "mark-reading-status",
+    entry: "阅读 → 资料栏 → 修改阅读状态",
+    proves: "改为已读后状态栏计数增加，论文进入归档",
+    sources: ["src/components/Dossier.tsx", "src/components/FieldView.tsx", "src/store.ts"],
+    run: markReadingStatus,
+  },
+  {
+    name: "system-settings",
+    entry: "主导航 → 设置",
+    proves: "设置分区完整，文献库联系邮箱可保存",
+    sources: ["src/components/SystemView.tsx", "src/lib/biblio.ts", "src/lib/settings.ts"],
+    run: systemSettings,
+  },
+  {
+    name: "reading-holds",
+    entry: "打开文件名论文 → 认领标题 → 移动领域 → Ctrl R → 设置",
+    proves: "认领标题、空笔记、移动领域、撤销已读、起草清单和浏览器内禁用恢复",
+    sources: ["src/components/Dossier.tsx", "src/components/Dialogs.tsx", "src/components/SystemView.tsx", "src/store.ts"],
+    run: readingHolds,
+  },
+];

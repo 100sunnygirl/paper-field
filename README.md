@@ -304,11 +304,13 @@ xattr -dr com.apple.quarantine "/Applications/Paper Field.app"
 
 ## Tests / 测试
 
-三项门禁：
+五项门禁：
 
 ```bash
 npm test                                                   # 前端 vitest
 npm run build                                              # tsc && vite build
+npm run lint                                               # React Hook 规则
+npm run verify -- all                                      # 浏览器用户流程，首次先运行 npx playwright install chromium
 PATH="$HOME/.cargo/bin:$PATH" cargo test --manifest-path src-tauri/Cargo.toml   # Rust 单测
 ```
 

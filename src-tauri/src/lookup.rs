@@ -1294,10 +1294,6 @@ async fn probe_with(url: &str, proxied: bool, forbidden: fn(std::net::IpAddr) ->
     Reach::Unknown
 }
 
-pub async fn url_reachable(url: &str) -> bool {
-    probe_url(url).await == Reach::Reachable
-}
-
 /// `force` 为 true 时（「刷新链接」）跳过缓存读取，查到的新结果照常写回。旧调用不传就是 false。
 #[tauri::command]
 pub async fn lookup_paper(
@@ -2076,7 +2072,7 @@ mod tests {
         async fn tester_ssrf_ipv4_loopback_rejected() {
             let p = serve("127.0.0.1:0", OK).unwrap();
             assert!(
-                !url_reachable(&format!("http://127.0.0.1:{p}/")).await,
+                probe_url(&format!("http://127.0.0.1:{p}/")).await != Reach::Reachable,
                 "loopback probed"
             );
         }
@@ -2085,7 +2081,7 @@ mod tests {
         async fn tester_ssrf_localhost_name_rejected() {
             let p = serve("127.0.0.1:0", OK).unwrap();
             assert!(
-                !url_reachable(&format!("http://localhost:{p}/")).await,
+                probe_url(&format!("http://localhost:{p}/")).await != Reach::Reachable,
                 "localhost probed"
             );
         }
@@ -2097,7 +2093,7 @@ mod tests {
                 return;
             };
             assert!(
-                !url_reachable(&format!("http://[::1]:{p}/")).await,
+                probe_url(&format!("http://[::1]:{p}/")).await != Reach::Reachable,
                 "[::1] probed"
             );
         }
@@ -2109,7 +2105,7 @@ mod tests {
                 return;
             };
             assert!(
-                !url_reachable(&format!("http://[::ffff:127.0.0.1]:{p}/")).await,
+                probe_url(&format!("http://[::ffff:127.0.0.1]:{p}/")).await != Reach::Reachable,
                 "mapped probed"
             );
         }
@@ -2123,7 +2119,7 @@ mod tests {
             let resp: &'static str = Box::leak(format!(
                 "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{target}/admin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_boxed_str());
             let a = serve("127.0.0.1:0", resp).unwrap();
-            assert!(!url_reachable(&format!("http://127.0.0.1:{a}/")).await);
+            assert!(probe_url(&format!("http://127.0.0.1:{a}/")).await != Reach::Reachable);
         }
 
         // 10.x and 169.254.169.254 cannot be served on this box; they must be rejected
@@ -2137,7 +2133,7 @@ mod tests {
                 "http://192.168.1.1/",
             ] {
                 let t = std::time::Instant::now();
-                assert!(!url_reachable(u).await, "{u}");
+                assert!(probe_url(u).await != Reach::Reachable, "{u}");
                 assert!(
                     t.elapsed() < std::time::Duration::from_secs(1),
                     "{u} was dialed ({:?})",

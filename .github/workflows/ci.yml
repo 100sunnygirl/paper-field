@@ -33,6 +33,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Frontend lint
+        run: npm run lint
+
       - name: Frontend unit tests
         run: npm test
 
@@ -54,6 +57,40 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 1
+
+  browser:
+    name: Browser journeys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+          package-manager-cache: false
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Drive every journey
+        run: npm run verify -- all
+
+      - name: Upload journey evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-journeys
+          path: test-results/browser
+          if-no-files-found: ignore
+          retention-days: 7
 
   rust:
     name: Rust (${{ matrix.name }})
@@ -111,22 +148,23 @@ jobs:
       - name: Native Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
 
-      # Preserve the existing string-slice policy; do not expand to all warnings.
-      - name: Rust string-slice lint
-        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }} --all-targets -- -A clippy::all -D clippy::string_slice
+      - name: Rust string-slice and dead-code lint
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }} --all-targets -- -A clippy::all -D clippy::string_slice -D dead_code -D unused_imports
 
   gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [frontend, rust]
+    needs: [frontend, browser, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every validation job to succeed
         env:
           FRONTEND_RESULT: ${{ needs.frontend.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
           RUST_RESULT: ${{ needs.rust.result }}
         run: |
-          printf 'Frontend: %s\nRust matrix: %s\n' "$FRONTEND_RESULT" "$RUST_RESULT"
+          printf 'Frontend: %s\nBrowser: %s\nRust matrix: %s\n' "$FRONTEND_RESULT" "$BROWSER_RESULT" "$RUST_RESULT"
           test "$FRONTEND_RESULT" = success
+          test "$BROWSER_RESULT" = success
           test "$RUST_RESULT" = success

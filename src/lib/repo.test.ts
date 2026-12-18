@@ -211,6 +211,11 @@ describe("replaceAuthors（缺陷 10：同名作者隔离）", () => {
 });
 
 describe("seedIfEmpty（缺陷 5：持久播种标记）", () => {
+  it("并发初始化只播种一次", async () => {
+    await Promise.all([repo.init(), repo.init()]);
+    expect(await repo.listDomains()).toHaveLength(2);
+  });
+
   it("全新空库首启播种演示数据并写入 seeded 标记", async () => {
     await repo.init();
     const domains = await repo.listDomains();
@@ -709,6 +714,35 @@ describe("MinerU 状态与解析文本", () => {
     expect(await repo.revertDoneJob(job.id)).toBe(true);
     expect(await repo.jobStatus(job.id)).toBe("cancelled");
     expect(await repo.revertDoneJob(job.id)).toBe(false);
+  });
+
+  it("失败写入不盖住已经结束的状态，但能写在在途或从未解析的论文上", async () => {
+    const domainId = await makeDomain();
+    const cancelled = await repo.createPaper({ domainId, pdfPath: "/tmp/cancelled.pdf" });
+    await repo.setMineruState(cancelled.id, { status: "parsing", provider: "local", docRef: "doc-1" });
+    // 用户停止批次（写成 cancelled）之后，凭据核对或熔断暂停才写 error：不得盖住取消。
+    expect(await repo.setMineruState(cancelled.id, { status: "cancelled" })).toBe(true);
+    expect(await repo.setMineruState(cancelled.id, { status: "error", error: "凭据已变更" })).toBe(false);
+    let row = (await repo.getPaper(cancelled.id))!;
+    expect(row.mineruStatus).toBe("cancelled");
+    expect(row.mineruError).toBeNull();
+
+    const done = await repo.createPaper({ domainId, pdfPath: "/tmp/done.pdf" });
+    await repo.setMineruState(done.id, { status: "parsing", provider: "local", docRef: "doc-2" });
+    expect(await repo.setMineruState(done.id, { status: "done", error: null })).toBe(true);
+    expect(await repo.setMineruState(done.id, { status: "error", error: "已暂停", jobId: null })).toBe(false);
+    expect((await repo.getPaper(done.id))!.mineruStatus).toBe("done");
+
+    const inflight = await repo.createPaper({ domainId, pdfPath: "/tmp/inflight.pdf" });
+    await repo.setMineruState(inflight.id, { status: "submitted", provider: "api", docRef: "batch-1" });
+    expect(await repo.setMineruState(inflight.id, { status: "error", error: "凭据已变更" })).toBe(true);
+    row = (await repo.getPaper(inflight.id))!;
+    expect(row.mineruStatus).toBe("error");
+    expect(row.mineruError).toBe("凭据已变更");
+
+    const fresh = await repo.createPaper({ domainId, pdfPath: "/tmp/fresh.pdf" });
+    expect(await repo.setMineruState(fresh.id, { status: "error", error: "已暂停", jobId: null })).toBe(true);
+    expect((await repo.getPaper(fresh.id))!.mineruStatus).toBe("error");
   });
 
   it("setMineruState patch 各字段并保留未指定字段（含 provider）", async () => {

@@ -16,13 +16,7 @@ use crate::mineru::{with_timeout, ApiCfg, ParsePoll, FETCH_TIMEOUT};
 
 pub const API_BASE: &str = "https://mineru.net";
 pub const PATH_FILE_URLS: &str = "/api/v4/file-urls/batch";
-/// 历史版本路径，保留为常量便于在 batch 与 bearer 之间切换（任务书要求）。
-#[allow(dead_code)]
-pub const PATH_FILE_URLS_LEGACY: &str = "/api/v4/file-urls/bearer";
 pub const PATH_EXTRACT_BATCH_FMT: &str = "/api/v4/extract-results/batch/{batch_id}";
-/// 历史版本路径，同上。
-#[allow(dead_code)]
-pub const PATH_EXTRACT_BATCH_LEGACY_FMT: &str = "/api/v4/extract-results/bearer/{batch_id}";
 
 /// 探测 token 用的哑 batch id，预期返回 -60012（任务不存在），
 /// 能取到该错误码即证明 HTTPS 可达且 token 有效。
@@ -440,10 +434,6 @@ fn is_full_md(name: &str) -> bool {
 }
 
 /// 从 ZIP 字节中取出 full.md；找不到时报中文错误。
-pub fn extract_full_md(bytes: &[u8]) -> Result<String, String> {
-    extract_full_md_with(bytes, MAX_MD_BYTES)
-}
-
 pub fn extract_full_md_with(bytes: &[u8], max_md: u64) -> Result<String, String> {
     let mut archive =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("解析结果压缩包无效：{e}"))?;
@@ -763,7 +753,7 @@ mod tests {
         writer.start_file("full.md", options).unwrap();
         writer.write_all("# 论文标题\n\n正文".as_bytes()).unwrap();
         let bytes = writer.finish().unwrap().into_inner();
-        let markdown = extract_full_md(&bytes).unwrap();
+        let markdown = extract_full_md_with(&bytes, MAX_MD_BYTES).unwrap();
         assert_eq!(markdown, "# 论文标题\n\n正文");
     }
 
@@ -774,13 +764,19 @@ mod tests {
         writer.start_file("layout.json", options).unwrap();
         writer.write_all(b"{}").unwrap();
         let bytes = writer.finish().unwrap().into_inner();
-        assert_eq!(extract_full_md(&bytes).unwrap_err(), "压缩包中没有 full.md");
+        assert_eq!(
+            extract_full_md_with(&bytes, MAX_MD_BYTES).unwrap_err(),
+            "压缩包中没有 full.md"
+        );
 
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         writer.start_file("full.md", options).unwrap();
         writer.write_all(b"   ").unwrap();
         let bytes = writer.finish().unwrap().into_inner();
-        assert_eq!(extract_full_md(&bytes).unwrap_err(), "MinerU 解析结果为空");
+        assert_eq!(
+            extract_full_md_with(&bytes, MAX_MD_BYTES).unwrap_err(),
+            "MinerU 解析结果为空"
+        );
     }
 
     fn zip_of(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
@@ -797,9 +793,12 @@ mod tests {
     fn full_md_name_is_matched_exactly() {
         let st = zip::CompressionMethod::Stored;
         let bytes = zip_of(&[("xfull.md", b"wrong"), ("a/notfull.md", b"wrong")], st);
-        assert_eq!(extract_full_md(&bytes).unwrap_err(), "压缩包中没有 full.md");
+        assert_eq!(
+            extract_full_md_with(&bytes, MAX_MD_BYTES).unwrap_err(),
+            "压缩包中没有 full.md"
+        );
         let bytes = zip_of(&[("xfull.md", b"wrong"), ("paper/full.md", b"right")], st);
-        assert_eq!(extract_full_md(&bytes).unwrap(), "right");
+        assert_eq!(extract_full_md_with(&bytes, MAX_MD_BYTES).unwrap(), "right");
         assert!(is_full_md("full.md") && is_full_md("a/full.md"));
         assert!(!is_full_md("xfull.md") && !is_full_md("full.md.bak") && !is_full_md("a/xfull.md"));
     }

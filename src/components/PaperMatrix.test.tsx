@@ -66,6 +66,7 @@ describe("PaperRow · 标题待确认徽标", () => {
     );
     const badge = screen.getByRole("button", { name: "标题待确认" });
     expect(badge).toBeInTheDocument();
+    expect(badge.parentElement?.closest("button")).toBeNull();
     fireEvent.click(badge);
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(useField.getState().dialogPaperId).toBe("p-1");

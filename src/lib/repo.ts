@@ -470,17 +470,26 @@ function emptyNoteSteps(paperId: string, at: string): BatchStep[] {
   }));
 }
 
+async function prepareLibrary(): Promise<void> {
+  const engine = await getEngine();
+  await seedIfEmpty(engine);
+  // 应用上次退出（崩溃 / 强杀）时残留的 queued/running 作业永远不会自行结束，
+  // 会把状态栏钉在「作业运行中」并把论文钉在入库模式；启动时统一清扫为 error。
+  await engine.execute(
+    `UPDATE llm_jobs SET status = 'error', error = '应用上次退出，作业中断', finished_at = ?
+      WHERE status IN ('queued','running')`,
+    [nowIso()],
+  );
+}
+
+let initFlight: Promise<void> | null = null;
+
 export const repo = {
-  async init(): Promise<void> {
-    const engine = await getEngine();
-    await seedIfEmpty(engine);
-    // 应用上次退出（崩溃 / 强杀）时残留的 queued/running 作业永远不会自行结束，
-    // 会把状态栏钉在「作业运行中」并把论文钉在入库模式；启动时统一清扫为 error。
-    await engine.execute(
-      `UPDATE llm_jobs SET status = 'error', error = '应用上次退出，作业中断', finished_at = ?
-        WHERE status IN ('queued','running')`,
-      [nowIso()],
-    );
+  init(): Promise<void> {
+    initFlight ??= prepareLibrary().finally(() => {
+      initFlight = null;
+    });
+    return initFlight;
   },
 
   async listDomains(): Promise<Domain[]> {
@@ -2064,31 +2073,29 @@ export const repo = {
     owner?: string,
   ): Promise<boolean> {
     const engine = await getEngine();
-    const rows = await engine.select<PaperRow>("SELECT * FROM papers WHERE id = ?", [id]);
-    if (!rows[0]) return false;
-    const prev = mapPaper(rows[0]);
-    const nextStatus = patch.status === undefined ? prev.mineruStatus : patch.status;
-    // 取消和认领完成不得盖住已经结束的状态：只有还在等待/排队/已提交/解析中才能写成这两态。
-    const inflightGuard =
-      nextStatus === "done" || nextStatus === "cancelled"
-        ? " AND mineru_status IN ('pending','queued','submitted','parsing')"
+    const columns = Object.entries({
+      mineru_status: patch.status,
+      mineru_parse_id: patch.parseId,
+      mineru_doc_ref: patch.docRef,
+      mineru_error: patch.error,
+      mineru_parse_ids: patch.parseIds && JSON.stringify(patch.parseIds),
+      mineru_provider: patch.provider,
+      mineru_cred_fingerprint: patch.credFingerprint,
+      mineru_job_id: patch.jobId,
+    }).filter(([, value]) => value !== undefined);
+    // 取消、完成、失败和作业自身的进度写入都不得盖住已经结束的状态。
+    // 不绑定作业的失败写入（凭据过期、熔断暂停）还允许写在从未解析过的论文上（状态为空）。
+    const inflightStates = "mineru_status IN ('pending','queued','submitted','parsing')";
+    const inflightOnly = owner !== undefined || patch.status === "done" || patch.status === "cancelled";
+    const inflightGuard = inflightOnly
+      ? ` AND ${inflightStates}`
+      : patch.status === "error"
+        ? ` AND (mineru_status IS NULL OR ${inflightStates})`
         : "";
     const ownerGuard = owner === undefined ? "" : " AND mineru_job_id IS ?";
     const changed = await engine.execute(
-      `UPDATE papers SET mineru_status = ?, mineru_parse_id = ?, mineru_doc_ref = ?, mineru_error = ?, mineru_parse_ids = ?, mineru_provider = ?, mineru_cred_fingerprint = ?, mineru_job_id = ?, updated_at = ? WHERE id = ?${inflightGuard}${ownerGuard}`,
-      [
-        nextStatus,
-        patch.parseId === undefined ? prev.mineruParseId : patch.parseId,
-        patch.docRef === undefined ? prev.mineruDocRef : patch.docRef,
-        patch.error === undefined ? prev.mineruError : patch.error,
-        JSON.stringify(patch.parseIds === undefined ? prev.mineruParseIds : patch.parseIds),
-        patch.provider === undefined ? (rows[0].mineru_provider ?? null) : patch.provider,
-        patch.credFingerprint === undefined ? (rows[0].mineru_cred_fingerprint ?? null) : patch.credFingerprint,
-        patch.jobId === undefined ? (rows[0].mineru_job_id ?? null) : patch.jobId,
-        nowIso(),
-        id,
-        ...(owner === undefined ? [] : [owner]),
-      ],
+      `UPDATE papers SET ${columns.map(([name]) => `${name} = ?, `).join("")}updated_at = ? WHERE id = ?${inflightGuard}${ownerGuard}`,
+      [...columns.map(([, value]) => value), nowIso(), id, ...(owner === undefined ? [] : [owner])],
     );
     return changed > 0;
   },

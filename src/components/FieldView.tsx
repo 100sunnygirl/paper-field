@@ -524,18 +524,18 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const [hitLines, setHitLines] = useState<
     Record<string, { notes?: { kind: NoteKind; snippet: string }; fulltext?: string }>
   >({});
-  const hitScopeKey = `${archiveView.searchNotes ? "n" : ""}${archiveView.searchFulltext ? "f" : ""}`;
+  const { searchNotes, searchFulltext } = archiveView;
   const hitIdsKey = archiveItems.map((p) => p.id).join(",");
   useEffect(() => {
-    if (mode !== "archive" || !search.trim() || (!archiveView.searchNotes && !archiveView.searchFulltext)) {
+    if (mode !== "archive" || !search.trim() || (!searchNotes && !searchFulltext)) {
       setHitLines({});
       return;
     }
     let cancelled = false;
     const ids = hitIdsKey ? hitIdsKey.split(",") : [];
     void Promise.all([
-      archiveView.searchNotes ? repo.noteHitExcerpts(search.trim(), ids) : Promise.resolve([]),
-      archiveView.searchFulltext ? repo.fulltextHitExcerpts(search.trim(), ids) : Promise.resolve([]),
+      searchNotes ? repo.noteHitExcerpts(search.trim(), ids) : Promise.resolve([]),
+      searchFulltext ? repo.fulltextHitExcerpts(search.trim(), ids) : Promise.resolve([]),
     ])
       .then(([notes, fulltext]) => {
         if (cancelled) return;
@@ -553,9 +553,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
     return () => {
       cancelled = true;
     };
-    // hitIdsKey/hitScopeKey 已把易变引用压平成字符串，避免每渲染都重查。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, search, hitScopeKey, hitIdsKey]);
+    // hitIdsKey 已把易变引用压平成字符串，避免每渲染都重查。
+  }, [mode, search, searchNotes, searchFulltext, hitIdsKey]);
   function toggleArchiveGroup(domainId: string) {
     setCollapsedGroups((current) =>
       current.includes(domainId) ? current.filter((id) => id !== domainId) : [...current, domainId],

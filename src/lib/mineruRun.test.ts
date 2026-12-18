@@ -664,6 +664,32 @@ describe("取消：作业取消与所有权", () => {
     expect(getActivity().batches[0]?.results[id]).toBe("cancelled");
   });
 
+  it("写入 submitted 的那一刻取消：状态保持已取消，续跑不再捡起", async () => {
+    const id = await makePaper();
+    const host = makeHost();
+    vi.mocked(mineruSubmit).mockResolvedValue(submitResult());
+    const real = holder.engine!;
+    let cancelled = false;
+    holder.engine = {
+      select: (sql, params) => real.select(sql, params),
+      batch: (steps) => real.batch(steps),
+      execute: async (sql, params) => {
+        if (!cancelled && params?.includes("submitted")) {
+          cancelled = true;
+          await cancelJob(liveJobsFor(id, "mineruParse")[0]);
+        }
+        return real.execute(sql, params);
+      },
+    };
+
+    await runMineruBatch(host, [id], false);
+
+    expect(cancelled).toBe(true);
+    expect((await paperOf(id)).mineruStatus).toBe("cancelled");
+    await resumeMineru(host);
+    expect(mineruParseStatuses).not.toHaveBeenCalled();
+  });
+
   it("提交已完成但全文返回前取消：同样不落盘", async () => {
     const id = await makePaper(undefined, "# 已有全文");
     const host = makeHost();
@@ -904,6 +930,32 @@ describe("取消：作业取消与所有权", () => {
     expect(getActivity().batches[0]).toMatchObject({ state: "done", results: { [p]: "cancelled", [q]: "ok" } });
     expect(await paperOf(q)).toMatchObject({ mineruStatus: "done", parsedMarkdown: "# doc-q" });
   });
+
+  it("认领作业的那一刻论文已被删除：本篇记为取消，同批其余论文照常解析", async () => {
+    const p = await makePaper();
+    const q = await makePaper();
+    const real = holder.engine!;
+    let deleted = false;
+    holder.engine = {
+      execute: (sql, params) => real.execute(sql, params),
+      select: (sql, params) => real.select(sql, params),
+      batch: async (steps) => {
+        if (!deleted && steps.some((step) => step.sql.includes("INSERT INTO llm_jobs"))) {
+          deleted = true;
+          await repo.deletePaper(p);
+        }
+        return real.batch(steps);
+      },
+    };
+    vi.mocked(mineruSubmit).mockResolvedValue(submitResult({ status: "done", shortId: "doc-q" }));
+    markdownByDoc();
+
+    enqueueMineruBatch(makeHost({ hasKey: false }), [p, q], false);
+    await settle();
+
+    expect(getActivity().batches[0]).toMatchObject({ state: "done", results: { [p]: "cancelled", [q]: "ok" } });
+    expect(await paperOf(q)).toMatchObject({ mineruStatus: "done", parsedMarkdown: "# doc-q" });
+  });
 });
 
 describe("移出队列与停止批次", () => {
@@ -1005,6 +1057,30 @@ describe("移出队列与停止批次", () => {
     await resumeMineru(host);
     await settle();
     expect(mineruParseStatuses).not.toHaveBeenCalled();
+    expect(mineruSubmit).not.toHaveBeenCalled();
+  });
+
+  it("停止落在首次读取论文期间：库里记为已取消，续跑不再捡起", async () => {
+    const id = await makePaper();
+    await repo.resetMineru([id]);
+    const host = makeHost();
+    const batchId = queueBatch("mineru", [id]);
+    const real = holder.engine!;
+    let stopped = 0;
+    holder.engine = {
+      execute: (sql, params) => real.execute(sql, params),
+      batch: (steps) => real.batch(steps),
+      select: async (sql, params) => {
+        if (!stopped) stopped = await stopBatch(batchId);
+        return real.select(sql, params);
+      },
+    };
+
+    await runMineruBatch(host, [id], true, batchId);
+
+    expect(stopped).toBe(1);
+    expect((await paperOf(id)).mineruStatus).toBe("cancelled");
+    await resumeMineru(host);
     expect(mineruSubmit).not.toHaveBeenCalled();
   });
 

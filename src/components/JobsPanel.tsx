@@ -278,8 +278,8 @@ function journalWhen(at: number): string {
  */
 function JournalSection() {
   const setFlash = useField((s) => s.setFlash);
-  const activity = useSyncExternalStore(subscribeActivity, getActivity);
-  const entries = useMemo(() => listJobBatches(7), [activity]);
+  useSyncExternalStore(subscribeActivity, getActivity);
+  const entries = listJobBatches(7);
   if (!entries.length) return null;
   const interrupted = entries.some((entry) => entry.state === "interrupted");
 
