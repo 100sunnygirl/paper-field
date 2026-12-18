@@ -59,6 +59,8 @@ The installer is emitted under `src-tauri\target\x86_64-pc-windows-msvc\release\
 
 After merging, pushing a `v*` tag triggers the Desktop workflow. GitHub builds the Windows installer and a universal macOS `.dmg` in the cloud, then attaches both plus `SHA256SUMS.txt` to the same GitHub Release.
 
+The release is saved as a **draft**. Before that, each installer is installed and launched on Windows, Apple-silicon macOS and Intel macOS runners. Nobody gets the new version, including the in-app updater, until someone opens the draft on GitHub and clicks **Publish release**. Publishing runs `release-published.yml`, which downloads the public update files and checks them against `SHA256SUMS.txt`.
+
 ### UI-only preview (browser)
 
 `npm run dev` serves the React shell at `http://127.0.0.1:43173` with a sql.js + IndexedDB fallback. Use this when you do not want to launch the Tauri webview stack. Browser LLM calls may fail CORS; the desktop app proxies completions in Rust.

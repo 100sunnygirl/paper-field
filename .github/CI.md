@@ -42,9 +42,10 @@ successfully, and do not remove existing required checks prematurely.
   existing tests, tag-only signing secrets, and tag-push release publication.
   This first phase temporarily duplicates some checks across workflows rather
   than changing release behavior in the same PR.
-- Building installers is **not** an installation or application-launch test.
-  Installed Windows/macOS smoke tests, real Tauri/webview desktop E2E, native
-  dialogs, updater behavior, and interactive keychain access remain pending.
+- Desktop's **Install and launch** jobs install each built installer (silent
+  NSIS install on Windows, `.dmg` copy on Apple-silicon and Intel macOS) and
+  check that the app is still running 20 seconds after launch. Native dialogs,
+  updater behavior and interactive keychain access remain untested.
 - Frontend tests run in Vitest, not a real desktop webview. Native Rust unit and
   local mock HTTP tests do not prove a real provider is available or compatible.
 - Optional live-provider tests are **not enabled**. PR validation must not need
