@@ -55,6 +55,11 @@ impl Db {
             .map_err(DbError::sql)?
             .join(DB_FILE);
         let pools = open_pools(&path).await?;
+        if let Err(err) = refuse_newer_schema(&pools).await {
+            pools.writer.close().await;
+            pools.reader.close().await;
+            return Err(err);
+        }
         *guard = Some(pools.clone());
         Ok(pools)
     }
@@ -202,6 +207,27 @@ async fn open_reader(path: &Path) -> Result<SqlitePool, DbError> {
         })
         .connect_with(base_options(path))
         .await?)
+}
+
+/// 库的版本号比本应用认识的新：更新版本的 Paper Field 写过它（比如装回了旧安装包）。
+/// 旧版不认识新结构，照常读写可能写坏新版本的数据，所以连接池不交出去，
+/// 任何 db_* 命令都拿到同一条提示，库文件保持原样，装回新版即可正常打开。
+async fn refuse_newer_schema(pools: &Pools) -> Result<(), DbError> {
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&pools.reader)
+        .await?;
+    if version > crate::restore::SCHEMA_VERSION {
+        return Err(DbError::sql(newer_schema_message(version)));
+    }
+    Ok(())
+}
+
+fn newer_schema_message(version: i64) -> String {
+    format!(
+        "这个文库已由更新版本的 Paper Field 打开过（数据库版本 {version}，本版本只认识到 {}）。\
+         为保护数据，本版本不会读写它。请安装最新版 Paper Field 后再打开，数据都还在。",
+        crate::restore::SCHEMA_VERSION
+    )
 }
 
 fn changes_schema(sql: &str) -> bool {
@@ -566,6 +592,35 @@ mod tests {
             params,
             expect,
         }
+    }
+
+    #[tokio::test]
+    async fn newer_schema_is_refused_and_left_untouched() {
+        let (_dir, p) = pools("newer").await;
+        let newer = crate::restore::SCHEMA_VERSION + 1;
+        execute_on(&p.writer, &format!("PRAGMA user_version = {newer}"), &[])
+            .await
+            .unwrap();
+        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('keep')", &[])
+            .await
+            .unwrap();
+        let err = refuse_newer_schema(&p).await.unwrap_err();
+        assert!(err.to_string().contains("更新版本"), "{err}");
+        assert!(err.to_string().contains(&newer.to_string()), "{err}");
+        let rows = select_on(&p.reader, "SELECT v FROM t", &[]).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["v"], json!("keep"));
+    }
+
+    #[tokio::test]
+    async fn current_and_older_schema_open_normally() {
+        let (_dir, p) = pools("current").await;
+        refuse_newer_schema(&p).await.unwrap();
+        let current = crate::restore::SCHEMA_VERSION;
+        execute_on(&p.writer, &format!("PRAGMA user_version = {current}"), &[])
+            .await
+            .unwrap();
+        refuse_newer_schema(&p).await.unwrap();
     }
 
     #[tokio::test]
