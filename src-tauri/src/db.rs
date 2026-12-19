@@ -859,3 +859,151 @@ mod tests {
         assert!(!outside.exists());
     }
 }
+
+/// 旧版本留下的真实文库（tests/fixtures/schema，见 scripts/schema-fixtures.mjs）：
+/// 把 src/lib/schema.ts 迁移每一个样本时发出的读和批量写，原样经本模块的连接池
+/// （授权回调、预编译检查、打包的 SQLite）重放，读到的行必须与 sql.js 上记录的一致，
+/// 迁移完用户数据一行不差。Vitest 那边保证 ops 与当前迁移代码同步。
+#[cfg(test)]
+mod migration_fixtures {
+    use super::*;
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fixture {
+        fixture: String,
+        user_version: i64,
+        target_version: i64,
+        snapshot: Vec<Snapshot>,
+        ops: Vec<Op>,
+    }
+
+    #[derive(Deserialize)]
+    struct Snapshot {
+        table: String,
+        sql: String,
+        rows: Vec<Map<String, Value>>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "op", rename_all = "lowercase")]
+    enum Op {
+        Select {
+            sql: String,
+            params: Vec<Value>,
+            rows: Vec<Map<String, Value>>,
+        },
+        Batch {
+            steps: Vec<Step>,
+        },
+    }
+
+    fn fixture_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("schema")
+    }
+
+    fn fixtures() -> Vec<(PathBuf, Fixture)> {
+        let mut out: Vec<(PathBuf, Fixture)> = std::fs::read_dir(fixture_dir())
+            .expect("tests/fixtures/schema")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
+            .map(|path| {
+                let raw = std::fs::read_to_string(&path).unwrap();
+                let fixture: Fixture = serde_json::from_str(&raw)
+                    .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                (path.with_extension("db"), fixture)
+            })
+            .collect();
+        out.sort_by(|a, b| a.1.fixture.cmp(&b.1.fixture));
+        out
+    }
+
+    async fn user_version(pool: &SqlitePool) -> i64 {
+        let rows = select_on(pool, "PRAGMA user_version", &[]).await.unwrap();
+        rows[0]["user_version"].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_fixture_migrates_through_the_desktop_pools_without_losing_rows() {
+        let all = fixtures();
+        assert!(
+            all.iter()
+                .any(|(_, f)| f.user_version == crate::restore::SCHEMA_VERSION),
+            "缺少 user_version = {} 的旧库样本",
+            crate::restore::SCHEMA_VERSION
+        );
+        for (db_file, fixture) in all {
+            let name = fixture.fixture.as_str();
+            assert_eq!(
+                fixture.target_version,
+                crate::restore::SCHEMA_VERSION,
+                "{name}.json 过期：运行 scripts/schema-fixtures.mjs"
+            );
+            let dir = crate::test_util::unique_temp_dir(&format!("pf-fixture-{name}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(DB_FILE);
+            std::fs::copy(&db_file, &path).unwrap();
+            let mut pools = open_pools(&path).await.unwrap();
+            assert_eq!(
+                user_version(&pools.reader).await,
+                fixture.user_version,
+                "{name}"
+            );
+
+            for (index, op) in fixture.ops.iter().enumerate() {
+                match op {
+                    Op::Select { sql, params, rows } => {
+                        let got = select_on(&pools.reader, sql, params)
+                            .await
+                            .unwrap_or_else(|err| panic!("{name} op {index}: {err}\n{sql}"));
+                        assert_eq!(&got, rows, "{name} op {index}: {sql}");
+                    }
+                    Op::Batch { steps } => {
+                        batch_on(&pools.writer, steps)
+                            .await
+                            .unwrap_or_else(|err| panic!("{name} op {index}: {err}"));
+                        if steps.iter().any(|step| changes_schema(&step.sql)) {
+                            pools.reader = open_reader(&path).await.unwrap();
+                        }
+                    }
+                }
+            }
+
+            assert_eq!(
+                user_version(&pools.reader).await,
+                crate::restore::SCHEMA_VERSION,
+                "{name}"
+            );
+            for snap in &fixture.snapshot {
+                let got = select_on(&pools.reader, &snap.sql, &[])
+                    .await
+                    .unwrap_or_else(|err| panic!("{name} {}: {err}", snap.table));
+                assert_eq!(
+                    got, snap.rows,
+                    "{name}: {} 迁移后与迁移前不一致",
+                    snap.table
+                );
+            }
+            pools.writer.close().await;
+            pools.reader.close().await;
+
+            let plain = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(SqliteConnectOptions::new().filename(&path))
+                .await
+                .unwrap();
+            let check: String = sqlx::query_scalar("PRAGMA integrity_check")
+                .fetch_one(&plain)
+                .await
+                .unwrap();
+            assert_eq!(check, "ok", "{name}");
+            plain.close().await;
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
