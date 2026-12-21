@@ -216,15 +216,19 @@ pub fn relativize_database(config_dir: &Path) -> Result<u64, String> {
     if tauri::async_runtime::block_on(crate::db::newer_schema_on_disk(&db)).is_some() {
         return Ok(0);
     }
-    let (changed, remaining) = relativize_rows(config_dir)?;
+    let Some((changed, remaining)) = relativize_rows(config_dir)? else {
+        return Ok(0);
+    };
     load_legacy_snapshot(config_dir, || Ok(remaining))?;
     Ok(changed)
 }
 
-fn relativize_rows(config_dir: &Path) -> Result<(u64, Vec<String>), String> {
+/// `None`：连上之后才看到库是更新版本写的（版本号还在没归并的 -wal 里，
+/// 上面的只读预检看不到），一行不改，调用方也不写旧路径快照。
+fn relativize_rows(config_dir: &Path) -> Result<Option<(u64, Vec<String>)>, String> {
     let db = config_dir.join(crate::db::DB_FILE);
     if !db.is_file() {
-        return Ok((0, Vec::new()));
+        return Ok(Some((0, Vec::new())));
     }
     tauri::async_runtime::block_on(async {
         use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -238,6 +242,13 @@ fn relativize_rows(config_dir: &Path) -> Result<(u64, Vec<String>), String> {
             .await
             .map_err(|e| e.to_string())?;
         let result = async {
+            let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            if version > crate::restore::SCHEMA_VERSION {
+                return Ok(None);
+            }
             let has_papers: i64 = sqlx::query(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'papers'",
             )
@@ -246,7 +257,7 @@ fn relativize_rows(config_dir: &Path) -> Result<(u64, Vec<String>), String> {
             .map_err(|e| e.to_string())?
             .get(0);
             if has_papers == 0 {
-                return Ok((0, Vec::new()));
+                return Ok(Some((0, Vec::new())));
             }
             let rows = sqlx::query(
                 "SELECT id, pdf_path FROM papers WHERE pdf_path IS NOT NULL AND pdf_path != '' AND pdf_path NOT LIKE 'library/%'",
@@ -273,7 +284,7 @@ fn relativize_rows(config_dir: &Path) -> Result<(u64, Vec<String>), String> {
                     None => remaining.push(path),
                 }
             }
-            Ok((changed, remaining))
+            Ok(Some((changed, remaining)))
         }
         .await;
         pool.close().await;
@@ -404,6 +415,71 @@ mod tests {
         assert_eq!(relativize_database(&config).unwrap(), 0);
         assert_eq!(fs::read(&db).unwrap(), before);
         assert!(!config.join(LEGACY_FILE).exists());
+    }
+
+    /// 更新版本刚把版本号写进 -wal 就崩溃：主文件头还是旧版本号，只读预检放行；
+    /// 连上之后要看到 -wal 里的新版本号，一行不改、不写快照。
+    #[test]
+    fn newer_version_only_in_the_wal_is_still_left_alone() {
+        let source = dir("newer-wal-src");
+        let config = dir("newer-wal");
+        fs::write(config.join("library").join("p.pdf"), b"%PDF").unwrap();
+        let old_path = "/old/com.paperfield.app/library/p.pdf";
+        tauri::async_runtime::block_on(async {
+            use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(source.join(crate::db::DB_FILE))
+                        .create_if_missing(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .unwrap();
+            for sql in [
+                "CREATE TABLE papers (id TEXT PRIMARY KEY, pdf_path TEXT)".to_string(),
+                format!("INSERT INTO papers VALUES ('a', '{old_path}')"),
+                format!("PRAGMA user_version = {}", crate::restore::SCHEMA_VERSION),
+                "PRAGMA wal_checkpoint(TRUNCATE)".to_string(),
+                "PRAGMA wal_autocheckpoint = 0".to_string(),
+                format!(
+                    "PRAGMA user_version = {}",
+                    crate::restore::SCHEMA_VERSION + 1
+                ),
+            ] {
+                sqlx::query(&sql).execute(&pool).await.unwrap();
+            }
+            // 连接还开着时拷走库和 -wal / -shm：等同于进程在检查点之前崩溃。
+            for suffix in ["", "-wal", "-shm"] {
+                let name = format!("{}{suffix}", crate::db::DB_FILE);
+                fs::copy(source.join(&name), config.join(&name)).unwrap();
+            }
+            pool.close().await;
+        });
+        let db = config.join(crate::db::DB_FILE);
+        assert_eq!(
+            tauri::async_runtime::block_on(crate::db::newer_schema_on_disk(&db)),
+            None,
+            "the main file header still carries the older version"
+        );
+        assert_eq!(relativize_database(&config).unwrap(), 0);
+        assert!(!config.join(LEGACY_FILE).exists());
+        let path: String = tauri::async_runtime::block_on(async {
+            use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(SqliteConnectOptions::new().filename(&db))
+                .await
+                .unwrap();
+            let path = sqlx::query_scalar("SELECT pdf_path FROM papers WHERE id = 'a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            pool.close().await;
+            path
+        });
+        assert_eq!(path, old_path);
     }
 
     #[test]
