@@ -211,6 +211,11 @@ pub fn seal_legacy_snapshot_if_missing(config_dir: &Path) -> Result<(), String> 
 }
 
 pub fn relativize_database(config_dir: &Path) -> Result<u64, String> {
+    // 更新版本写过的库：旧版不改它的行，也不写旧路径快照（db.rs 同样拒绝打开它）。
+    let db = config_dir.join(crate::db::DB_FILE);
+    if tauri::async_runtime::block_on(crate::db::newer_schema_on_disk(&db)).is_some() {
+        return Ok(0);
+    }
     let (changed, remaining) = relativize_rows(config_dir)?;
     load_legacy_snapshot(config_dir, || Ok(remaining))?;
     Ok(changed)
@@ -364,6 +369,41 @@ mod tests {
         });
         assert_eq!(relativize_database(&config).unwrap(), 1);
         assert_eq!(relativize_database(&config).unwrap(), 0);
+    }
+
+    #[test]
+    fn leaves_a_library_written_by_a_newer_version_untouched() {
+        let config = dir("newer");
+        let db = config.join(crate::db::DB_FILE);
+        tauri::async_runtime::block_on(async {
+            use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&db)
+                        .create_if_missing(true)
+                        .journal_mode(SqliteJournalMode::Delete),
+                )
+                .await
+                .unwrap();
+            for sql in [
+                "CREATE TABLE papers (id TEXT PRIMARY KEY, pdf_path TEXT)".to_string(),
+                "INSERT INTO papers VALUES ('a', '/old/com.paperfield.app/library/p.pdf')"
+                    .to_string(),
+                format!(
+                    "PRAGMA user_version = {}",
+                    crate::restore::SCHEMA_VERSION + 1
+                ),
+            ] {
+                sqlx::query(&sql).execute(&pool).await.unwrap();
+            }
+            pool.close().await;
+        });
+        let before = fs::read(&db).unwrap();
+        assert_eq!(relativize_database(&config).unwrap(), 0);
+        assert_eq!(fs::read(&db).unwrap(), before);
+        assert!(!config.join(LEGACY_FILE).exists());
     }
 
     #[test]
