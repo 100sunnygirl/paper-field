@@ -33,6 +33,7 @@ export interface DeleteUndoData {
   notes: TableSnapshot;
   parse: TableSnapshot;
   jobs: TableSnapshot;
+  rereads?: TableSnapshot;
 }
 
 export interface DeleteUndoEntry {
@@ -63,7 +64,7 @@ function inClause(ids: string[]): string {
 /** 论文及其全部关联（不含领域行）的行快照。 */
 async function snapshotPapers(paperIds: string[]): Promise<DeleteUndoData> {
   const chunk = inClause(paperIds);
-  const [papers, authors, paperAuthors, notes, parse, jobs] = await Promise.all([
+  const [papers, authors, paperAuthors, notes, parse, jobs, rereads] = await Promise.all([
     snapshotTable(`SELECT * FROM papers WHERE id IN (${chunk})`, paperIds, "papers"),
     snapshotTable(
       `SELECT DISTINCT a.* FROM authors a JOIN paper_authors pa ON pa.author_id = a.id WHERE pa.paper_id IN (${chunk})`,
@@ -74,8 +75,9 @@ async function snapshotPapers(paperIds: string[]): Promise<DeleteUndoData> {
     snapshotTable(`SELECT * FROM notes WHERE paper_id IN (${chunk})`, paperIds, "notes"),
     snapshotTable(`SELECT * FROM paper_parse WHERE paper_id IN (${chunk})`, paperIds, "paper_parse"),
     snapshotTable(`SELECT * FROM llm_jobs WHERE paper_id IN (${chunk})`, paperIds, "llm_jobs"),
+    snapshotTable(`SELECT * FROM paper_rereads WHERE paper_id IN (${chunk})`, paperIds, "paper_rereads"),
   ]);
-  return { papers, authors, paperAuthors, notes, parse, jobs };
+  return { papers, authors, paperAuthors, notes, parse, jobs, rereads };
 }
 
 /** 删除论文前的快照（forgetPapers 之后、DELETE 之前调用：作业按已取消状态入快照，撤销后不留幽灵「进行中」）。 */
@@ -193,6 +195,7 @@ export async function restoreDeleteUndo(entry: DeleteUndoEntry): Promise<void> {
     entry.data.parse,
     entry.data.jobs,
   );
+  if (entry.data.rereads) order.push(entry.data.rereads);
   const steps = order.flatMap((snapshot) =>
     snapshot.rows.map((row) => ({
       sql: `INSERT OR REPLACE INTO "${snapshot.table}" (${snapshot.columns

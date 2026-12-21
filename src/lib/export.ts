@@ -103,10 +103,24 @@ function paperMarkdown(paper: PaperDetail, include: ExportContentOptions = DEFAU
   const link = (value: string | null | undefined) =>
     value && /^https?:\/\/[^\s<>]+$/i.test(value.trim()) ? `<${value.trim()}>` : field(value);
 
+  const readingMetaLines = [
+    `- Status: ${inlineText(paper.readingStatus)}${paper.readAt ? ` (${inlineText(paper.readAt)})` : ""}`,
+    ...(paper.readingSince ? [`- Reading since: ${inlineText(paper.readingSince)}`] : []),
+    ...(paper.reReads?.length
+      ? [
+          `- Re-reads: ${paper.reReads.length}`,
+          ...paper.reReads.map(
+            (record, idx) =>
+              `  ${idx + 1}. ${inlineText(record.at)}${record.note ? ` — ${inlineText(record.note)}` : ""}`,
+          ),
+        ]
+      : []),
+  ].join("\n");
+
   return `# ${inlineText(paper.title)}
 
 ${paper.titleZh ? `> ${inlineText(paper.titleZh)}\n` : ""}
-- Status: ${inlineText(paper.readingStatus)}${paper.readAt ? ` (${inlineText(paper.readAt)})` : ""}
+${readingMetaLines}
 - Year: ${field(paper.year)}
 - Venue: ${field(paper.venue)}
 - DOI: ${field(paper.doi)}

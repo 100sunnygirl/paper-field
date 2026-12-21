@@ -31,7 +31,7 @@ describe("迁移按版本原子提交", () => {
     expect(cols).toEqual([]);
 
     await runMigrations(engine, 5);
-    expect(await userVersion(engine)).toBe(6);
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
   });
 
   it("修复旧版非事务迁移在 DROP 与 RENAME 之间崩溃留下的库", async () => {

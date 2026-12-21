@@ -82,16 +82,27 @@ const TOC_SECTION_LIMIT = 30;
 
 /**
  * 复读记录块（已读论文的资料栏）：首次读完来自库里的 read_at（往返不重算），
- * 之后每次「记录一次复读」+ 可选备注记在本机（见 lib/reReads 的存储口径说明）。
+ * 之后每次「记录一次复读」+ 可选备注持久化于 SQLite paper_rereads（未接数据库的纯组件夹具退回内存/localStorage）。
  */
-function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: string | null }) {
+function ReReadBlock({
+  paperId,
+  firstReadAt,
+  dbReReads,
+}: {
+  paperId: string;
+  firstReadAt: string | null;
+  dbReReads?: ReturnType<typeof listReReads>;
+}) {
   const setFlash = useField((s) => s.setFlash);
-  const [records, setRecords] = useState(() => listReReads(paperId));
+  const recordPaperReRead = useField((s) => s.recordPaperReRead);
+  const clearPaperReReads = useField((s) => s.clearPaperReReads);
+  const persistedInDb = dbReReads !== undefined;
+  const [records, setRecords] = useState(() => dbReReads ?? listReReads(paperId));
   const [note, setNote] = useState("");
   useEffect(() => {
-    setRecords(listReReads(paperId));
+    setRecords(dbReReads ?? listReReads(paperId));
     setNote("");
-  }, [paperId]);
+  }, [paperId, dbReReads]);
 
   const last = records[records.length - 1];
   return (
@@ -99,7 +110,7 @@ function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: s
       <p className="ef-reread-summary">
         {firstReadAt ? `首次读完 ${formatDate(firstReadAt)}` : "首次读完时间未知"}
         {records.length ? ` · 复读 ${records.length} 次（最近 ${formatDate(last!.at)}）` : " · 尚未记录复读"}
-        <span className="ef-reread-hint">本机记录</span>
+        <span className="ef-reread-hint">文库记录</span>
       </p>
       <div className="ef-reread-actions">
         <input
@@ -108,11 +119,21 @@ function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: s
           placeholder="复读备注（可选）"
           aria-label="复读备注"
         />
-        <Button type="button" size="sm" onClick={() => {
-          setRecords(recordReRead(paperId, note));
-          setNote("");
-          setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
-        }}>
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => {
+            if (persistedInDb) {
+              const currentNote = note;
+              setNote("");
+              void recordPaperReRead(paperId, currentNote).then(setRecords);
+              return;
+            }
+            setRecords(recordReRead(paperId, note));
+            setNote("");
+            setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
+          }}
+        >
           记录一次复读
         </Button>
         {records.length ? (
@@ -121,6 +142,10 @@ function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: s
             size="sm"
             variant="text"
             onClick={() => {
+              if (persistedInDb) {
+                void clearPaperReReads(paperId).then(() => setRecords([]));
+                return;
+              }
               clearReReads(paperId);
               setRecords([]);
             }}
@@ -134,8 +159,8 @@ function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: s
           {records
             .slice()
             .reverse()
-            .map((record) => (
-              <li key={record.at}>
+            .map((record, idx) => (
+              <li key={`${record.at}:${idx}`}>
                 <span className="mono">{formatDate(record.at)}</span>
                 {record.note ? <span>{record.note}</span> : null}
               </li>
@@ -172,11 +197,11 @@ function spotSectionLabel(section: string, headings: ReturnType<typeof extractFu
 }
 
 /**
- * 「在读第 N 天」的文案：优先本机记录的在读起点；没有记录（功能上线前就在读、
- * 或换机器）诚实回落入库时间——措辞用「入库第 N 天」，不冒充在读时长。
+ * 「在读第 N 天」的文案：优先库里的 reading_since（纯组件夹具退回本机记录）；
+ * 没有记录（功能上线前就在读、或未记录起点）诚实回落入库时间——措辞用「入库第 N 天」，不冒充在读时长。
  */
-function readingDayLine(paperId: string, createdAt: string): string {
-  const since = readingSinceFor(paperId);
+function readingDayLine(paperId: string, createdAt: string, dbReadingSince?: string | null): string {
+  const since = dbReadingSince !== undefined ? dbReadingSince : readingSinceFor(paperId);
   const days = daysInto(since);
   if (since && days) return `在读第 ${days} 天`;
   const fromCreated = daysInto(createdAt);
@@ -1587,10 +1612,12 @@ function ContextPanel({
           {paper.readingStatus === "read" && paper.readAt
             ? `标记于 ${formatDate(paper.readAt)}`
             : paper.readingStatus === "reading"
-              ? readingDayLine(paper.id, paper.createdAt)
+              ? readingDayLine(paper.id, paper.createdAt, paper.readingSince)
               : "阅读状态由你手动标记"}
         </p>
-        {paper.readingStatus === "read" ? <ReReadBlock paperId={paper.id} firstReadAt={paper.readAt} /> : null}
+        {paper.readingStatus === "read" ? (
+          <ReReadBlock paperId={paper.id} firstReadAt={paper.readAt} dbReReads={paper.reReads} />
+        ) : null}
       </section>
 
       <ContextBlock id="links" title="资料与链接">

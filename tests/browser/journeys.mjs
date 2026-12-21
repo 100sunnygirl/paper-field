@@ -108,10 +108,22 @@ async function markReadingStatus(page) {
   await select.selectOption({ label: "已读" });
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
+  await page.getByText("文库记录", { exact: true }).waitFor();
+  const rereadNote = "二刷验证消融实验";
+  await page.getByRole("textbox", { name: "复读备注" }).fill(rereadNote);
+  await page.getByRole("button", { name: "记录一次复读" }).click();
+  await page.getByRole("status").filter({ hasText: "已记录一次复读并保存备注。" }).waitFor();
+  await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
+  // 等 sql.js 80ms 节流落盘进 IndexedDB 后重载页面，验证复读记录从 SQLite 恢复（而非仅内存态）。
+  await page.waitForTimeout(300);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("navigation", { name: "主导航" }).waitFor({ timeout: 45000 });
   await clickMode(page, "归档");
   await page.getByRole("heading", { name: "归档", exact: true }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
 }
 
 async function systemSettings(page) {
@@ -244,8 +256,8 @@ export const journeys = [
   },
   {
     name: "mark-reading-status",
-    entry: "阅读 → 资料栏 → 修改阅读状态",
-    proves: "改为已读后状态栏计数增加，论文进入归档",
+    entry: "阅读 → 资料栏 → 修改阅读状态 → 记录复读",
+    proves: "改为已读后状态栏计数增加、复读记录入 SQLite 重载不丢，论文进入归档",
     sources: ["src/components/Dossier.tsx", "src/components/FieldView.tsx", "src/store.ts"],
     run: markReadingStatus,
   },

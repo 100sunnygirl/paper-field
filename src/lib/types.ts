@@ -98,6 +98,13 @@ export interface NoteBlock {
   revisedAt: string | null;
 }
 
+export interface ReReadRecord {
+  /** ISO 时间戳。 */
+  at: string;
+  /** 复读备注（可空）。 */
+  note?: string;
+}
+
 export interface Paper {
   id: string;
   domainId: string;
@@ -115,6 +122,8 @@ export interface Paper {
   projectPage: string | null;
   readingStatus: ReadingStatus;
   readAt: string | null;
+  /** 进入「在读」的起点 ISO 时间（v7 起持久化于 SQLite papers.reading_since）。 */
+  readingSince?: string | null;
   llmPreparedAt: string | null;
   notesDraftedByLlm: boolean;
   userNotesTouched: boolean;
@@ -155,6 +164,8 @@ export interface PaperDetail extends Paper {
   notes: Record<NoteKind, NoteBlock>;
   domain: Domain;
   parsedMarkdown: string;
+  /** 复读记录（按时间升序；v7 起持久化于 SQLite paper_rereads）。 */
+  reReads?: ReReadRecord[];
 }
 
 export interface LlmJob {

@@ -366,3 +366,22 @@ describe("导出 markdown 不让元数据注入结构（SEC-013）", () => {
     expect(readme).toContain("1. [A\\](evil) \\[B](./");
   });
 });
+
+describe("阅读生命周期导出（v7 reading_since + paper_rereads）", () => {
+  const now = new Date(2026, 11, 19, 12, 0, 0);
+
+  it("Markdown 导出包含 Reading since 与完整复读列表（含安全转义）", () => {
+    const p = makePaper({
+      readingSince: "2026-01-01T08:00:00.000Z",
+      reReads: [
+        { at: "2026-03-01T10:00:00.000Z", note: "重读 <script> 消融" },
+        { at: "2026-06-01T10:00:00.000Z" },
+      ],
+    });
+    const body = buildDomainExport(makeDomain(), [p], now)[1]!.content;
+    expect(body).toContain("- Reading since: 2026-01-01T08:00:00.000Z");
+    expect(body).toContain("- Re-reads: 2");
+    expect(body).toContain("  1. 2026-03-01T10:00:00.000Z — 重读 \\<script\\> 消融");
+    expect(body).toContain("  2. 2026-06-01T10:00:00.000Z");
+  });
+});
