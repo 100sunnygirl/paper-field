@@ -1,6 +1,6 @@
 import initSqlJs from "sql.js";
 import { describe, expect, it } from "vitest";
-import { applySchema, SqlJsEngine, type BatchStep, type SqlEngine } from "./engine";
+import { applySchema, NewerSchemaError, SqlJsEngine, type BatchStep, type SqlEngine } from "./engine";
 import { runMigrations, SCHEMA_VERSION, userVersion } from "./schema";
 
 async function rawDb() {
@@ -81,5 +81,33 @@ describe("迁移按版本原子提交", () => {
       { id: "a", src: "file", status: "pending" },
       { id: "b", src: "llm", status: "pending" },
     ]);
+  });
+});
+
+describe("旧版打开新版本写过的库", () => {
+  it("版本号更新：在任何写入之前拒绝，库保持原样", async () => {
+    const db = await rawDb();
+    const engine = new SqlJsEngine(db, { persist: false });
+    await runMigrations(engine, 0);
+    db.run("INSERT INTO domains (id, name, code, created_at) VALUES ('d1', '视觉', 'CV', '2026-01-01')");
+    db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+    const before = db.export();
+
+    const err = await applySchema(engine).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NewerSchemaError);
+    expect((err as NewerSchemaError).version).toBe(SCHEMA_VERSION + 1);
+    expect((err as Error).message).toContain("更新版本");
+
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION + 1);
+    expect(db.export()).toEqual(before);
+  });
+
+  it("版本号相同或更旧：照常打开", async () => {
+    const db = await rawDb();
+    const engine = new SqlJsEngine(db, { persist: false });
+    await applySchema(engine);
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
+    await applySchema(engine);
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
   });
 });
