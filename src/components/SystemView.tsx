@@ -41,6 +41,7 @@ import { formatDate, isTauri, modLabel, pad2, uid } from "../lib/util";
 import { useField } from "../store";
 import { LogPanel } from "./LogPanel";
 import { DomainTrashCard } from "./DomainTrashCard";
+import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
 import { Button, Dialog, Field, Icon } from "./ui";
@@ -989,6 +990,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
           </Button>
         </div>
       ) : null}
+      <PremigrateList />
       <PreRestoreList />
       <DomainTrashCard />
     </article>

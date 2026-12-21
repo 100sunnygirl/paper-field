@@ -389,6 +389,10 @@ pub fn run() {
             biblio::biblio_settings,
             biblio::save_biblio_settings,
             backup::backup_database_file,
+            backup::list_premigrate_backups,
+            backup::delete_premigrate_backup,
+            backup::rollback_premigrate_database,
+            backup::restore_premigrate_backup,
             backup::create_library_backup,
             restore::restore_library_backup,
             restore::restore_status,
@@ -403,6 +407,8 @@ pub fn run() {
             applog::app_log_write,
             applog::app_log_clear,
             platform::reveal_pre_restore,
+            platform::reveal_app_data_dir,
+            platform::reveal_premigrate_backup,
             import_pdf_to_library
         ])
         .build(context)

@@ -1,0 +1,360 @@
+import type { SqlEngine } from "./engine";
+import { tableExists } from "./schema";
+
+export interface ProtectedAuthorItem {
+  name: string;
+  nameZh: string | null;
+  affiliation: string | null;
+  lab: string | null;
+  homepage: string | null;
+  orcid: string | null;
+  isCorresponding: boolean;
+}
+
+export interface ProtectedNoteItem {
+  kind: string;
+  content: string;
+  source: string;
+  userEdited: boolean;
+  revisedAt: string | null;
+}
+
+export interface ProtectedReReadItem {
+  readAt: string;
+  note: string | null;
+}
+
+export interface ProtectedPaperFingerprint {
+  id: string;
+  domainId: string;
+  domainName: string | null;
+  domainCode: string | null;
+  title: string;
+  titleZh: string | null;
+  abstract: string;
+  year: number | null;
+  venue: string | null;
+  doi: string | null;
+  arxivId: string | null;
+  pdfUrl: string | null;
+  pdfPath: string | null;
+  codeUrl: string | null;
+  codeOpenSource: string;
+  projectPage: string | null;
+  tags: string;
+  labs: string;
+  readingStatus: string;
+  readAt: string | null;
+  readingSince: string | null;
+  authors: ProtectedAuthorItem[];
+  notes: ProtectedNoteItem[];
+  reReads: ProtectedReReadItem[];
+  parsedMarkdown: string;
+}
+
+export type ProtectedSnapshot = Map<string, ProtectedPaperFingerprint>;
+
+const PAPER_OPTIONAL_TEXT_COLS = [
+  "title_zh",
+  "abstract",
+  "venue",
+  "doi",
+  "arxiv_id",
+  "pdf_url",
+  "pdf_path",
+  "code_url",
+  "code_open_source",
+  "project_page",
+  "tags",
+  "labs",
+  "reading_status",
+  "read_at",
+  "reading_since",
+] as const;
+
+interface RawProtectedPaperRow {
+  id: string;
+  domain_id: string;
+  title: string;
+  title_zh: string | null;
+  abstract: string | null;
+  year: number | null;
+  venue: string | null;
+  doi: string | null;
+  arxiv_id: string | null;
+  pdf_url: string | null;
+  pdf_path: string | null;
+  code_url: string | null;
+  code_open_source: string | null;
+  project_page: string | null;
+  tags: string | null;
+  labs: string | null;
+  reading_status: string | null;
+  read_at: string | null;
+  reading_since: string | null;
+  user_notes_touched: number | null;
+  user_meta_touched: number | null;
+}
+
+function colExpr(existing: Set<string>, col: string, fallbackSql = "NULL"): string {
+  return existing.has(col) ? col : `${fallbackSql} AS ${col}`;
+}
+
+/**
+ * 提取受保护论文的规范化快照：
+ * - `targetIds` 未传时（迁移前）：提取所有「已读 / 在读 / 手写或改过笔记 / 手改过元数据 / 有复读记录」的论文。
+ * - `targetIds` 传入时（迁移后）：精确按迁移前锁定的论文 ID 集合逐篇提取，即便状态在迁移中被篡改也能精确定位字段差异。
+ */
+export async function captureProtectedSnapshot(
+  engine: SqlEngine,
+  targetIds?: ReadonlySet<string>,
+): Promise<ProtectedSnapshot> {
+  if (!(await tableExists(engine, "papers"))) return new Map();
+  if (targetIds && targetIds.size === 0) return new Map();
+
+  const paperTableCols = new Set(
+    (await engine.select<{ name: string }>("PRAGMA table_info(papers)")).map((r) => r.name),
+  );
+  const [hasDomains, hasNotes, hasAuthors, hasPaperAuthors, hasParse, hasReReads] = await Promise.all([
+    tableExists(engine, "domains"),
+    tableExists(engine, "notes"),
+    tableExists(engine, "authors"),
+    tableExists(engine, "paper_authors"),
+    tableExists(engine, "paper_parse"),
+    tableExists(engine, "paper_rereads"),
+  ]);
+
+  const selectCols = [
+    "id",
+    colExpr(paperTableCols, "domain_id", "''"),
+    colExpr(paperTableCols, "title", "''"),
+    colExpr(paperTableCols, "year"),
+    ...PAPER_OPTIONAL_TEXT_COLS.map((c) => colExpr(paperTableCols, c)),
+    colExpr(paperTableCols, "user_notes_touched", "0"),
+    colExpr(paperTableCols, "user_meta_touched", "0"),
+  ].join(", ");
+
+  const allPapers = await engine.select<RawProtectedPaperRow>(`SELECT ${selectCols} FROM papers`);
+  if (!allPapers.length) return new Map();
+
+  const notesByPaper = new Map<string, ProtectedNoteItem[]>();
+  if (hasNotes) {
+    const noteCols = new Set(
+      (await engine.select<{ name: string }>("PRAGMA table_info(notes)")).map((r) => r.name),
+    );
+    const noteRows = await engine.select<{
+      paper_id: string;
+      kind: string;
+      content: string | null;
+      source: string | null;
+      user_edited: number | null;
+      revised_at: string | null;
+    }>(
+      `SELECT paper_id, kind,
+              ${colExpr(noteCols, "content", "''")},
+              ${colExpr(noteCols, "source", "'manual'")},
+              ${colExpr(noteCols, "user_edited", "0")},
+              ${colExpr(noteCols, "revised_at")}
+         FROM notes
+        ORDER BY paper_id ASC, kind ASC`,
+    );
+    for (const row of noteRows) {
+      const list = notesByPaper.get(row.paper_id) ?? [];
+      list.push({
+        kind: String(row.kind),
+        content: String(row.content ?? ""),
+        source: String(row.source ?? "manual"),
+        userEdited: Number(row.user_edited ?? 0) !== 0,
+        revisedAt: row.revised_at ?? null,
+      });
+      notesByPaper.set(row.paper_id, list);
+    }
+  }
+
+  const reReadsByPaper = new Map<string, ProtectedReReadItem[]>();
+  if (hasReReads) {
+    const rrRows = await engine.select<{ paper_id: string; read_at: string; note: string | null }>(
+      "SELECT paper_id, read_at, note FROM paper_rereads ORDER BY paper_id ASC, sort_order ASC, read_at ASC",
+    );
+    for (const row of rrRows) {
+      const list = reReadsByPaper.get(row.paper_id) ?? [];
+      list.push({ readAt: String(row.read_at), note: row.note ?? null });
+      reReadsByPaper.set(row.paper_id, list);
+    }
+  }
+
+  const selectedPapers = allPapers.filter((row) => {
+    if (targetIds) return targetIds.has(row.id);
+    const status = row.reading_status ?? "unread";
+    if (status === "read" || status === "reading") return true;
+    if (Number(row.user_notes_touched ?? 0) !== 0 || Number(row.user_meta_touched ?? 0) !== 0) return true;
+    if ((reReadsByPaper.get(row.id)?.length ?? 0) > 0) return true;
+    const notes = notesByPaper.get(row.id) ?? [];
+    return notes.some((n) => n.userEdited || (n.source === "manual" && n.content.trim() !== ""));
+  });
+
+  if (!selectedPapers.length) return new Map();
+
+  const domainMap = new Map<string, { name: string; code: string }>();
+  if (hasDomains) {
+    const domRows = await engine.select<{ id: string; name: string; code: string }>(
+      "SELECT id, name, code FROM domains",
+    );
+    for (const d of domRows) domainMap.set(d.id, { name: d.name, code: d.code });
+  }
+
+  const authorsByPaper = new Map<string, ProtectedAuthorItem[]>();
+  if (hasAuthors && hasPaperAuthors) {
+    const paCols = new Set(
+      (await engine.select<{ name: string }>("PRAGMA table_info(paper_authors)")).map((r) => r.name),
+    );
+    const corrExpr = paCols.has("is_corresponding") ? "pa.is_corresponding" : "0 AS is_corresponding";
+    const authorRows = await engine.select<{
+      paper_id: string;
+      name: string;
+      name_zh: string | null;
+      affiliation: string | null;
+      lab: string | null;
+      homepage: string | null;
+      orcid: string | null;
+      is_corresponding: number | null;
+    }>(
+      `SELECT pa.paper_id, a.name, a.name_zh, a.affiliation, a.lab, a.homepage, a.orcid, ${corrExpr}
+         FROM paper_authors pa
+         JOIN authors a ON a.id = pa.author_id
+        ORDER BY pa.paper_id ASC, pa.sort_order ASC, a.id ASC`,
+    );
+    for (const row of authorRows) {
+      const list = authorsByPaper.get(row.paper_id) ?? [];
+      list.push({
+        name: String(row.name),
+        nameZh: row.name_zh ?? null,
+        affiliation: row.affiliation ?? null,
+        lab: row.lab ?? null,
+        homepage: row.homepage ?? null,
+        orcid: row.orcid ?? null,
+        isCorresponding: Number(row.is_corresponding ?? 0) !== 0,
+      });
+      authorsByPaper.set(row.paper_id, list);
+    }
+  }
+
+  const parseByPaper = new Map<string, string>();
+  if (hasParse) {
+    const parseRows = await engine.select<{ paper_id: string; markdown: string | null }>(
+      "SELECT paper_id, markdown FROM paper_parse",
+    );
+    for (const row of parseRows) parseByPaper.set(row.paper_id, String(row.markdown ?? ""));
+  }
+
+  const out: ProtectedSnapshot = new Map();
+  for (const row of selectedPapers) {
+    const dom = domainMap.get(row.domain_id);
+    out.set(row.id, {
+      id: row.id,
+      domainId: String(row.domain_id ?? ""),
+      domainName: dom?.name ?? null,
+      domainCode: dom?.code ?? null,
+      title: String(row.title ?? ""),
+      titleZh: row.title_zh ?? null,
+      abstract: String(row.abstract ?? ""),
+      year: row.year == null ? null : Number(row.year),
+      venue: row.venue ?? null,
+      doi: row.doi ?? null,
+      arxivId: row.arxiv_id ?? null,
+      pdfUrl: row.pdf_url ?? null,
+      pdfPath: row.pdf_path ?? null,
+      codeUrl: row.code_url ?? null,
+      codeOpenSource: String(row.code_open_source ?? "unknown"),
+      projectPage: row.project_page ?? null,
+      tags: String(row.tags ?? "[]"),
+      labs: String(row.labs ?? "[]"),
+      readingStatus: String(row.reading_status ?? "unread"),
+      readAt: row.read_at ?? null,
+      readingSince: row.reading_since ?? null,
+      authors: authorsByPaper.get(row.id) ?? [],
+      notes: notesByPaper.get(row.id) ?? [],
+      reReads: reReadsByPaper.get(row.id) ?? [],
+      parsedMarkdown: parseByPaper.get(row.id) ?? "",
+    });
+  }
+  return out;
+}
+
+const SCALAR_KEYS: Array<keyof ProtectedPaperFingerprint> = [
+  "domainId",
+  "domainName",
+  "domainCode",
+  "title",
+  "titleZh",
+  "abstract",
+  "year",
+  "venue",
+  "doi",
+  "arxivId",
+  "pdfUrl",
+  "pdfPath",
+  "codeUrl",
+  "codeOpenSource",
+  "projectPage",
+  "tags",
+  "labs",
+  "readingStatus",
+  "readAt",
+  "readingSince",
+  "parsedMarkdown",
+];
+
+function firstPaperDiff(before: ProtectedPaperFingerprint, after: ProtectedPaperFingerprint): string | null {
+  for (const key of SCALAR_KEYS) {
+    if (before[key] !== after[key]) {
+      return `字段 ${key} 被改动`;
+    }
+  }
+  if (JSON.stringify(before.authors) !== JSON.stringify(after.authors)) {
+    return "作者列表或机构信息被改动";
+  }
+  if (JSON.stringify(before.notes) !== JSON.stringify(after.notes)) {
+    return "现场笔记内容或手写标记被改动";
+  }
+  if (JSON.stringify(before.reReads) !== JSON.stringify(after.reReads)) {
+    return "复读记录被改动";
+  }
+  return null;
+}
+
+/**
+ * 迁移后执行三道硬核查：
+ * 1. `PRAGMA integrity_check` 必须为 `"ok"`；
+ * 2. `PRAGMA foreign_key_check` 必须无违规行；
+ * 3. 迁移前锁定的全部受保护论文必须一篇不少，且核心字段、作者、笔记、阅读与复读记录 100% 零改动。
+ */
+export async function verifyMigrationOutcome(
+  engine: SqlEngine,
+  before: ProtectedSnapshot,
+): Promise<void> {
+  const icRows = await engine.select<Record<string, unknown>>("PRAGMA integrity_check");
+  const ic = String(Object.values(icRows[0] ?? {})[0] ?? "");
+  if (ic !== "ok") {
+    throw new Error(`数据库完整性校验失败（${ic || "未知结果"}）`);
+  }
+
+  const fkRows = await engine.select<Record<string, unknown>>("PRAGMA foreign_key_check");
+  if (fkRows.length > 0) {
+    throw new Error(`外键一致性校验失败（共 ${fkRows.length} 处不一致）`);
+  }
+
+  if (before.size === 0) return;
+
+  const after = await captureProtectedSnapshot(engine, new Set(before.keys()));
+  for (const [id, prev] of before) {
+    const next = after.get(id);
+    if (!next) {
+      throw new Error(`受保护论文「${prev.title}」（${id}）在迁移后丢失`);
+    }
+    const diff = firstPaperDiff(prev, next);
+    if (diff) {
+      throw new Error(`受保护论文「${prev.title}」（${id}）在迁移中发生意外变更：${diff}`);
+    }
+  }
+}

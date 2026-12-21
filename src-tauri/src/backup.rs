@@ -8,7 +8,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::AppHandle;
+use serde::Serialize;
+use sqlx::Row;
+use tauri::{AppHandle, State};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -32,6 +34,7 @@ pub fn database_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(config_dir(app)?.join("paper-field.db"))
 }
 
+#[cfg(test)]
 fn copy_sqlite_family(src: &Path, dest: &Path) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
@@ -48,11 +51,16 @@ fn copy_sqlite_family(src: &Path, dest: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn backup_database_file(app: AppHandle) -> Result<String, String> {
-    backup_database_at(database_file(&app)?).await
+pub async fn backup_database_file(
+    app: AppHandle,
+    from_version: Option<i64>,
+    to_version: Option<i64>,
+) -> Result<String, String> {
+    create_premigrate_snapshot(database_file(&app)?, from_version, to_version).await
 }
 
 /// Holds the restore lock so an abandon can't swap the database mid-copy.
+#[cfg(test)]
 async fn backup_database_at(db: PathBuf) -> Result<String, String> {
     let _guard = crate::restore::OP_LOCK.lock().await;
     tauri::async_runtime::spawn_blocking(move || copy_database_aside(&db))
@@ -60,6 +68,7 @@ async fn backup_database_at(db: PathBuf) -> Result<String, String> {
         .map_err(|err| err.to_string())?
 }
 
+#[cfg(test)]
 fn copy_database_aside(src: &Path) -> Result<String, String> {
     if !src.exists() {
         return Ok(String::new());
@@ -164,7 +173,7 @@ async fn snapshot_database(db: &Path, snap: &Path) -> Result<(), String> {
     result
 }
 
-/// Removes `.backup-snapshot-*.db` files left behind by a crash mid-backup.
+/// Removes temporary `.backup-snapshot-*.db` / `.premigrate-tmp-*.db` files left behind by a crash.
 pub fn cleanup_backup_snapshots(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -172,10 +181,337 @@ pub fn cleanup_backup_snapshots(dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(".backup-snapshot-") && name.ends_with(".db") {
+        let stale_backup = name.starts_with(".backup-snapshot-") && name.ends_with(".db");
+        let stale_premigrate = name.starts_with(".premigrate-tmp-") && name.ends_with(".db");
+        let stale_restore_tmp = name.starts_with(".premigrate-restore-") && name.ends_with(".tmp");
+        if stale_backup || stale_premigrate || stale_restore_tmp {
             let _ = fs::remove_file(entry.path());
         }
     }
+}
+
+/// Parses `paper-field.db.premigrate-v<from>-to-v<to>-<ms>` or legacy `paper-field.db.premigrate-<ms>`.
+/// Rejects sidecars (`-wal`, `-shm`, `-journal`), `.partial`, path separators, and `..`.
+pub(crate) fn parse_premigrate_name(name: &str) -> Option<(Option<i64>, Option<i64>, u128)> {
+    if name.contains('/') || name.contains('\\') || name.contains("..") || name.contains('\0') {
+        return None;
+    }
+    let rest = name.strip_prefix("paper-field.db.premigrate-")?;
+    if rest.is_empty() {
+        return None;
+    }
+    if let Some(after_v) = rest.strip_prefix('v') {
+        let (from_s, tail) = after_v.split_once("-to-v")?;
+        let (to_s, ms_s) = tail.split_once('-')?;
+        if from_s.is_empty()
+            || to_s.is_empty()
+            || ms_s.is_empty()
+            || !from_s.bytes().all(|b| b.is_ascii_digit())
+            || !to_s.bytes().all(|b| b.is_ascii_digit())
+            || !ms_s.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        return Some((
+            Some(from_s.parse().ok()?),
+            Some(to_s.parse().ok()?),
+            ms_s.parse().ok()?,
+        ));
+    }
+    if !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((None, None, rest.parse().ok()?))
+}
+
+fn fresh_nonexistent_path(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
+    let base_ms: u128 = stamp().parse().unwrap_or(0);
+    for offset in 0..10_000u128 {
+        let candidate = dir.join(format!("{prefix}{}{suffix}", base_ms + offset));
+        if fs::symlink_metadata(&candidate).is_err() {
+            return candidate;
+        }
+    }
+    dir.join(format!("{prefix}{}-fallback{suffix}", base_ms))
+}
+
+/// Verifies `PRAGMA integrity_check == "ok"` and returns `(user_version, paper_count)`.
+async fn verify_and_inspect_db(path: &Path) -> Result<(i64, Option<i64>), String> {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .create_if_missing(false);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|err| format!("打开数据库快照失败：{err}"))?;
+    let outcome = async {
+        let ic: String = sqlx::query("PRAGMA integrity_check")
+            .fetch_one(&pool)
+            .await
+            .map_err(|err| format!("校验数据库快照失败：{err}"))?
+            .get(0);
+        if ic != "ok" {
+            return Err(format!("数据库快照完整性校验未通过：{ic}"));
+        }
+        let version: i64 = sqlx::query("PRAGMA user_version")
+            .fetch_one(&pool)
+            .await
+            .map_err(|err| format!("读取快照版本失败：{err}"))?
+            .get(0);
+        let papers: Option<i64> = sqlx::query("SELECT count(*) FROM papers")
+            .fetch_one(&pool)
+            .await
+            .ok()
+            .and_then(|row| row.try_get(0).ok());
+        Ok((version, papers))
+    }
+    .await;
+    pool.close().await;
+    outcome
+}
+
+/// Creates a verified single-file snapshot via `VACUUM INTO` + `PRAGMA integrity_check`
+/// before any schema migration runs, returning the snapshot filename inside `app_config_dir`.
+pub async fn create_premigrate_snapshot(
+    db: PathBuf,
+    from_version: Option<i64>,
+    to_version: Option<i64>,
+) -> Result<String, String> {
+    let _guard = crate::restore::OP_LOCK.lock().await;
+    if !db.exists() {
+        return Ok(String::new());
+    }
+    let dir = db
+        .parent()
+        .ok_or_else(|| "无法解析数据库所在目录".to_string())?
+        .to_path_buf();
+    let tmp = fresh_nonexistent_path(&dir, ".premigrate-tmp-", ".db");
+    snapshot_database(&db, &tmp).await?;
+    if let Err(err) = verify_and_inspect_db(&tmp).await {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("迁移前快照校验失败：{err}"));
+    }
+    if let Err(err) = File::open(&tmp).and_then(|f| f.sync_all()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("落盘迁移前快照失败：{err}"));
+    }
+    let prefix = match (from_version, to_version) {
+        (Some(from), Some(to)) if from >= 0 && to >= 0 => {
+            format!("paper-field.db.premigrate-v{from}-to-v{to}-")
+        }
+        _ => "paper-field.db.premigrate-".to_string(),
+    };
+    let dest = fresh_nonexistent_path(&dir, &prefix, "");
+    let name = dest
+        .file_name()
+        .ok_or_else(|| "生成的快照文件名无效".to_string())?
+        .to_string_lossy()
+        .into_owned();
+    if let Err(err) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("保存迁移前快照失败：{err}"));
+    }
+    Ok(name)
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PremigrateItem {
+    pub name: String,
+    pub from_version: Option<i64>,
+    pub to_version: Option<i64>,
+    pub created_ms: u128,
+    pub bytes: u64,
+    pub schema_version: Option<i64>,
+    pub papers: Option<i64>,
+}
+
+fn sqlite_family_bytes(main: &Path) -> u64 {
+    let mut total = fs::symlink_metadata(main).map(|m| m.len()).unwrap_or(0);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let side = PathBuf::from(format!("{}{suffix}", main.display()));
+        if let Ok(meta) = fs::symlink_metadata(&side) {
+            if meta.is_file() {
+                total += meta.len();
+            }
+        }
+    }
+    total
+}
+
+pub async fn list_premigrate_at(dir: PathBuf) -> Result<Vec<PremigrateItem>, String> {
+    let mut raw_items: Vec<(String, Option<i64>, Option<i64>, u128, u64, PathBuf)> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some((from_v, to_v, created_ms)) = parse_premigrate_name(&name) else {
+                continue;
+            };
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let bytes = sqlite_family_bytes(&path);
+            raw_items.push((name, from_v, to_v, created_ms, bytes, path));
+        }
+    }
+    raw_items.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| b.0.cmp(&a.0)));
+    let mut out = Vec::with_capacity(raw_items.len());
+    for (name, from_version, to_version, created_ms, bytes, path) in raw_items {
+        let (schema_version, papers) = match verify_and_inspect_db(&path).await {
+            Ok((ver, count)) => (Some(ver), count),
+            Err(_) => (from_version, None),
+        };
+        out.push(PremigrateItem {
+            name,
+            from_version,
+            to_version,
+            created_ms,
+            bytes,
+            schema_version,
+            papers,
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn list_premigrate_backups(app: AppHandle) -> Result<Vec<PremigrateItem>, String> {
+    list_premigrate_at(config_dir(&app)?).await
+}
+
+pub async fn delete_premigrate_at(dir: &Path, name: &str) -> Result<(), String> {
+    let _guard = crate::restore::OP_LOCK.lock().await;
+    if parse_premigrate_name(name).is_none() {
+        return Err("不是有效的迁移前快照名称".into());
+    }
+    if crate::restore::pending_marker(dir) {
+        return Err("有尚未完成的文库恢复，暂不能清理快照".into());
+    }
+    let target = dir.join(name);
+    let meta = fs::symlink_metadata(&target).map_err(|_| "快照文件不存在".to_string())?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err("不是有效的迁移前快照文件".into());
+    }
+    fs::remove_file(&target).map_err(|e| format!("删除快照失败：{e}"))?;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let side = dir.join(format!("{name}{suffix}"));
+        if fs::symlink_metadata(&side).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+            let _ = fs::remove_file(&side);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_premigrate_backup(app: AppHandle, name: String) -> Result<(), String> {
+    delete_premigrate_at(&config_dir(&app)?, &name).await
+}
+
+/// Replaces `paper-field.db` with a verified copy of `name` (keeping `name` intact),
+/// moving the displaced live database (+ `-wal`/`-shm`/`-journal`) into `<preserve_prefix>-<ts>/`.
+/// Caller must close `Db` pools before calling so no live handles remain open.
+pub async fn swap_in_premigrate_at(
+    dir: &Path,
+    name: &str,
+    preserve_prefix: &str,
+) -> Result<String, String> {
+    let _guard = crate::restore::OP_LOCK.lock().await;
+    if parse_premigrate_name(name).is_none() {
+        return Err("不是有效的迁移前快照名称".into());
+    }
+    if crate::restore::pending_marker(dir) {
+        return Err("有尚未完成的文库恢复，请先完成或放弃恢复".into());
+    }
+    let snap = dir.join(name);
+    let meta = fs::symlink_metadata(&snap).map_err(|_| "迁移前快照文件不存在".to_string())?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err("迁移前快照文件无效".into());
+    }
+    let (ver, _) = verify_and_inspect_db(&snap).await?;
+    if ver > crate::restore::SCHEMA_VERSION {
+        return Err(format!(
+            "该快照来自更高版本的应用（数据库版本 {ver}），当前应用支持到版本 {}，请先升级应用",
+            crate::restore::SCHEMA_VERSION
+        ));
+    }
+    let staged = fresh_nonexistent_path(dir, ".premigrate-restore-", ".tmp");
+    snapshot_database(&snap, &staged).await?;
+    if let Err(err) = verify_and_inspect_db(&staged).await {
+        let _ = fs::remove_file(&staged);
+        return Err(format!("准备快照副本失败：{err}"));
+    }
+    if let Err(err) = File::open(&staged).and_then(|f| f.sync_all()) {
+        let _ = fs::remove_file(&staged);
+        return Err(format!("落盘快照副本失败：{err}"));
+    }
+
+    let preserve_dir = fresh_nonexistent_path(dir, &format!("{preserve_prefix}-"), "");
+    fs::create_dir_all(&preserve_dir).map_err(|e| format!("创建原数据保护目录失败：{e}"))?;
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for file_name in [
+        "paper-field.db",
+        "paper-field.db-wal",
+        "paper-field.db-shm",
+        "paper-field.db-journal",
+    ] {
+        let live = dir.join(file_name);
+        if fs::symlink_metadata(&live).is_ok() {
+            let saved = preserve_dir.join(file_name);
+            if let Err(err) = fs::rename(&live, &saved) {
+                for (orig, bak) in moved.into_iter().rev() {
+                    let _ = fs::rename(bak, orig);
+                }
+                let _ = fs::remove_dir(&preserve_dir);
+                let _ = fs::remove_file(&staged);
+                return Err(format!("移存当前数据库失败：{err}"));
+            }
+            moved.push((live, saved));
+        }
+    }
+
+    let live_db = dir.join("paper-field.db");
+    if let Err(err) = fs::rename(&staged, &live_db) {
+        for (orig, bak) in moved.into_iter().rev() {
+            let _ = fs::rename(bak, orig);
+        }
+        let _ = fs::remove_file(&staged);
+        return Err(format!("替换数据库失败：{err}"));
+    }
+    if moved.is_empty() {
+        let _ = fs::remove_dir(&preserve_dir);
+    }
+    Ok(preserve_dir.display().to_string())
+}
+
+/// 迁移失败或受保护论文指纹校验不通过时的自动回滚：异常库移入 `quarantine-migration-<ts>/`，
+/// 原 `premigrate` 快照原样保留并复制回 `paper-field.db`。
+#[tauri::command]
+pub async fn rollback_premigrate_database(
+    app: AppHandle,
+    db: State<'_, crate::db::Db>,
+    name: String,
+) -> Result<String, String> {
+    db.close().await;
+    swap_in_premigrate_at(&config_dir(&app)?, &name, "quarantine-migration").await
+}
+
+/// 用户主动回滚到指定的迁移前快照：当前库先完整移入 `pre-restore-<ts>/`（出现在「恢复前的原数据」中），
+/// 再将所选快照复制回 `paper-field.db`。
+#[tauri::command]
+pub async fn restore_premigrate_backup(
+    app: AppHandle,
+    db: State<'_, crate::db::Db>,
+    name: String,
+) -> Result<String, String> {
+    db.close().await;
+    swap_in_premigrate_at(&config_dir(&app)?, &name, "pre-restore").await
 }
 
 /// `<dest>.partial` (or `.partial-<n>` if taken), created fresh beside `dest`
@@ -618,6 +954,8 @@ mod tester_backup_b1 {
         for n in [
             ".backup-snapshot-1.db",
             ".backup-snapshot-2.db",
+            ".premigrate-tmp-1.db",
+            ".premigrate-restore-1.tmp",
             "paper-field.db",
             ".backup-snapshot-x.txt",
         ] {
@@ -627,6 +965,172 @@ mod tester_backup_b1 {
         assert!(
             !d.join(".backup-snapshot-1.db").exists() && !d.join(".backup-snapshot-2.db").exists()
         );
+        assert!(
+            !d.join(".premigrate-tmp-1.db").exists()
+                && !d.join(".premigrate-restore-1.tmp").exists()
+        );
         assert!(d.join("paper-field.db").exists() && d.join(".backup-snapshot-x.txt").exists());
+    }
+
+    #[test]
+    fn m1_parse_premigrate_name_strictly_validates() {
+        assert_eq!(
+            parse_premigrate_name("paper-field.db.premigrate-v6-to-v7-1760000000000"),
+            Some((Some(6), Some(7), 1760000000000))
+        );
+        assert_eq!(
+            parse_premigrate_name("paper-field.db.premigrate-1750000000000"),
+            Some((None, None, 1750000000000))
+        );
+        for bad in [
+            "",
+            "paper-field.db",
+            "paper-field.db.premigrate-",
+            "paper-field.db.premigrate-1750-wal",
+            "paper-field.db.premigrate-1750.partial",
+            "paper-field.db.premigrate-v6-to-v-1750",
+            "../paper-field.db.premigrate-1750",
+            "sub/paper-field.db.premigrate-1750",
+        ] {
+            assert_eq!(parse_premigrate_name(bad), None, "must reject {bad}");
+        }
+    }
+
+    #[test]
+    fn m2_verified_premigrate_snapshot_and_rollback_lifecycle() {
+        tauri::async_runtime::block_on(async {
+            let d = tmp("m2");
+            let db_path = d.join("paper-field.db");
+            let opts = SqliteConnectOptions::new()
+                .filename(&db_path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal);
+            let live = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(opts)
+                .await
+                .unwrap();
+            sqlx::query("PRAGMA wal_autocheckpoint=0")
+                .execute(&live)
+                .await
+                .unwrap();
+            sqlx::query("CREATE TABLE papers (id TEXT PRIMARY KEY, title TEXT)")
+                .execute(&live)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO papers (id, title) VALUES ('p1', 'Original Read Paper')")
+                .execute(&live)
+                .await
+                .unwrap();
+            sqlx::query("PRAGMA user_version = 6")
+                .execute(&live)
+                .await
+                .unwrap();
+
+            // 生成带版本号的 VACUUM INTO 快照（包含尚未 checkpoint 的 WAL 数据）
+            let snap_name = create_premigrate_snapshot(db_path.clone(), Some(6), Some(7))
+                .await
+                .unwrap();
+            assert!(
+                snap_name.starts_with("paper-field.db.premigrate-v6-to-v7-"),
+                "{snap_name}"
+            );
+
+            // 模拟迁移写坏了主库并关闭连接池
+            sqlx::query("UPDATE papers SET title = 'Corrupted By Migration' WHERE id = 'p1'")
+                .execute(&live)
+                .await
+                .unwrap();
+            sqlx::query("PRAGMA user_version = 7")
+                .execute(&live)
+                .await
+                .unwrap();
+            live.close().await;
+
+            // 列出快照：应包含版本号与论文数
+            let listed = list_premigrate_at(d.clone()).await.unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].from_version, Some(6));
+            assert_eq!(listed[0].to_version, Some(7));
+            assert_eq!(listed[0].schema_version, Some(6));
+            assert_eq!(listed[0].papers, Some(1));
+
+            // 自动回滚：写坏的库移入 quarantine-migration-*，原快照保留不消耗，主库恢复为升级前数据
+            let quarantine = swap_in_premigrate_at(&d, &snap_name, "quarantine-migration")
+                .await
+                .unwrap();
+            assert!(Path::new(&quarantine).join("paper-field.db").is_file());
+            assert!(
+                d.join(&snap_name).is_file(),
+                "premigrate snapshot itself must remain intact"
+            );
+
+            let restored = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&db_path)
+                        .read_only(true),
+                )
+                .await
+                .unwrap();
+            let ver: i64 = sqlx::query("PRAGMA user_version")
+                .fetch_one(&restored)
+                .await
+                .unwrap()
+                .get(0);
+            let title: String = sqlx::query("SELECT title FROM papers WHERE id = 'p1'")
+                .fetch_one(&restored)
+                .await
+                .unwrap()
+                .get(0);
+            restored.close().await;
+            assert_eq!(ver, 6);
+            assert_eq!(title, "Original Read Paper");
+
+            // 手动删除快照
+            delete_premigrate_at(&d, &snap_name).await.unwrap();
+            assert!(!d.join(&snap_name).exists());
+        });
+    }
+
+    #[test]
+    fn m3_refuses_to_restore_future_version_premigrate_snapshot() {
+        tauri::async_runtime::block_on(async {
+            let d = tmp("m3");
+            let future_snap = d.join("paper-field.db.premigrate-v98-to-v99-1770000000000");
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&future_snap)
+                        .create_if_missing(true),
+                )
+                .await
+                .unwrap();
+            sqlx::query("CREATE TABLE papers (id TEXT PRIMARY KEY)")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query(&format!(
+                "PRAGMA user_version = {}",
+                crate::restore::SCHEMA_VERSION + 5
+            ))
+            .execute(&pool)
+            .await
+            .unwrap();
+            pool.close().await;
+
+            fs::write(d.join("paper-field.db"), b"keep-me").unwrap();
+            let err = swap_in_premigrate_at(
+                &d,
+                "paper-field.db.premigrate-v98-to-v99-1770000000000",
+                "pre-restore",
+            )
+            .await
+            .unwrap_err();
+            assert!(err.contains("更高版本"), "{err}");
+            assert_eq!(fs::read(d.join("paper-field.db")).unwrap(), b"keep-me");
+        });
     }
 }

@@ -265,8 +265,9 @@ fn pragma_allowed(name: Option<&str>, value: Option<&str>, role: Role) -> bool {
         return false;
     };
     match name.as_str() {
-        // 只读查询：表结构、版本号、日志模式
+        // 只读查询：表结构、版本号、日志模式、完整性与外键核查
         "table_info" | "table_xinfo" | "index_list" => true,
+        "integrity_check" | "foreign_key_check" => value.is_none(),
         "user_version" | "journal_mode" => {
             value.is_none() || (role == Role::Writer && name == "user_version")
         }
@@ -857,5 +858,21 @@ mod tests {
             );
         }
         assert!(!outside.exists());
+    }
+
+    #[tokio::test]
+    async fn reader_allows_readonly_integrity_and_fk_checks_but_rejects_arg_form() {
+        let (_dir, p) = pools("integrity").await;
+        let ic = select_on(&p.reader, "PRAGMA integrity_check", &[])
+            .await
+            .unwrap();
+        assert_eq!(ic[0]["integrity_check"], json!("ok"));
+        let fk = select_on(&p.reader, "PRAGMA foreign_key_check", &[])
+            .await
+            .unwrap();
+        assert!(fk.is_empty());
+        assert!(select_on(&p.reader, "PRAGMA integrity_check(1)", &[])
+            .await
+            .is_err());
     }
 }
