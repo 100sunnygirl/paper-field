@@ -189,10 +189,10 @@ fn export_files_at(root: String, files: Vec<ExportFile>) -> Result<(), String> {
     // 先整体校验再写：不让一半文件落盘后才发现某个名字不合法。
     if let Some(bad) = files
         .iter()
-        .find(|file| !is_markdown_name(&file.relative_path))
+        .find(|file| !is_allowed_export_name(&file.relative_path))
     {
         return Err(format!(
-            "导出文件名无效：{}（只能导出 .md 文件）",
+            "导出文件名无效：{}（只能导出 .md / .bib / .json 文件）",
             bad.relative_path
         ));
     }
@@ -205,15 +205,19 @@ fn export_files_at(root: String, files: Vec<ExportFile>) -> Result<(), String> {
     Ok(())
 }
 
-/// 导出只产出 Markdown（export.ts 的 README.md 与各论文 .md）：名字与内容来自渲染进程，
-/// 扩展名固定为 .md，免得被拿来往用户选的目录里写 .command / .app 之类可执行文件。
-fn is_markdown_name(rel: &str) -> bool {
+/// 导出只产出纯文本：Markdown（README.md 与各论文 .md）、BibTeX（.bib）与结构化 JSON（.json）。
+/// 名字与内容来自渲染进程，扩展名只放行这三种，免得被拿来往用户选的目录里写 .command / .app 之类可执行文件。
+fn is_allowed_export_name(rel: &str) -> bool {
     // `:` 一律拒绝：NTFS 上 `x.bat:.md` 是 x.bat 的备用数据流。
     !rel.contains(':')
         && std::path::Path::new(rel)
             .extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+            .is_some_and(|ext| {
+                ["md", "bib", "json"]
+                    .iter()
+                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            })
 }
 
 /// Writes `content` to `root/rel`, creating directories one level at a time.
@@ -225,7 +229,7 @@ fn export_one(root: &std::path::Path, rel: &str, content: &[u8]) -> Result<(), S
     use std::path::Component;
     const INVALID: &str = "invalid export path";
     let comps: Vec<_> = std::path::Path::new(rel).components().collect();
-    if comps.is_empty() || !is_markdown_name(rel) {
+    if comps.is_empty() || !is_allowed_export_name(rel) {
         return Err(INVALID.into());
     }
     let mut cur = root.to_path_buf();
@@ -503,6 +507,23 @@ mod tester_export_repro {
         export_files_at(root.to_string_lossy().into(), vec![f("x/README.MD")])
             .expect("case-insensitive .md");
     }
+    #[test]
+    fn e9_bibtex_and_json_exports_are_written() {
+        let root = tmp("e9");
+        export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("paper-field-bibtex.bib"), f("paper-field-export.json")],
+        )
+        .expect("BibTeX and JSON exports are plain-text data files");
+        assert_eq!(
+            fs::read_to_string(root.join("paper-field-bibtex.bib")).unwrap(),
+            "x"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("paper-field-export.json")).unwrap(),
+            "x"
+        );
+    }
     #[cfg(unix)]
     #[test]
     fn e7_final_symlink_file_rejected() {
@@ -524,15 +545,32 @@ mod tester_export_repro {
 
 #[cfg(test)]
 mod export_tests {
-    use super::{export_one, is_markdown_name};
+    use super::{export_one, is_allowed_export_name};
     use std::fs;
     use std::path::PathBuf;
 
     #[test]
-    fn markdown_names_reject_alternate_data_streams() {
-        assert!(is_markdown_name("MM-01/README.md") && is_markdown_name("a/B.MD"));
-        for bad in ["x.bat:.md", "a/x.md:evil", "C:x.md", "x.txt"] {
-            assert!(!is_markdown_name(bad), "{bad}");
+    fn export_names_allow_md_bib_json_and_reject_alternate_data_streams() {
+        for ok in [
+            "MM-01/README.md",
+            "a/B.MD",
+            "paper-field-bibtex-20261219-120000.bib",
+            "A.BIB",
+            "paper-field-export-20261219-120000.json",
+            "A.JSON",
+        ] {
+            assert!(is_allowed_export_name(ok), "{ok}");
+        }
+        for bad in [
+            "x.bat:.md",
+            "a/x.md:evil",
+            "C:x.md",
+            "x.txt",
+            "run.sh",
+            "a.json.exe",
+            "x.bib:.json",
+        ] {
+            assert!(!is_allowed_export_name(bad), "{bad}");
         }
     }
 

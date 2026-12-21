@@ -4,6 +4,7 @@ import {
   browserMultiExportFilename,
   buildBibtexExport,
   buildDomainExport,
+  buildJsonExport,
   buildMergedMarkdownExport,
   exportDomain,
   writeExportFiles,
@@ -220,7 +221,7 @@ function saveArchivePrefs(state: FieldState): void {
     // 存不下（隐私模式等）：本次会话内筛选仍有效，只是不再被记住。
   }
 }/** 导出格式：按领域分文件夹的 Markdown / 单文件合并版 / BibTeX。 */
-export type ExportFormat = "folders" | "merged" | "bibtex";
+export type ExportFormat = "folders" | "merged" | "json" | "bibtex";
 
 /** 一次导出的完整计划：范围 + 格式 + 内容选择。 */
 export interface ExportPlan {
@@ -3372,9 +3373,11 @@ export const useField = create<FieldState>((set, get) => ({
       const files =
         format === "bibtex"
           ? buildBibtexExport(sections, now)
-          : format === "merged"
-            ? buildMergedMarkdownExport(sections, now, plan.include)
-            : sections.flatMap((section) => buildDomainExport(section.domain, section.papers, now, plan.include));
+          : format === "json"
+            ? buildJsonExport(sections, now, plan.include)
+            : format === "merged"
+              ? buildMergedMarkdownExport(sections, now, plan.include)
+              : sections.flatMap((section) => buildDomainExport(section.domain, section.papers, now, plan.include));
       if (format !== "folders") browserName = files[0]?.relativePath ?? browserName;
       const where = await writeExportFiles(files, browserName);
       const noun = format === "bibtex" ? "条 BibTeX 条目" : "篇";

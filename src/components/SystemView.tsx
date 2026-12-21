@@ -137,7 +137,7 @@ const SYSTEM_CARDS = [
     title: "密钥与令牌",
     keywords: ["密钥", "Key", "Token", "令牌", "清除", "钥匙串", "机密"],
   },
-  { id: "export", title: "数据导出", keywords: ["导出", "Markdown", "分享", "md"] },
+  { id: "export", title: "数据导出", keywords: ["导出", "Markdown", "JSON", "BibTeX", "分享", "md", "json", "bib"] },
   { id: "backup", title: "备份与恢复", keywords: ["备份", "恢复", "zip", "原数据", "文库"] },
   { id: "domain-trash", title: "领域回收站", keywords: ["回收站", "领域", "恢复", "删除", "误删", "快照"] },
   { id: "shortcuts", title: "快捷键", keywords: ["快捷键", "键盘", "⌘", "shortcut"] },
@@ -318,7 +318,7 @@ export function SystemView() {
                 在浏览器预览中不可用或只会给出说明。当前数据存放在本机浏览器的 IndexedDB 里。
               </p>
               <p>
-                替代动作：下方「数据导出」可直接下载 Markdown / BibTeX 留存论文与笔记；
+                替代动作：下方「数据导出」可直接下载 Markdown / JSON / BibTeX 留存论文与笔记；
                 桌面安装包见 GitHub Releases（README 有从源码打包的说明）。
               </p>
             </div>
@@ -565,6 +565,7 @@ type ExportScopeId = (typeof EXPORT_SCOPES)[number]["id"];
 const EXPORT_FORMATS = [
   { id: "folders", label: "Markdown 文件夹（每篇一个文件）" },
   { id: "merged", label: "单文件 Markdown（合并版，便于分享）" },
+  { id: "json", label: "结构化 JSON（.json，无损完整数据，便于外部工具读取）" },
   { id: "bibtex", label: "BibTeX（.bib，导入引用管理器）" },
 ] as const;
 
@@ -611,7 +612,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
     >
       <header className="ef-block-head">
         <h3>数据导出</h3>
-        <p>导出为 Markdown：每个领域一个文件夹（README + 每篇论文一个文件）。浏览器预览下载单个合并文件。</p>
+        <p>导出为 Markdown（每个领域一个文件夹：README + 每篇论文一个文件）、结构化 JSON 或 BibTeX。浏览器预览下载单个文件。</p>
       </header>
       <div className="ef-field-grid">
         <Field label="导出范围">
