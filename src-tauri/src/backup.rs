@@ -273,6 +273,16 @@ async fn verify_and_inspect_db(path: &Path) -> Result<(i64, Option<i64>), String
     outcome
 }
 
+/// Windows `FlushFileBuffers` (called by `File::sync_all`) requires write access on the handle;
+/// opening read-only with `File::open` fails with `ERROR_ACCESS_DENIED (os error 5)`.
+fn sync_file(path: &Path) -> std::io::Result<()> {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?
+        .sync_all()
+}
+
 /// Creates a verified single-file snapshot via `VACUUM INTO` + `PRAGMA integrity_check`
 /// before any schema migration runs, returning the snapshot filename inside `app_config_dir`.
 pub async fn create_premigrate_snapshot(
@@ -294,7 +304,7 @@ pub async fn create_premigrate_snapshot(
         let _ = fs::remove_file(&tmp);
         return Err(format!("迁移前快照校验失败：{err}"));
     }
-    if let Err(err) = File::open(&tmp).and_then(|f| f.sync_all()) {
+    if let Err(err) = sync_file(&tmp) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("落盘迁移前快照失败：{err}"));
     }
@@ -447,7 +457,7 @@ pub async fn swap_in_premigrate_at(
         let _ = fs::remove_file(&staged);
         return Err(format!("准备快照副本失败：{err}"));
     }
-    if let Err(err) = File::open(&staged).and_then(|f| f.sync_all()) {
+    if let Err(err) = sync_file(&staged) {
         let _ = fs::remove_file(&staged);
         return Err(format!("落盘快照副本失败：{err}"));
     }
