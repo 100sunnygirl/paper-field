@@ -26,6 +26,7 @@ dist-ssr
 # Tauri / local data
 src-tauri/target/
 *.db
+!tests/fixtures/schema/*.db
 
 # Agent / upload scratch (not part of the app)
 uploads/
