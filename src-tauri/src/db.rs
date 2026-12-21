@@ -876,6 +876,7 @@ mod migration_fixtures {
         target_version: i64,
         snapshot: Vec<Snapshot>,
         ops: Vec<Op>,
+        after: Vec<Snapshot>,
     }
 
     #[derive(Deserialize)]
@@ -987,6 +988,16 @@ mod migration_fixtures {
                     got, snap.rows,
                     "{name}: {} 迁移后与迁移前不一致",
                     snap.table
+                );
+            }
+            for table in &fixture.after {
+                let got = select_on(&pools.reader, &table.sql, &[])
+                    .await
+                    .unwrap_or_else(|err| panic!("{name} {}: {err}", table.table));
+                assert_eq!(
+                    got, table.rows,
+                    "{name}: {} 迁移后的全部列与 sql.js 记录不一致",
+                    table.table
                 );
             }
             pools.writer.close().await;

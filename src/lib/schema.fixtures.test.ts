@@ -24,6 +24,7 @@ interface Fixture {
   targetVersion: number;
   snapshot: Array<{ table: string; sql: string; rows: Row[] }>;
   ops: Op[];
+  after: Array<{ table: string; sql: string; rows: Row[] }>;
 }
 
 const fixtures: Fixture[] = readdirSync(DIR)
@@ -60,16 +61,50 @@ function recording(engine: SqlEngine, ops: Op[]): SqlEngine {
   };
 }
 
-/** 表 → 排序后的列名；外加触发器与索引名。旧库的列顺序可以不同，集合必须一致。 */
+/**
+ * 首版和 0.2.x 的 CREATE TABLE 带表级外键（ON DELETE CASCADE），V1 起的新库改用触发器级联、
+ * 不再声明外键；V1–V6 只在 V3 重建了 paper_authors，这几张表的外键留在老用户的库里。
+ * 这里把差异逐条写明：多一条、少一条都会让测试失败。要消除它得靠一版重建这些表的迁移。
+ */
+const LEGACY_FKS: Record<string, Record<string, string[]>> = {
+  "legacy-0.1": {
+    papers: ["domain_id->domains.id CASCADE"],
+    notes: ["paper_id->papers.id CASCADE"],
+    llm_jobs: ["paper_id->papers.id CASCADE"],
+  },
+  "legacy-0.2.11": {
+    papers: ["domain_id->domains.id CASCADE"],
+    notes: ["paper_id->papers.id CASCADE"],
+    llm_jobs: ["paper_id->papers.id CASCADE"],
+    paper_parse: ["paper_id->papers.id CASCADE"],
+  },
+};
+
+/** 每张表的列（类型、非空、默认值、主键）与外键，加上触发器、索引的 SQL。旧库列顺序可以不同。 */
 async function shape(engine: SqlEngine) {
-  const objects = await engine.select<{ type: string; name: string }>(
-    "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+  const objects = await engine.select<{ type: string; name: string; sql: string | null }>(
+    "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
   );
-  const out: Record<string, string[]> = { objects: objects.map((o) => `${o.type}:${o.name}`) };
-  for (const o of objects.filter((o) => o.type === "table")) {
-    const cols = await engine.select<{ name: string }>(`SELECT name FROM pragma_table_info('${o.name}')`);
-    out[o.name] = cols.map((c) => c.name).sort();
+  const out: Record<string, unknown> = {};
+  for (const o of objects) {
+    if (o.type !== "table") {
+      out[`${o.type}:${o.name}`] = (o.sql ?? "").replace(/\s+/g, " ").trim();
+      continue;
+    }
+    out[`table:${o.name}`] = await engine.select(
+      `SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('${o.name}') ORDER BY name`,
+    );
+    const fks = await engine.select<{ from: string; table: string; to: string; on_delete: string }>(
+      `SELECT "from", "table", "to", on_delete FROM pragma_foreign_key_list('${o.name}')`,
+    );
+    out[`fk:${o.name}`] = fks.map((fk) => `${fk.from}->${fk.table}.${fk.to} ${fk.on_delete}`).sort();
   }
+  return out;
+}
+
+function withLegacyFks(expected: Record<string, unknown>, name: string) {
+  const out = { ...expected };
+  for (const [table, fks] of Object.entries(LEGACY_FKS[name] ?? {})) out[`fk:${table}`] = fks;
   return out;
 }
 
@@ -79,6 +114,7 @@ async function rows(engine: SqlEngine, sql: string) {
 
 describe("旧版本文库迁移到当前版本", () => {
   it("每个 schema 版本都有一份旧库样本，且样本记录的是当前迁移", () => {
+    expect(Object.keys(LEGACY_FKS).every((name) => fixtures.some((f) => f.fixture === name))).toBe(true);
     const versions = fixtures.map((f) => f.userVersion);
     expect(versions, `缺少 user_version = ${SCHEMA_VERSION} 的样本：在 ${REGEN} 里加上这一版的发布提交，再加 --dbs 运行`).toContain(
       SCHEMA_VERSION,
@@ -106,7 +142,10 @@ describe("旧版本文库迁移到当前版本", () => {
       }
       expect(await rows(engine, "PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
       expect(await rows(engine, "PRAGMA foreign_key_check")).toEqual([]);
-      expect(await shape(engine)).toEqual(await shape(await fresh()));
+      expect(await shape(engine)).toEqual(withLegacyFks(await shape(await fresh()), name));
+      for (const table of fixture.after) {
+        expect(await rows(engine, table.sql), `${name}: ${table.table} 迁移后的全部列`).toEqual(table.rows);
+      }
 
       // 再开一次什么都不改。
       const bytes = db.export();

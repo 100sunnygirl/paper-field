@@ -7,7 +7,9 @@
 //
 // Each `<name>.db` is a library as a past release left it: that commit's own schema code
 // creates it, then the same sample data (two domains, read / reading / unread papers,
-// hand-written notes, two same-name coauthors) is written with plain SQL.
+// hand-written notes, two same-name coauthors) is written with plain SQL, using only
+// values the app accepts, and every column that version has is filled the way that
+// version's app would have filled it (field sources, providers, revisions, parse state).
 // `--dbs` needs full git history (`git fetch --unshallow`) and Node 22.6+ (node:sqlite).
 //
 // Each `<name>.json` holds what the tests compare against:
@@ -15,11 +17,14 @@
 // - `ops`: every read and every batch the current src/lib/schema.ts issues while migrating
 //   this fixture. Vitest re-records them on sql.js and requires an exact match; Rust replays
 //   them through db.rs's own pools (authorizer, bundled SQLite) and checks the same rows.
+// - `after`: every column of every table once migrated, the deliberate changes included
+//   (V3 renumbers author order, V6 marks file-name titles and unparsed PDFs). Both suites
+//   require the migrated library to read exactly this.
 // Changing a migration changes `ops`: rerun this script and commit the result.
 // Adding a schema version: add a fixture for it below (its release commit), then rerun with --dbs.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -79,22 +84,51 @@ function writeSample(db) {
       created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
   run(paper, "p-read", "d-cv", "Deep Residual Learning for Image Recognition", "深度残差学习", "We present a residual learning framework.",
     2016, "CVPR", "10.1109/CVPR.2016.90", "1512.03385", "https://arxiv.org/pdf/1512.03385", "https://github.com/KaimingHe/deep-residual-networks",
-    "yes", null, "read", "2026-09-03T10:00:00.000Z", 0, 1, '["backbone","经典"]', '["MSRA"]', T0, "2026-09-03T10:00:00.000Z");
+    "open", null, "read", "2026-09-03T10:00:00.000Z", 0, 1, '["backbone","经典"]', '["MSRA"]', T0, "2026-09-03T10:00:00.000Z");
   run(paper, "p-reading", "d-nlp", "attention-is-all-you-need", null, "", null, null, null, null, null, null,
     "unknown", null, "reading", null, 1, 0, "[]", "[]", T0, T0);
   run(paper, "p-unread", "d-nlp", "Language Models are Few-Shot Learners", null, "多行摘要\n第二行，含 'quote' 与 %_ 通配符。",
-    2020, "NeurIPS", null, "2005.14165", null, null, "no", "https://example.org/gpt3", "unread", null, 0, 0, '["LLM"]', "[]", T0, T0);
+    2020, "NeurIPS", null, "2005.14165", null, null, "closed", "https://example.org/gpt3", "unread", null, 0, 0, '["LLM"]', "[]", T0, T0);
   const paperCols = columns(db, "papers");
-  if (paperCols.has("pdf_path")) {
-    run("UPDATE papers SET pdf_path = ? WHERE id = ?", "/Users/me/Library/Application Support/com.paperfield.app/library/attention-is-all-you-need.pdf", "p-reading");
-  }
-  if (paperCols.has("user_meta_touched")) run("UPDATE papers SET user_meta_touched = 1 WHERE id = 'p-read'");
+  const noteCols = columns(db, "notes");
+  const set = (column, value, id) => {
+    if (paperCols.has(column)) run(`UPDATE papers SET ${column} = ? WHERE id = ?`, value, id);
+  };
+  // 0.2.x: imported PDFs (absolute paths then), hand-edited metadata, parse state.
+  set("pdf_path", "/Users/me/Library/Application Support/com.paperfield.app/library/attention-is-all-you-need.pdf", "p-reading");
+  set("pdf_path", "library/1512.03385.pdf", "p-read");
+  set("user_meta_touched", 1, "p-read");
+  set("mineru_status", "done", "p-read");
+  set("mineru_parse_id", 7, "p-read");
+  set("mineru_parse_ids", "[7]", "p-read");
+  set("mineru_provider", "api", "p-read");
+  set("mineru_status", "error", "p-unread");
+  set("mineru_error", "MinerU 超时", "p-unread");
+  // v2+: per-field provenance. A file-name title was still recorded as "llm" before v6.
+  const fileSource = noteCols.has("rev") ? "file" : "llm";
+  set("field_sources", JSON.stringify({ title: "user", titleZh: "user", abstract: "api", doi: "api", year: "api" }), "p-read");
+  set("field_sources", JSON.stringify({ title: fileSource }), "p-reading");
+  set("field_sources", JSON.stringify({ title: "api", abstract: "llm", arxivId: "api" }), "p-unread");
+  set("meta_confidence", 0.92, "p-unread");
+  set("meta_rev", 3, "p-read");
+  set("pdf_original_path", "/Users/me/Downloads/attention-is-all-you-need.pdf", "p-reading");
+  // v4+: which bibliographic source wrote each field.
+  set("field_providers", JSON.stringify({ abstract: "crossref", doi: "crossref", year: "openalex" }), "p-read");
+  // v5+: credential fingerprint of the parse that produced the text.
+  set("mineru_cred_fingerprint", "fp-3f2a", "p-read");
+  // v6+: parse job ownership.
+  set("mineru_job_id", "job-7", "p-read");
+  if (noteCols.has("rev")) set("mineru_status", "pending", "p-reading");
 
   const note = "INSERT INTO notes (id, paper_id, kind, content, source, user_edited, revised_at) VALUES (?, ?, ?, ?, ?, ?, ?)";
   run(note, "n-1", "p-read", "summary", "## 我的总结\n\n残差连接让 152 层网络也能训练。\n\n- 读于九月\n- 复现：ImageNet top-1 76%", "manual", 1, "2026-09-03T10:05:00.000Z");
   run(note, "n-2", "p-read", "highlights", "恒等映射 + 跳连", "llm", 1, "2026-09-03T10:06:00.000Z");
   run(note, "n-3", "p-reading", "summary", "AI 草稿：自注意力取代循环。", "llm", 0, T0);
-  run(note, "n-4", "p-reading", "questions", "", "manual", 0, null);
+  run(note, "n-4", "p-reading", "remarks", "", "manual", 0, null);
+  if (noteCols.has("rev")) {
+    run("UPDATE notes SET rev = 4 WHERE id = 'n-1'");
+    run("UPDATE notes SET rev = 1 WHERE id = 'n-2'");
+  }
 
   const author = "INSERT INTO authors (id, name, name_zh, affiliation, lab, homepage, orcid) VALUES (?, ?, ?, ?, ?, ?, ?)";
   run(author, "a-he", "Kaiming He", "何恺明", "Microsoft Research", "MSRA", null, null);
@@ -108,7 +142,7 @@ function writeSample(db) {
   run(link, "p-reading", "a-vaswani", 0, 0);
 
   run(`INSERT INTO llm_jobs (id, paper_id, type, status, prompt, result_json, error, created_at, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "j-1", "p-reading", "prepare", "done", "p", '{"ok":true}', null, T0, T0, T0);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "j-1", "p-reading", "prepareMeta", "done", "p", '{"ok":true}', null, T0, T0, T0);
   if (hasTable(db, "paper_parse")) {
     run("INSERT INTO paper_parse (paper_id, markdown, updated_at) VALUES (?, ?, ?)", "p-read", "# Deep Residual Learning\n\n正文…", T0);
   }
@@ -144,6 +178,23 @@ export function nodeEngine(db, ops) {
   };
 }
 
+/** Every table of a new library, every column sorted by name, rows in key order. */
+async function afterQueries(schema) {
+  const fresh = new DatabaseSync(":memory:");
+  await schema.runMigrations(nodeEngine(fresh), 0);
+  const keys = { paper_authors: "paper_id, sort_order", pf_author_stage: "paper_id, ord", paper_parse: "paper_id", app_meta: "key" };
+  const tables = fresh
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all()
+    .map((r) => r.name);
+  const out = tables.map((table) => {
+    const cols = [...columns(fresh, table)].sort().map((c) => `"${c}"`);
+    return { table, sql: `SELECT ${cols.join(", ")} FROM ${table} ORDER BY ${keys[table] ?? "id"}` };
+  });
+  fresh.close();
+  return out;
+}
+
 function snapshot(db) {
   const out = {};
   for (const { table, sql } of SNAPSHOT) {
@@ -152,11 +203,18 @@ function snapshot(db) {
   return out;
 }
 
+/** That commit's whole src/lib, so a relative import next to schema.ts still resolves. */
 async function loadSchemaAt(commit, work) {
-  const src = execFileSync("git", ["show", `${commit}:src/lib/schema.ts`], { cwd: ROOT, encoding: "utf8" });
-  const file = join(work, `schema-${commit}.ts`);
-  writeFileSync(file, src);
-  return import(pathToFileURL(file).href);
+  const root = join(work, commit);
+  mkdirSync(root, { recursive: true });
+  try {
+    execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: ROOT, stdio: "ignore" });
+  } catch {
+    throw new Error(`commit ${commit} is not in this clone: run \`git fetch --unshallow\` (or fetch-depth: 0 in CI) and retry`);
+  }
+  const tar = execFileSync("git", ["archive", "--format=tar", commit, "src/lib"], { cwd: ROOT, maxBuffer: 64 << 20 });
+  execFileSync("tar", ["-x", "-C", root], { input: tar });
+  return import(pathToFileURL(join(root, "src", "lib", "schema.ts")).href);
 }
 
 async function buildDb(fixture, work) {
@@ -193,6 +251,11 @@ async function record(fixture, work) {
   const schema = await import(pathToFileURL(join(ROOT, "src", "lib", "schema.ts")).href);
   const ops = [];
   await schema.runMigrations(nodeEngine(db, ops), version);
+  const after = (await afterQueries(schema)).map(({ table, sql }) => ({
+    table,
+    sql,
+    rows: db.prepare(sql).all().map((r) => Object.fromEntries(Object.entries(r))),
+  }));
   db.close();
   const out = {
     fixture: fixture.name,
@@ -202,6 +265,7 @@ async function record(fixture, work) {
     targetVersion: schema.SCHEMA_VERSION,
     snapshot: SNAPSHOT.map(({ table, sql }) => ({ table, sql, rows: before[table] })),
     ops,
+    after,
   };
   writeFileSync(join(OUT, `${fixture.name}.json`), JSON.stringify(out, null, 2) + "\n");
 }
@@ -221,6 +285,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// import.meta.url is a real path; argv[1] may be relative or go through a symlink (/tmp on macOS).
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   await main();
 }
