@@ -305,15 +305,31 @@ async function rollbackAfterMigrationFailure(
   return false;
 }
 
+/**
+ * 库的版本号比本应用认识的新：更新版本的 Paper Field 写过它（比如装回了旧安装包）。
+ * 旧版不认识新结构，照常读写可能写坏新版本的数据，所以在任何写入之前停下。
+ * 桌面端 db.rs 在交出连接池前已做同样的检查，这里兜住浏览器预览与测试引擎。
+ */
+export class NewerSchemaError extends Error {
+  constructor(readonly version: number) {
+    super(
+      `这个文库已由更新版本的 Paper Field 打开过（数据库版本 ${version}，本版本只认识到 ${SCHEMA_VERSION}）。` +
+        "为保护数据，本版本不会读写它。请安装最新版 Paper Field 后再打开，数据都还在。",
+    );
+    this.name = "NewerSchemaError";
+  }
+}
+
 export async function applySchema(
   engine: SqlEngine,
   options?: { migrations?: readonly MigrationDef[]; targetVersion?: number },
 ): Promise<void> {
-  await engine.execute("PRAGMA foreign_keys = ON");
   const targetVersion = options?.targetVersion ?? SCHEMA_VERSION;
   const migrations = options?.migrations ?? MIGRATIONS;
   const current = await userVersion(engine);
-  // 更新版本写过的库由 #50 的 NewerSchemaError 在这之前拒绝；这里只处理需要升级的库。
+  // 更新版本写过的库：在任何写入之前拒绝（连 PRAGMA foreign_keys 也排在它后面）。
+  if (current > Math.max(SCHEMA_VERSION, targetVersion)) throw new NewerSchemaError(current);
+  await engine.execute("PRAGMA foreign_keys = ON");
   if (current >= targetVersion) return;
 
   const hasExistingLibrary = await tableExists(engine, "papers");

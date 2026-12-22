@@ -1,0 +1,1079 @@
+{
+  "fixture": "legacy-0.2.11",
+  "madeBy": "c1b7ccc",
+  "note": "0.2.11: cascade triggers, FK clauses, no user_version",
+  "userVersion": 0,
+  "targetVersion": 6,
+  "snapshot": [
+    {
+      "table": "domains",
+      "sql": "SELECT id, name, code, summary, sort_order, created_at FROM domains ORDER BY id",
+      "rows": [
+        {
+          "id": "d-cv",
+          "name": "视觉",
+          "code": "CV",
+          "summary": "图像与视频",
+          "sort_order": 0,
+          "created_at": "2026-09-01T08:00:00.000Z"
+        },
+        {
+          "id": "d-nlp",
+          "name": "语言",
+          "code": "NLP",
+          "summary": null,
+          "sort_order": 1,
+          "created_at": "2026-09-01T08:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "table": "papers",
+      "sql": "SELECT id, domain_id, title, title_zh, abstract, year, venue, doi, arxiv_id, pdf_url, code_url,\n                 code_open_source, project_page, reading_status, read_at, notes_drafted_by_llm,\n                 user_notes_touched, tags, labs, created_at, updated_at\n            FROM papers ORDER BY id",
+      "rows": [
+        {
+          "id": "p-read",
+          "domain_id": "d-cv",
+          "title": "Deep Residual Learning for Image Recognition",
+          "title_zh": "深度残差学习",
+          "abstract": "We present a residual learning framework.",
+          "year": 2016,
+          "venue": "CVPR",
+          "doi": "10.1109/CVPR.2016.90",
+          "arxiv_id": "1512.03385",
+          "pdf_url": "https://arxiv.org/pdf/1512.03385",
+          "code_url": "https://github.com/KaimingHe/deep-residual-networks",
+          "code_open_source": "open",
+          "project_page": null,
+          "reading_status": "read",
+          "read_at": "2026-09-03T10:00:00.000Z",
+          "notes_drafted_by_llm": 0,
+          "user_notes_touched": 1,
+          "tags": "[\"backbone\",\"经典\"]",
+          "labs": "[\"MSRA\"]",
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "updated_at": "2026-09-03T10:00:00.000Z"
+        },
+        {
+          "id": "p-reading",
+          "domain_id": "d-nlp",
+          "title": "attention-is-all-you-need",
+          "title_zh": null,
+          "abstract": "",
+          "year": null,
+          "venue": null,
+          "doi": null,
+          "arxiv_id": null,
+          "pdf_url": null,
+          "code_url": null,
+          "code_open_source": "unknown",
+          "project_page": null,
+          "reading_status": "reading",
+          "read_at": null,
+          "notes_drafted_by_llm": 1,
+          "user_notes_touched": 0,
+          "tags": "[]",
+          "labs": "[]",
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "updated_at": "2026-09-01T08:00:00.000Z"
+        },
+        {
+          "id": "p-unread",
+          "domain_id": "d-nlp",
+          "title": "Language Models are Few-Shot Learners",
+          "title_zh": null,
+          "abstract": "多行摘要\n第二行，含 'quote' 与 %_ 通配符。",
+          "year": 2020,
+          "venue": "NeurIPS",
+          "doi": null,
+          "arxiv_id": "2005.14165",
+          "pdf_url": null,
+          "code_url": null,
+          "code_open_source": "closed",
+          "project_page": "https://example.org/gpt3",
+          "reading_status": "unread",
+          "read_at": null,
+          "notes_drafted_by_llm": 0,
+          "user_notes_touched": 0,
+          "tags": "[\"LLM\"]",
+          "labs": "[]",
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "updated_at": "2026-09-01T08:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "table": "notes",
+      "sql": "SELECT id, paper_id, kind, content, source, user_edited, revised_at FROM notes ORDER BY id",
+      "rows": [
+        {
+          "id": "n-1",
+          "paper_id": "p-read",
+          "kind": "summary",
+          "content": "## 我的总结\n\n残差连接让 152 层网络也能训练。\n\n- 读于九月\n- 复现：ImageNet top-1 76%",
+          "source": "manual",
+          "user_edited": 1,
+          "revised_at": "2026-09-03T10:05:00.000Z"
+        },
+        {
+          "id": "n-2",
+          "paper_id": "p-read",
+          "kind": "highlights",
+          "content": "恒等映射 + 跳连",
+          "source": "llm",
+          "user_edited": 1,
+          "revised_at": "2026-09-03T10:06:00.000Z"
+        },
+        {
+          "id": "n-3",
+          "paper_id": "p-reading",
+          "kind": "summary",
+          "content": "AI 草稿：自注意力取代循环。",
+          "source": "llm",
+          "user_edited": 0,
+          "revised_at": "2026-09-01T08:00:00.000Z"
+        },
+        {
+          "id": "n-4",
+          "paper_id": "p-reading",
+          "kind": "remarks",
+          "content": "",
+          "source": "manual",
+          "user_edited": 0,
+          "revised_at": null
+        }
+      ]
+    },
+    {
+      "table": "authors",
+      "sql": "SELECT id, name, name_zh, affiliation, lab, homepage, orcid FROM authors ORDER BY id",
+      "rows": [
+        {
+          "id": "a-he",
+          "name": "Kaiming He",
+          "name_zh": "何恺明",
+          "affiliation": "Microsoft Research",
+          "lab": "MSRA",
+          "homepage": null,
+          "orcid": null
+        },
+        {
+          "id": "a-vaswani",
+          "name": "Ashish Vaswani",
+          "name_zh": null,
+          "affiliation": "Google",
+          "lab": "Brain",
+          "homepage": null,
+          "orcid": "0000-0000-0000-0001"
+        },
+        {
+          "id": "a-zhang-1",
+          "name": "Wei Zhang",
+          "name_zh": null,
+          "affiliation": null,
+          "lab": null,
+          "homepage": null,
+          "orcid": null
+        },
+        {
+          "id": "a-zhang-2",
+          "name": "Wei Zhang",
+          "name_zh": null,
+          "affiliation": null,
+          "lab": null,
+          "homepage": null,
+          "orcid": null
+        }
+      ]
+    },
+    {
+      "table": "paper_authors",
+      "sql": "SELECT paper_id, author_id, is_corresponding FROM paper_authors ORDER BY paper_id, sort_order, author_id",
+      "rows": [
+        {
+          "paper_id": "p-read",
+          "author_id": "a-he",
+          "is_corresponding": 1
+        },
+        {
+          "paper_id": "p-read",
+          "author_id": "a-zhang-1",
+          "is_corresponding": 0
+        },
+        {
+          "paper_id": "p-read",
+          "author_id": "a-zhang-2",
+          "is_corresponding": 0
+        },
+        {
+          "paper_id": "p-reading",
+          "author_id": "a-vaswani",
+          "is_corresponding": 0
+        }
+      ]
+    },
+    {
+      "table": "paper_parse",
+      "sql": "SELECT paper_id, markdown FROM paper_parse ORDER BY paper_id",
+      "rows": [
+        {
+          "paper_id": "p-read",
+          "markdown": "# Deep Residual Learning\n\n正文…"
+        }
+      ]
+    },
+    {
+      "table": "llm_jobs",
+      "sql": "SELECT id, paper_id, type, status, result_json, error FROM llm_jobs ORDER BY id",
+      "rows": [
+        {
+          "id": "j-1",
+          "paper_id": "p-reading",
+          "type": "prepareMeta",
+          "status": "done",
+          "result_json": "{\"ok\":true}",
+          "error": null
+        }
+      ]
+    },
+    {
+      "table": "app_meta",
+      "sql": "SELECT key, value FROM app_meta ORDER BY key",
+      "rows": [
+        {
+          "key": "seeded",
+          "value": "2026-09-01T08:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "ops": [
+    {
+      "op": "select",
+      "sql": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      "params": [
+        "papers"
+      ],
+      "rows": [
+        {
+          "name": "papers"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "pdf_path"
+      ],
+      "rows": [
+        {
+          "name": "pdf_path"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "user_meta_touched"
+      ],
+      "rows": [
+        {
+          "name": "user_meta_touched"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_status"
+      ],
+      "rows": [
+        {
+          "name": "mineru_status"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_parse_id"
+      ],
+      "rows": [
+        {
+          "name": "mineru_parse_id"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_doc_ref"
+      ],
+      "rows": [
+        {
+          "name": "mineru_doc_ref"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_error"
+      ],
+      "rows": [
+        {
+          "name": "mineru_error"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_parse_ids"
+      ],
+      "rows": [
+        {
+          "name": "mineru_parse_ids"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_provider"
+      ],
+      "rows": [
+        {
+          "name": "mineru_provider"
+        }
+      ]
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS domains (\n    id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    code TEXT NOT NULL,\n    summary TEXT,\n    sort_order INTEGER NOT NULL DEFAULT 0,\n    created_at TEXT NOT NULL\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS papers (\n    id TEXT PRIMARY KEY,\n    domain_id TEXT NOT NULL,\n    title TEXT NOT NULL,\n    title_zh TEXT,\n    abstract TEXT NOT NULL DEFAULT '',\n    year INTEGER,\n    venue TEXT,\n    doi TEXT,\n    arxiv_id TEXT,\n    pdf_url TEXT,\n    pdf_path TEXT,\n    code_url TEXT,\n    code_open_source TEXT NOT NULL DEFAULT 'unknown',\n    project_page TEXT,\n    reading_status TEXT NOT NULL DEFAULT 'unread',\n    read_at TEXT,\n    llm_prepared_at TEXT,\n    notes_drafted_by_llm INTEGER NOT NULL DEFAULT 0,\n    user_notes_touched INTEGER NOT NULL DEFAULT 0,\n    user_meta_touched INTEGER NOT NULL DEFAULT 0,\n    mineru_status TEXT,\n    mineru_parse_id INTEGER,\n    mineru_doc_ref TEXT,\n    mineru_error TEXT,\n    mineru_parse_ids TEXT NOT NULL DEFAULT '[]',\n    mineru_provider TEXT,\n    tags TEXT NOT NULL DEFAULT '[]',\n    labs TEXT NOT NULL DEFAULT '[]',\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS paper_parse (\n    paper_id TEXT PRIMARY KEY,\n    markdown TEXT NOT NULL DEFAULT '',\n    updated_at TEXT NOT NULL\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS authors (\n    id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    name_zh TEXT,\n    affiliation TEXT,\n    lab TEXT,\n    homepage TEXT,\n    orcid TEXT\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS paper_authors (\n    paper_id TEXT NOT NULL,\n    author_id TEXT NOT NULL,\n    sort_order INTEGER NOT NULL,\n    is_corresponding INTEGER NOT NULL DEFAULT 0,\n    PRIMARY KEY (paper_id, author_id)\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS notes (\n    id TEXT PRIMARY KEY,\n    paper_id TEXT NOT NULL,\n    kind TEXT NOT NULL,\n    content TEXT NOT NULL DEFAULT '',\n    source TEXT NOT NULL DEFAULT 'manual',\n    user_edited INTEGER NOT NULL DEFAULT 0,\n    revised_at TEXT,\n    UNIQUE(paper_id, kind)\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS llm_jobs (\n    id TEXT PRIMARY KEY,\n    paper_id TEXT NOT NULL,\n    type TEXT NOT NULL,\n    status TEXT NOT NULL,\n    prompt TEXT,\n    result_json TEXT,\n    error TEXT,\n    created_at TEXT NOT NULL,\n    started_at TEXT,\n    finished_at TEXT\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS app_meta (\n    key TEXT PRIMARY KEY,\n    value TEXT NOT NULL\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_papers_domain ON papers(domain_id)",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_papers_status ON papers(reading_status)",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_papers_updated ON papers(updated_at)",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_jobs_status ON llm_jobs(status)",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_authors_name ON authors(name)",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_papers_pdf_path ON papers(pdf_path)",
+          "params": []
+        },
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_domain_cascade",
+          "params": []
+        },
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_paper_cascade",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_domain_cascade\n    AFTER DELETE ON domains\n    BEGIN\n      DELETE FROM papers WHERE domain_id = OLD.id;\n      DELETE FROM authors WHERE id NOT IN (SELECT author_id FROM paper_authors);\n    END",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_paper_cascade\n    AFTER DELETE ON papers\n    BEGIN\n      DELETE FROM llm_jobs WHERE paper_id = OLD.id;\n      DELETE FROM paper_parse WHERE paper_id = OLD.id;\n      DELETE FROM notes WHERE paper_id = OLD.id;\n      DELETE FROM paper_authors WHERE paper_id = OLD.id;\n    END",
+          "params": []
+        },
+        {
+          "sql": "PRAGMA user_version = 1",
+          "params": []
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "field_sources"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "meta_confidence"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "meta_rev"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "pdf_original_path"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT id, title, title_zh, abstract, year, venue, doi, arxiv_id, pdf_url, code_url,\n            code_open_source, project_page, tags, labs, user_meta_touched,\n            (SELECT COUNT(*) FROM paper_authors pa WHERE pa.paper_id = papers.id) AS author_count\n       FROM papers",
+      "params": [],
+      "rows": [
+        {
+          "id": "p-read",
+          "title": "Deep Residual Learning for Image Recognition",
+          "title_zh": "深度残差学习",
+          "abstract": "We present a residual learning framework.",
+          "year": 2016,
+          "venue": "CVPR",
+          "doi": "10.1109/CVPR.2016.90",
+          "arxiv_id": "1512.03385",
+          "pdf_url": "https://arxiv.org/pdf/1512.03385",
+          "code_url": "https://github.com/KaimingHe/deep-residual-networks",
+          "code_open_source": "open",
+          "project_page": null,
+          "tags": "[\"backbone\",\"经典\"]",
+          "labs": "[\"MSRA\"]",
+          "user_meta_touched": 1,
+          "author_count": 3
+        },
+        {
+          "id": "p-reading",
+          "title": "attention-is-all-you-need",
+          "title_zh": null,
+          "abstract": "",
+          "year": null,
+          "venue": null,
+          "doi": null,
+          "arxiv_id": null,
+          "pdf_url": null,
+          "code_url": null,
+          "code_open_source": "unknown",
+          "project_page": null,
+          "tags": "[]",
+          "labs": "[]",
+          "user_meta_touched": 0,
+          "author_count": 1
+        },
+        {
+          "id": "p-unread",
+          "title": "Language Models are Few-Shot Learners",
+          "title_zh": null,
+          "abstract": "多行摘要\n第二行，含 'quote' 与 %_ 通配符。",
+          "year": 2020,
+          "venue": "NeurIPS",
+          "doi": null,
+          "arxiv_id": "2005.14165",
+          "pdf_url": null,
+          "code_url": null,
+          "code_open_source": "closed",
+          "project_page": "https://example.org/gpt3",
+          "tags": "[\"LLM\"]",
+          "labs": "[]",
+          "user_meta_touched": 0,
+          "author_count": 0
+        }
+      ]
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN field_sources TEXT NOT NULL DEFAULT '{}'",
+          "params": []
+        },
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN meta_confidence REAL",
+          "params": []
+        },
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN meta_rev INTEGER NOT NULL DEFAULT 0",
+          "params": []
+        },
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN pdf_original_path TEXT",
+          "params": []
+        },
+        {
+          "sql": "UPDATE papers SET field_sources = ? WHERE id = ?",
+          "params": [
+            "{\"title\":\"user\",\"titleZh\":\"user\",\"abstract\":\"user\",\"year\":\"user\",\"venue\":\"user\",\"doi\":\"user\",\"arxivId\":\"user\",\"pdfUrl\":\"user\",\"codeUrl\":\"user\",\"codeOpenSource\":\"user\",\"tags\":\"user\",\"labs\":\"user\",\"authors\":\"user\"}",
+            "p-read"
+          ]
+        },
+        {
+          "sql": "UPDATE papers SET field_sources = ? WHERE id = ?",
+          "params": [
+            "{\"title\":\"llm\",\"authors\":\"llm\"}",
+            "p-reading"
+          ]
+        },
+        {
+          "sql": "UPDATE papers SET field_sources = ? WHERE id = ?",
+          "params": [
+            "{\"title\":\"llm\",\"abstract\":\"llm\",\"year\":\"llm\",\"venue\":\"llm\",\"arxivId\":\"llm\",\"projectPage\":\"llm\",\"codeOpenSource\":\"llm\",\"tags\":\"llm\"}",
+            "p-unread"
+          ]
+        },
+        {
+          "sql": "PRAGMA user_version = 2",
+          "params": []
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      "params": [
+        "paper_authors"
+      ],
+      "rows": [
+        {
+          "name": "paper_authors"
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      "params": [
+        "paper_authors_next"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "author_replace"
+      ],
+      "rows": []
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_domain_cascade",
+          "params": []
+        },
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_paper_cascade",
+          "params": []
+        },
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_author_replace",
+          "params": []
+        },
+        {
+          "sql": "DROP TABLE IF EXISTS paper_authors_next",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE paper_authors_next (\n        paper_id TEXT NOT NULL,\n        author_id TEXT NOT NULL,\n        sort_order INTEGER NOT NULL,\n        is_corresponding INTEGER NOT NULL DEFAULT 0,\n        PRIMARY KEY (paper_id, sort_order)\n      )",
+          "params": []
+        },
+        {
+          "sql": "INSERT INTO paper_authors_next (paper_id, author_id, sort_order, is_corresponding)\n       SELECT paper_id, author_id,\n              ROW_NUMBER() OVER (PARTITION BY paper_id ORDER BY sort_order, author_id) - 1,\n              is_corresponding\n         FROM paper_authors",
+          "params": []
+        },
+        {
+          "sql": "DROP TABLE paper_authors",
+          "params": []
+        },
+        {
+          "sql": "ALTER TABLE paper_authors_next RENAME TO paper_authors",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_domain_cascade\n    AFTER DELETE ON domains\n    BEGIN\n      DELETE FROM papers WHERE domain_id = OLD.id;\n      DELETE FROM authors WHERE id NOT IN (SELECT author_id FROM paper_authors);\n    END",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_paper_cascade\n    AFTER DELETE ON papers\n    BEGIN\n      DELETE FROM llm_jobs WHERE paper_id = OLD.id;\n      DELETE FROM paper_parse WHERE paper_id = OLD.id;\n      DELETE FROM notes WHERE paper_id = OLD.id;\n      DELETE FROM paper_authors WHERE paper_id = OLD.id;\n    END",
+          "params": []
+        },
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN author_replace TEXT",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS pf_author_stage (\n    paper_id TEXT NOT NULL,\n    ord INTEGER NOT NULL,\n    new_id TEXT NOT NULL,\n    name TEXT NOT NULL,\n    affiliation TEXT,\n    lab TEXT,\n    corresponding INTEGER NOT NULL DEFAULT 0,\n    PRIMARY KEY (paper_id, ord)\n  )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_author_replace\n    AFTER UPDATE OF author_replace ON papers\n    WHEN NEW.author_replace IS NOT NULL\n    BEGIN\n      DELETE FROM pf_author_stage WHERE paper_id = NEW.id;\n      INSERT INTO pf_author_stage (paper_id, ord, new_id, name, affiliation, lab, corresponding)\n      SELECT NEW.id,\n             CAST(j.key AS INTEGER),\n             lower(hex(randomblob(16))),\n             TRIM(json_extract(j.value, '$.name')),\n             NULLIF(TRIM(IFNULL(json_extract(j.value, '$.affiliation'), '')), ''),\n             NULLIF(TRIM(IFNULL(json_extract(j.value, '$.lab'), '')), ''),\n             CASE WHEN json_extract(j.value, '$.corresponding') IN (1, '1', 'true') THEN 1 ELSE 0 END\n        FROM json_each(NEW.author_replace) AS j\n       WHERE TRIM(IFNULL(json_extract(j.value, '$.name'), '')) != '';\n      DELETE FROM paper_authors WHERE paper_id = NEW.id;\n      INSERT INTO authors (id, name, name_zh, affiliation, lab, homepage, orcid)\n      SELECT s.new_id, s.name, NULL, s.affiliation, s.lab, NULL, NULL\n        FROM pf_author_stage s\n       WHERE s.paper_id = NEW.id\n         AND NOT (\n           IFNULL(s.affiliation, '') != ''\n           AND IFNULL(s.lab, '') != ''\n           AND EXISTS (\n             SELECT 1 FROM authors a\n              WHERE lower(a.name) = lower(s.name)\n                AND IFNULL(TRIM(a.affiliation), '') = IFNULL(s.affiliation, '')\n                AND IFNULL(TRIM(a.lab), '') = IFNULL(s.lab, '')\n           )\n         );\n      INSERT INTO paper_authors (paper_id, author_id, sort_order, is_corresponding)\n      SELECT s.paper_id,\n             COALESCE(\n               (SELECT a.id FROM authors a\n                 WHERE IFNULL(s.affiliation, '') != ''\n                   AND IFNULL(s.lab, '') != ''\n                   AND lower(a.name) = lower(s.name)\n                   AND IFNULL(TRIM(a.affiliation), '') = IFNULL(s.affiliation, '')\n                   AND IFNULL(TRIM(a.lab), '') = IFNULL(s.lab, '')\n                 LIMIT 1),\n               s.new_id\n             ),\n             s.ord,\n             s.corresponding\n        FROM pf_author_stage s\n       WHERE s.paper_id = NEW.id;\n      DELETE FROM pf_author_stage WHERE paper_id = NEW.id;\n      UPDATE papers SET author_replace = NULL WHERE id = NEW.id;\n    END",
+          "params": []
+        },
+        {
+          "sql": "PRAGMA user_version = 3",
+          "params": []
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "field_providers"
+      ],
+      "rows": []
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN field_providers TEXT NOT NULL DEFAULT '{}'",
+          "params": []
+        },
+        {
+          "sql": "PRAGMA user_version = 4",
+          "params": []
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_cred_fingerprint"
+      ],
+      "rows": []
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN mineru_cred_fingerprint TEXT",
+          "params": []
+        },
+        {
+          "sql": "PRAGMA user_version = 5",
+          "params": []
+        }
+      ]
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('notes') WHERE name = ?",
+      "params": [
+        "rev"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "mineru_job_id"
+      ],
+      "rows": []
+    },
+    {
+      "op": "select",
+      "sql": "SELECT id, title, pdf_path, pdf_original_path FROM papers\n      WHERE json_extract(field_sources, '$.title') = 'llm' AND pdf_path IS NOT NULL",
+      "params": [],
+      "rows": [
+        {
+          "id": "p-reading",
+          "title": "attention-is-all-you-need",
+          "pdf_path": "/Users/me/Library/Application Support/com.paperfield.app/library/attention-is-all-you-need.pdf",
+          "pdf_original_path": null
+        }
+      ]
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "ALTER TABLE notes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0",
+          "params": []
+        },
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN mineru_job_id TEXT",
+          "params": []
+        },
+        {
+          "sql": "UPDATE papers SET mineru_status = 'pending'\n             WHERE mineru_status IS NULL AND pdf_path IS NOT NULL AND pdf_path != ''",
+          "params": []
+        },
+        {
+          "sql": "UPDATE papers SET field_sources = json_set(field_sources, '$.title', 'file') WHERE id = ?",
+          "params": [
+            "p-reading"
+          ]
+        },
+        {
+          "sql": "PRAGMA user_version = 6",
+          "params": []
+        }
+      ]
+    }
+  ],
+  "after": [
+    {
+      "table": "app_meta",
+      "sql": "SELECT \"key\", \"value\" FROM app_meta ORDER BY key",
+      "rows": [
+        {
+          "key": "seeded",
+          "value": "2026-09-01T08:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "table": "authors",
+      "sql": "SELECT \"affiliation\", \"homepage\", \"id\", \"lab\", \"name\", \"name_zh\", \"orcid\" FROM authors ORDER BY id",
+      "rows": [
+        {
+          "affiliation": "Microsoft Research",
+          "homepage": null,
+          "id": "a-he",
+          "lab": "MSRA",
+          "name": "Kaiming He",
+          "name_zh": "何恺明",
+          "orcid": null
+        },
+        {
+          "affiliation": "Google",
+          "homepage": null,
+          "id": "a-vaswani",
+          "lab": "Brain",
+          "name": "Ashish Vaswani",
+          "name_zh": null,
+          "orcid": "0000-0000-0000-0001"
+        },
+        {
+          "affiliation": null,
+          "homepage": null,
+          "id": "a-zhang-1",
+          "lab": null,
+          "name": "Wei Zhang",
+          "name_zh": null,
+          "orcid": null
+        },
+        {
+          "affiliation": null,
+          "homepage": null,
+          "id": "a-zhang-2",
+          "lab": null,
+          "name": "Wei Zhang",
+          "name_zh": null,
+          "orcid": null
+        }
+      ]
+    },
+    {
+      "table": "domains",
+      "sql": "SELECT \"code\", \"created_at\", \"id\", \"name\", \"sort_order\", \"summary\" FROM domains ORDER BY id",
+      "rows": [
+        {
+          "code": "CV",
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "id": "d-cv",
+          "name": "视觉",
+          "sort_order": 0,
+          "summary": "图像与视频"
+        },
+        {
+          "code": "NLP",
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "id": "d-nlp",
+          "name": "语言",
+          "sort_order": 1,
+          "summary": null
+        }
+      ]
+    },
+    {
+      "table": "llm_jobs",
+      "sql": "SELECT \"created_at\", \"error\", \"finished_at\", \"id\", \"paper_id\", \"prompt\", \"result_json\", \"started_at\", \"status\", \"type\" FROM llm_jobs ORDER BY id",
+      "rows": [
+        {
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "error": null,
+          "finished_at": "2026-09-01T08:00:00.000Z",
+          "id": "j-1",
+          "paper_id": "p-reading",
+          "prompt": "p",
+          "result_json": "{\"ok\":true}",
+          "started_at": "2026-09-01T08:00:00.000Z",
+          "status": "done",
+          "type": "prepareMeta"
+        }
+      ]
+    },
+    {
+      "table": "notes",
+      "sql": "SELECT \"content\", \"id\", \"kind\", \"paper_id\", \"rev\", \"revised_at\", \"source\", \"user_edited\" FROM notes ORDER BY id",
+      "rows": [
+        {
+          "content": "## 我的总结\n\n残差连接让 152 层网络也能训练。\n\n- 读于九月\n- 复现：ImageNet top-1 76%",
+          "id": "n-1",
+          "kind": "summary",
+          "paper_id": "p-read",
+          "rev": 0,
+          "revised_at": "2026-09-03T10:05:00.000Z",
+          "source": "manual",
+          "user_edited": 1
+        },
+        {
+          "content": "恒等映射 + 跳连",
+          "id": "n-2",
+          "kind": "highlights",
+          "paper_id": "p-read",
+          "rev": 0,
+          "revised_at": "2026-09-03T10:06:00.000Z",
+          "source": "llm",
+          "user_edited": 1
+        },
+        {
+          "content": "AI 草稿：自注意力取代循环。",
+          "id": "n-3",
+          "kind": "summary",
+          "paper_id": "p-reading",
+          "rev": 0,
+          "revised_at": "2026-09-01T08:00:00.000Z",
+          "source": "llm",
+          "user_edited": 0
+        },
+        {
+          "content": "",
+          "id": "n-4",
+          "kind": "remarks",
+          "paper_id": "p-reading",
+          "rev": 0,
+          "revised_at": null,
+          "source": "manual",
+          "user_edited": 0
+        }
+      ]
+    },
+    {
+      "table": "paper_authors",
+      "sql": "SELECT \"author_id\", \"is_corresponding\", \"paper_id\", \"sort_order\" FROM paper_authors ORDER BY paper_id, sort_order",
+      "rows": [
+        {
+          "author_id": "a-he",
+          "is_corresponding": 1,
+          "paper_id": "p-read",
+          "sort_order": 0
+        },
+        {
+          "author_id": "a-zhang-1",
+          "is_corresponding": 0,
+          "paper_id": "p-read",
+          "sort_order": 1
+        },
+        {
+          "author_id": "a-zhang-2",
+          "is_corresponding": 0,
+          "paper_id": "p-read",
+          "sort_order": 2
+        },
+        {
+          "author_id": "a-vaswani",
+          "is_corresponding": 0,
+          "paper_id": "p-reading",
+          "sort_order": 0
+        }
+      ]
+    },
+    {
+      "table": "paper_parse",
+      "sql": "SELECT \"markdown\", \"paper_id\", \"updated_at\" FROM paper_parse ORDER BY paper_id",
+      "rows": [
+        {
+          "markdown": "# Deep Residual Learning\n\n正文…",
+          "paper_id": "p-read",
+          "updated_at": "2026-09-01T08:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "table": "papers",
+      "sql": "SELECT \"abstract\", \"arxiv_id\", \"author_replace\", \"code_open_source\", \"code_url\", \"created_at\", \"doi\", \"domain_id\", \"field_providers\", \"field_sources\", \"id\", \"labs\", \"llm_prepared_at\", \"meta_confidence\", \"meta_rev\", \"mineru_cred_fingerprint\", \"mineru_doc_ref\", \"mineru_error\", \"mineru_job_id\", \"mineru_parse_id\", \"mineru_parse_ids\", \"mineru_provider\", \"mineru_status\", \"notes_drafted_by_llm\", \"pdf_original_path\", \"pdf_path\", \"pdf_url\", \"project_page\", \"read_at\", \"reading_status\", \"tags\", \"title\", \"title_zh\", \"updated_at\", \"user_meta_touched\", \"user_notes_touched\", \"venue\", \"year\" FROM papers ORDER BY id",
+      "rows": [
+        {
+          "abstract": "We present a residual learning framework.",
+          "arxiv_id": "1512.03385",
+          "author_replace": null,
+          "code_open_source": "open",
+          "code_url": "https://github.com/KaimingHe/deep-residual-networks",
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "doi": "10.1109/CVPR.2016.90",
+          "domain_id": "d-cv",
+          "field_providers": "{}",
+          "field_sources": "{\"title\":\"user\",\"titleZh\":\"user\",\"abstract\":\"user\",\"year\":\"user\",\"venue\":\"user\",\"doi\":\"user\",\"arxivId\":\"user\",\"pdfUrl\":\"user\",\"codeUrl\":\"user\",\"codeOpenSource\":\"user\",\"tags\":\"user\",\"labs\":\"user\",\"authors\":\"user\"}",
+          "id": "p-read",
+          "labs": "[\"MSRA\"]",
+          "llm_prepared_at": null,
+          "meta_confidence": null,
+          "meta_rev": 0,
+          "mineru_cred_fingerprint": null,
+          "mineru_doc_ref": null,
+          "mineru_error": null,
+          "mineru_job_id": null,
+          "mineru_parse_id": 7,
+          "mineru_parse_ids": "[7]",
+          "mineru_provider": "api",
+          "mineru_status": "done",
+          "notes_drafted_by_llm": 0,
+          "pdf_original_path": null,
+          "pdf_path": "library/1512.03385.pdf",
+          "pdf_url": "https://arxiv.org/pdf/1512.03385",
+          "project_page": null,
+          "read_at": "2026-09-03T10:00:00.000Z",
+          "reading_status": "read",
+          "tags": "[\"backbone\",\"经典\"]",
+          "title": "Deep Residual Learning for Image Recognition",
+          "title_zh": "深度残差学习",
+          "updated_at": "2026-09-03T10:00:00.000Z",
+          "user_meta_touched": 1,
+          "user_notes_touched": 1,
+          "venue": "CVPR",
+          "year": 2016
+        },
+        {
+          "abstract": "",
+          "arxiv_id": null,
+          "author_replace": null,
+          "code_open_source": "unknown",
+          "code_url": null,
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "doi": null,
+          "domain_id": "d-nlp",
+          "field_providers": "{}",
+          "field_sources": "{\"title\":\"file\",\"authors\":\"llm\"}",
+          "id": "p-reading",
+          "labs": "[]",
+          "llm_prepared_at": null,
+          "meta_confidence": null,
+          "meta_rev": 0,
+          "mineru_cred_fingerprint": null,
+          "mineru_doc_ref": null,
+          "mineru_error": null,
+          "mineru_job_id": null,
+          "mineru_parse_id": null,
+          "mineru_parse_ids": "[]",
+          "mineru_provider": null,
+          "mineru_status": "pending",
+          "notes_drafted_by_llm": 1,
+          "pdf_original_path": null,
+          "pdf_path": "/Users/me/Library/Application Support/com.paperfield.app/library/attention-is-all-you-need.pdf",
+          "pdf_url": null,
+          "project_page": null,
+          "read_at": null,
+          "reading_status": "reading",
+          "tags": "[]",
+          "title": "attention-is-all-you-need",
+          "title_zh": null,
+          "updated_at": "2026-09-01T08:00:00.000Z",
+          "user_meta_touched": 0,
+          "user_notes_touched": 0,
+          "venue": null,
+          "year": null
+        },
+        {
+          "abstract": "多行摘要\n第二行，含 'quote' 与 %_ 通配符。",
+          "arxiv_id": "2005.14165",
+          "author_replace": null,
+          "code_open_source": "closed",
+          "code_url": null,
+          "created_at": "2026-09-01T08:00:00.000Z",
+          "doi": null,
+          "domain_id": "d-nlp",
+          "field_providers": "{}",
+          "field_sources": "{\"title\":\"llm\",\"abstract\":\"llm\",\"year\":\"llm\",\"venue\":\"llm\",\"arxivId\":\"llm\",\"projectPage\":\"llm\",\"codeOpenSource\":\"llm\",\"tags\":\"llm\"}",
+          "id": "p-unread",
+          "labs": "[]",
+          "llm_prepared_at": null,
+          "meta_confidence": null,
+          "meta_rev": 0,
+          "mineru_cred_fingerprint": null,
+          "mineru_doc_ref": null,
+          "mineru_error": "MinerU 超时",
+          "mineru_job_id": null,
+          "mineru_parse_id": null,
+          "mineru_parse_ids": "[]",
+          "mineru_provider": null,
+          "mineru_status": "error",
+          "notes_drafted_by_llm": 0,
+          "pdf_original_path": null,
+          "pdf_path": null,
+          "pdf_url": null,
+          "project_page": "https://example.org/gpt3",
+          "read_at": null,
+          "reading_status": "unread",
+          "tags": "[\"LLM\"]",
+          "title": "Language Models are Few-Shot Learners",
+          "title_zh": null,
+          "updated_at": "2026-09-01T08:00:00.000Z",
+          "user_meta_touched": 0,
+          "user_notes_touched": 0,
+          "venue": "NeurIPS",
+          "year": 2020
+        }
+      ]
+    },
+    {
+      "table": "pf_author_stage",
+      "sql": "SELECT \"affiliation\", \"corresponding\", \"lab\", \"name\", \"new_id\", \"ord\", \"paper_id\" FROM pf_author_stage ORDER BY paper_id, ord",
+      "rows": []
+    }
+  ]
+}
