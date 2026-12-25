@@ -54,14 +54,11 @@ beforeEach(() => {
 });
 
 describe("PaperNav · 入库文案", () => {
-  it("说明以未手动标为已读起句，进度旁不再写未读完", () => {
+  it("只有标题，不写说明文字", () => {
     useField.setState({ mode: "intake", intake: [] });
     render(<PaperNav />);
     expect(screen.getByRole("heading", { name: "入库" })).toBeInTheDocument();
-    const summary = document.querySelector(".ef-nav-sum");
-    expect(summary?.textContent?.startsWith("未手动标为已读")).toBe(true);
-    expect(summary?.textContent).not.toContain("尚未读完");
-    expect(screen.getByText("全部领域 · 未手动标为已读")).toBeInTheDocument();
+    expect(document.querySelector(".ef-nav-sum")).toBeNull();
     expect(screen.queryByText(/未读完/)).toBeNull();
   });
 });
@@ -243,10 +240,11 @@ describe("PaperNav · INTAKE 任务列表只显示进行中的作业", () => {
     expect(within(jobList).queryByText(/已取消/)).toBeNull();
   });
 
-  it("没有进行中作业时显示空态文案", () => {
+  it("没有进行中作业时不显示作业行", () => {
     useField.setState({ mode: "intake", intake: [], jobs: [job("j1", "done")] });
     render(<PaperNav />);
-    expect(screen.getByText("当前没有进行中的 AI 作业。")).toBeInTheDocument();
+    expect(document.querySelector(".ef-job-row")).toBeNull();
+    expect(screen.getByRole("button", { name: /作业面板/ })).toBeInTheDocument();
   });
 
   it("作业行带论文标题与阶段一句话（与面板同口径），点击在面板高亮对应卡", () => {
@@ -331,11 +329,11 @@ describe("PaperNav · 归档筛选、分组与排序", () => {
     fireEvent.change(screen.getByLabelText("按领域筛选归档"), { target: { value: "d-2" } });
     rerender(<PaperNav />);
     expect(document.querySelectorAll(".ef-row")).toHaveLength(1);
-    expect(document.querySelector(".ef-count")?.textContent).toBe("01");
+    expect(document.querySelector(".ef-count")?.textContent).toBe("1 篇");
 
     fireEvent.change(screen.getByLabelText("按发表年份筛选归档"), { target: { value: "2023" } });
     rerender(<PaperNav />);
-    expect(screen.getByText("没有符合条件的已读论文。可以调整上方的领域 / 年份筛选或开源状态。")).toBeInTheDocument();
+    expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
   });
 
   it("排序：标题 / 最近改笔记 / 标记最久各有正确顺序", () => {
@@ -578,8 +576,7 @@ describe("PaperNav · 阅读成果统计卡与归档空态指引", () => {
       setMode,
     });
     render(<PaperNav />);
-    expect(screen.getByText(/在「现场」或「入库」打开一篇论文/)).toBeInTheDocument();
-    expect(screen.getByText(/把阅读状态改为「已读」/)).toBeInTheDocument();
+    expect(screen.getByText("还没有已读论文")).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "去读第一篇" }));
@@ -634,7 +631,7 @@ describe("PaperNav · 入库按解析状态分组（失败置顶）", () => {
     fireEvent.click(screen.getByRole("button", { name: "排队中 1" }));
     useField.setState({ intake: useField.getState().intake.filter((p) => p.mineruStatus !== "queued") });
     rerender(<PaperNav />);
-    expect(screen.getByText("当前筛选下没有论文。可以切换上方的解析状态分组或调整搜索词。")).toBeInTheDocument();
+    expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
   });
 
   it("空入库不渲染分组行", () => {
@@ -905,7 +902,7 @@ describe("PaperNav · INTAKE 完成时刻与首次导入引导", () => {
     localStorage.removeItem("paper-field.has-imported");
   });
 
-  it("首次导入后显示引导卡：开始读第一篇 / 检查解析源 / 不再显示", () => {
+  it("首次导入后给出入口：开始读第一篇 / 检查解析源 / 不再显示", () => {
     const openPaperFulltext = vi.fn(async () => undefined);
     const openSystemCard = vi.fn();
     useField.setState({
@@ -916,11 +913,10 @@ describe("PaperNav · INTAKE 完成时刻与首次导入引导", () => {
     });
     const { rerender } = render(<PaperNav />);
     // 尚未导入过：不显示。
-    expect(screen.queryByText(/第一次导入完成/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "开始读第一篇" })).toBeNull();
 
     localStorage.setItem("paper-field.has-imported", "1");
     rerender(<PaperNav />);
-    expect(screen.getByText(/第一次导入完成/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "开始读第一篇" }));
     expect(openPaperFulltext).toHaveBeenCalledWith("a");
@@ -929,7 +925,7 @@ describe("PaperNav · INTAKE 完成时刻与首次导入引导", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "不再显示" }));
     rerender(<PaperNav />);
-    expect(screen.queryByText(/第一次导入完成/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "开始读第一篇" })).toBeNull();
     expect(localStorage.getItem("paper-field.intake-guide-dismissed")).toBe("1");
   });
 
@@ -980,10 +976,10 @@ describe("PaperNav · 空闲区三类能力配置状态", () => {
     });
     render(<PaperNav />);
     const panel = document.querySelector(".ef-idle-capabilities")!;
-    expect(panel.textContent).toContain("PDF 解析（MinerU）");
-    expect(panel.textContent).toContain("已配置，首选 本地 CLI");
-    expect(panel.textContent).toContain("未配置邮箱——不影响查询");
-    expect(panel.textContent).toContain("未配置——著录与笔记仍可全手动录入");
+    expect(panel.textContent).toContain("PDF 解析");
+    expect(panel.textContent).toContain("本地 CLI");
+    expect(panel.textContent).toContain("文献库查询未配置");
+    expect(panel.textContent).toContain("AI 补全未配置");
 
     const buttons = [...panel.querySelectorAll("button")];
     fireEvent.click(buttons[1]!);
@@ -1025,25 +1021,25 @@ describe("PaperNav · 领域计数不随搜索改写", () => {
       search: "",
     });
     const { rerender } = render(<PaperNav />);
-    expect(document.querySelector(".ef-progress-value")?.textContent?.replace(/\s+/g, " ")).toBe("已读 1 / 2");
-    expect(document.querySelector(".ef-count")?.textContent).toBe("02");
+    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("未读 1在读 0已读 1");
+    expect(document.querySelector(".ef-count")?.textContent).toBe("2 篇");
 
     useField.setState({ papers: [], search: "没有这篇文章xyz" });
     rerender(<PaperNav />);
-    expect(screen.getByText("没有符合条件的论文。可以调整搜索词或切换领域。")).toBeInTheDocument();
-    expect(document.querySelector(".ef-progress-value")?.textContent?.replace(/\s+/g, " ")).toBe("已读 1 / 2");
-    expect(document.querySelector(".ef-count")?.textContent).toBe("02");
+    expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
+    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("未读 1在读 0已读 1");
+    expect(document.querySelector(".ef-count")?.textContent).toBe("2 篇");
 
     useField.setState({ papers: [read], search: "视觉指令" });
     rerender(<PaperNav />);
-    expect(document.querySelector(".ef-progress-value")?.textContent?.replace(/\s+/g, " ")).toBe("已读 1 / 2");
-    expect(document.querySelector(".ef-count")?.textContent).toBe("02");
+    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("未读 1在读 0已读 1");
+    expect(document.querySelector(".ef-count")?.textContent).toBe("2 篇");
   });
 
   it("空领域提示此领域还没有论文", () => {
     useField.setState({ mode: "field", papers: [], search: "" });
     render(<PaperNav />);
-    expect(screen.getByText("此领域还没有论文。")).toBeInTheDocument();
+    expect(screen.getByText("还没有论文")).toBeInTheDocument();
   });
 });
 
@@ -1195,7 +1191,7 @@ describe("PaperNav · 标已读的 +1 微反馈", () => {
     useField.setState({ mode: "field", papers: [intakeItem("p1", null), intakeItem("p2", null)], readPulse: 1 });
     render(<PaperNav />);
     expect(document.querySelector(".ef-progress")).toHaveClass("is-read-pulse");
-    expect(document.querySelector(".ef-progress-value b")).toHaveClass("is-read-pulse");
+    expect(document.querySelector(".ef-progress-segments .seg-read")).toHaveClass("is-read-pulse");
   });
 
   it("无脉冲时进度条不带脉冲类", () => {
@@ -1215,7 +1211,7 @@ describe("PaperNav · 搜索残留横幅与零命中清空", () => {
       searchCarried: true,
     });
     render(<PaperNav />);
-    const banner = screen.getByText(/已切换领域，列表仍按此前的搜索词「旧词」过滤/);
+    const banner = screen.getByText(/「旧词」/);
     expect(banner).toBeInTheDocument();
 
     const clear = within(banner.closest(".ef-search-carry")!).getByRole("button", { name: "清空搜索" });
@@ -1235,7 +1231,7 @@ describe("PaperNav · 搜索残留横幅与零命中清空", () => {
       searchCarried: false,
     });
     render(<PaperNav />);
-    expect(screen.getByText("没有符合条件的论文。可以调整搜索词或切换领域。")).toBeInTheDocument();
+    expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清空搜索查看全部" }));
     await waitFor(() => expect(useField.getState().search).toBe(""));
   });
@@ -1397,9 +1393,8 @@ describe("PaperNav · 上次阅读一键续读", () => {
       selectPaper,
     });
     render(<PaperNav />);
-    const lastRead = screen.getByRole("button", { name: /上次阅读/ });
+    const lastRead = screen.getByRole("button", { name: /继续阅读/ });
     expect(lastRead.textContent).toContain("Newer Paper");
-    expect(lastRead.textContent).toContain("2024.10.05");
     fireEvent.click(lastRead);
     expect(selectPaper).toHaveBeenCalledWith("new");
   });
@@ -1407,7 +1402,7 @@ describe("PaperNav · 上次阅读一键续读", () => {
   it("领域内没有已读论文时不显示该行", () => {
     useField.setState({ mode: "field", selectedDomainId: "d-1", papers: [intakeItem("a", null)] });
     render(<PaperNav />);
-    expect(screen.queryByRole("button", { name: /上次阅读/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /继续阅读/ })).toBeNull();
   });
 });
 
@@ -1429,7 +1424,6 @@ describe("PaperNav · 领域关键问题提示", () => {
       ],
     });
     render(<PaperNav />);
-    expect(screen.getByText("关键问题")).toBeInTheDocument();
     expect(screen.getByText(/视觉与语言在哪个粒度上对齐最有效/)).toBeInTheDocument();
   });
 
@@ -1485,7 +1479,7 @@ describe("PaperNav · 恢复领域现场提示", () => {
       setSearch,
     });
     render(<PaperNav />);
-    expect(screen.getByText(/已恢复这个领域上次的搜索/)).toBeInTheDocument();
+    expect(screen.getByText(/已恢复搜索「clip」/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清空条件" }));
     expect(setSearch).toHaveBeenCalledWith("");
     expect(useField.getState().restoredSearchFor).toBeNull();
@@ -1494,7 +1488,7 @@ describe("PaperNav · 恢复领域现场提示", () => {
   it("提示只对当前领域显示；其他领域不显示", () => {
     useField.setState({ mode: "field", selectedDomainId: "d-2", search: "clip", restoredSearchFor: "d-1" });
     render(<PaperNav />);
-    expect(screen.queryByText(/已恢复这个领域上次的搜索/)).toBeNull();
+    expect(screen.queryByText(/已恢复搜索「clip」/)).toBeNull();
   });
 });
 

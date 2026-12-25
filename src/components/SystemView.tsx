@@ -298,9 +298,6 @@ export function SystemView() {
         <div className="ef-system-inner">
           <div className="ef-system-head">
             <h1 id="system-title">设置</h1>
-            <p className="lede">
-              AI Key 与 MinerU Token 只保存在本机。没有 AI Key 也能完整手动录入论文与笔记；AI 不会自动把论文标成已读。
-            </p>
             {systemFocus?.returnTo ? (
               <p className="ef-system-back">
                 <Button type="button" size="sm" onClick={() => void returnToPrevious()}>
@@ -310,28 +307,13 @@ export function SystemView() {
             ) : null}
           </div>
 
-          {!isTauri() ? (
-            <div className="ef-browser-note" role="note">
-              <b>浏览器预览模式</b>
-              <p>
-                备份 / 恢复、检查更新、MinerU 连接、钥匙串密钥存储与本地 PDF 导入是桌面版能力，
-                在浏览器预览中不可用或只会给出说明。当前数据存放在本机浏览器的 IndexedDB 里。
-              </p>
-              <p>
-                替代动作：下方「数据导出」可直接下载 Markdown / BibTeX 留存论文与笔记；
-                桌面安装包见 GitHub Releases（README 有从源码打包的说明）。
-              </p>
-            </div>
-          ) : null}
-
           <div className="ef-system-layout">
             <nav className="ef-system-nav" aria-label="设置目录">
               <label className="ef-system-search">
-                <span>查找设置</span>
                 <input
                   type="search"
                   value={query}
-                  placeholder="关键词定位卡片"
+                  placeholder="查找设置"
                   aria-label="查找设置"
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -362,7 +344,7 @@ export function SystemView() {
             <div className="ef-system-blocks">
               {visibleCards.length === 0 ? (
                 <p className="ef-system-no-match" role="status">
-                  没有找到与「{query.trim()}」相关的设置项。试试「Key」「导出」「解析」等关键词。
+                  没有找到「{query.trim()}」
                 </p>
               ) : null}
 
@@ -412,13 +394,11 @@ export function SystemView() {
           </>
         }
       >
-        <p>以下设置卡有未保存的修改：</p>
         <ul>
           {dirtyCards.map((entry) => (
             <li key={entry.id}>{entry.title}</li>
           ))}
         </ul>
-        <p>离开前想怎么处理？未保存的非敏感草稿已在本机保留（不含 Key 与 Token）。</p>
         {leaveError ? (
           <p className="ef-probe-line is-error" role="alert">
             {leaveError}
@@ -460,7 +440,7 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
       title: "研究领域",
       done: domains.length > 0,
       required: true,
-      detail: domains.length ? `已建 ${domains.length} 个领域` : "先建一个领域，论文按领域组织",
+      detail: domains.length ? `${domains.length} 个` : "",
       action: { label: "去创建领域", run: () => openDialog("domain") },
     },
     {
@@ -468,7 +448,7 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
       title: "导入论文",
       done: stats.total > 0,
       required: true,
-      detail: stats.total ? `库内共 ${stats.total} 篇` : "导入 PDF 或手动录入第一篇论文",
+      detail: stats.total ? `${stats.total} 篇` : "",
       action: {
         label: "去导入论文",
         run: () => {
@@ -480,36 +460,30 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
     },
     {
       key: "mineru",
-      title: "解析源（可选）",
+      title: "解析源",
       done: mineru.configured,
       detail: mineru.configured
         ? effectiveProvider
-          ? `已启用，生效来源：${providerLabel(effectiveProvider)}`
-          : "已启用，但探测未通过，可查看失败原因"
-        : "未启用：导入只入库、不解析，仍可手动阅读与记笔记",
+          ? providerLabel(effectiveProvider)
+          : "探测未通过"
+        : "",
       action: { label: "去配置", run: () => openSystemCard("mineru") },
     },
     {
       key: "ai",
-      title: "AI 服务（可选）",
+      title: "AI 服务",
       done: aiReady,
-      detail: aiReady
-        ? "已配置，可补全论文信息与起草笔记"
-        : "未配置：可完整手动录入，AI 只用于预填与起草",
+      detail: "",
       action: { label: "去配置", run: () => openSystemCard("llm") },
     },
     {
       key: "biblio",
-      title: "文献库邮箱（可选）",
+      title: "文献库邮箱",
       done: emailReady,
-      detail: emailReady
-        ? "Crossref 走礼貌池，著录查询更快"
-        : "未配置：匿名也能查，只是走公共额度",
+      detail: "",
       action: { label: "去配置", run: () => openSystemCard("biblio") },
     },
   ];
-
-  const doneCount = items.filter((item) => item.done).length;
 
   return (
     <article
@@ -519,9 +493,6 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
     >
       <header className="ef-block-head">
         <h3>上手清单</h3>
-        <p>
-          最小可用路径：领域 → 导入论文 → 解析源 →（可选）AI 服务。前两项是核心，其余按需配置。
-        </p>
       </header>
       <ul className="ef-setup-list">
         {items.map((item) => (
@@ -529,7 +500,7 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
             <span className="ef-setup-dot" aria-hidden="true" />
             <span className="ef-setup-text">
               <b>{item.title}</b>
-              <span className="ef-setup-detail">{item.detail}</span>
+              {item.detail ? <span className="ef-setup-detail">{item.detail}</span> : null}
             </span>
             <span className="ef-setup-state">{item.done ? "已完成" : item.required ? "待完成" : "可选"}</span>
             {item.done ? null : (
@@ -540,10 +511,6 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
           </li>
         ))}
       </ul>
-      <p className="ef-setup-summary">
-        进度：<b>{doneCount}</b> / {items.length}
-        {doneCount === items.length ? " · 全部就绪，可以开始阅读了。" : " · 没有配置的部分不影响手动录入与阅读。"}
-      </p>
     </article>
   );
 }
@@ -554,18 +521,18 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
  */
 const EXPORT_SCOPES = [
   { id: "current", label: "当前领域" },
-  { id: "all", label: "全部领域（按领域分文件夹）" },
-  { id: "read", label: "仅已读（全库）" },
-  { id: "checked", label: "勾选的论文（批量模式勾选集）" },
+  { id: "all", label: "全部领域" },
+  { id: "read", label: "全部已读" },
+  { id: "checked", label: "勾选的论文" },
   { id: "paper", label: "当前论文" },
 ] as const;
 
 type ExportScopeId = (typeof EXPORT_SCOPES)[number]["id"];
 
 const EXPORT_FORMATS = [
-  { id: "folders", label: "Markdown 文件夹（每篇一个文件）" },
-  { id: "merged", label: "单文件 Markdown（合并版，便于分享）" },
-  { id: "bibtex", label: "BibTeX（.bib，导入引用管理器）" },
+  { id: "folders", label: "Markdown 文件夹" },
+  { id: "merged", label: "单文件 Markdown" },
+  { id: "bibtex", label: "BibTeX" },
 ] as const;
 
 type ExportFormatId = (typeof EXPORT_FORMATS)[number]["id"];
@@ -584,7 +551,6 @@ function ExportBlock({ focused }: { focused: boolean }) {
   const [format, setFormat] = useState<ExportFormatId>("folders");
   const [include, setInclude] = useState<ExportContentOptions>({ notes: true, abstract: true, parsedText: false });
 
-  const scopeLabel = EXPORT_SCOPES.find((item) => item.id === scope)!.label;
   const previewCount =
     scope === "current"
       ? papers.length
@@ -597,10 +563,6 @@ function ExportBlock({ focused }: { focused: boolean }) {
             : paper
               ? 1
               : 0;
-  const includeBits =
-    [include.notes ? "现场笔记" : null, include.abstract ? "摘要" : null, include.parsedText ? "解析全文" : null]
-      .filter(Boolean)
-      .join("、") || "仅著录信息";
   const isBibtex = format === "bibtex";
 
   return (
@@ -611,7 +573,6 @@ function ExportBlock({ focused }: { focused: boolean }) {
     >
       <header className="ef-block-head">
         <h3>数据导出</h3>
-        <p>导出为 Markdown：每个领域一个文件夹（README + 每篇论文一个文件）。浏览器预览下载单个合并文件。</p>
       </header>
       <div className="ef-field-grid">
         <Field label="导出范围">
@@ -633,9 +594,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
           </select>
         </Field>
       </div>
-      {isBibtex ? (
-        <p className="ef-export-preview">BibTeX 只包含著录信息（标题 / 作者 / 年份 / 出处 / DOI / arXiv），不含笔记与全文。</p>
-      ) : (
+      {isBibtex ? null : (
         <fieldset className="ef-export-content">
           <legend>导出内容</legend>
           <label>
@@ -664,19 +623,18 @@ function ExportBlock({ focused }: { focused: boolean }) {
           </label>
         </fieldset>
       )}
-      <p className="ef-export-preview">
-        将导出 <b>{previewCount}</b> {isBibtex ? "条 BibTeX 条目" : "篇"} · {scopeLabel}
-        {!isBibtex ? ` · 内容：${includeBits}` : ""}
-        {scope === "paper" && !paper ? "（当前没有打开的论文）" : ""}
-      </p>
-      <Button
-        type="button"
-        disabled={previewCount === 0}
-        onClick={() => void exportPapers({ scope, format, include })}
-      >
-        导出{scope === "current" ? ` ${domain?.name ?? "当前领域"}` : ""}
-      </Button>
-      <p className="ef-save-rules">导出立即执行，只读不改动库内数据；密钥与令牌永不写入导出文件。</p>
+      <div className="ef-block-foot">
+        <Button
+          type="button"
+          disabled={previewCount === 0}
+          onClick={() => void exportPapers({ scope, format, include })}
+        >
+          导出{scope === "current" ? ` ${domain?.name ?? "当前领域"}` : ""}
+        </Button>
+        <span className="ef-export-count">
+          {scope === "paper" && !paper ? "没有打开的论文" : `${previewCount} ${isBibtex ? "条" : "篇"}`}
+        </span>
+      </div>
     </article>
   );
 }
@@ -802,17 +760,12 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
     >
       <header className="ef-block-head">
         <h3>快捷键</h3>
-        <p>
-          全部全局快捷键。字母组合键（⌘/Ctrl + N / R / K / J / S）可按习惯改绑，冲突会提示；只保存在本机。
-          「保存当前笔记块」只在笔记编辑框内生效，另有固定的 ⌘/Ctrl + Enter（保存并写下一块）与 Esc（收起编辑器、保留草稿）。
-        </p>
       </header>
       <label className="ef-shortcut-search">
-        <span>查找快捷键</span>
         <input
           type="search"
           value={query}
-          placeholder="按动作名称过滤"
+          placeholder="查找快捷键"
           aria-label="查找快捷键"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -868,7 +821,6 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
       ) : null}
       {hasCustom ? (
         <p className="ef-kbd-note">
-          有自定义键位。
           <Button
             type="button"
             size="sm"
@@ -882,7 +834,6 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
           </Button>
         </p>
       ) : null}
-      <p className="ef-kbd-note">在设置页按 {bindingLabel(map.search)} 会先切回阅读模式，再聚焦论文列表上方的搜索框。</p>
     </article>
   );
 }
@@ -932,7 +883,6 @@ function BackupBlock({ focused }: { focused: boolean }) {
     >
       <header className="ef-block-head">
         <h3>备份与恢复</h3>
-        <p>打包数据库、文库中的 PDF 和设置。API Key 与 MinerU Token 不写入压缩包。恢复前会先另存当前数据库。</p>
       </header>
       <p className={`ef-backup-status${stale || !lastBackup ? " is-warn" : ""}`} role="status">
         {lastBackup && lastBackupAt && !Number.isNaN(lastBackupAt.getTime()) ? (
@@ -940,21 +890,19 @@ function BackupBlock({ focused }: { focused: boolean }) {
             上次备份：{formatDate(lastBackupAt.toISOString())} {pad2(lastBackupAt.getHours())}:
             {pad2(lastBackupAt.getMinutes())} · 共 {lastBackup.papers} 篇 · 保存于 {lastBackup.where} · 距今{" "}
             {days === 0 ? "不足 1 天" : `${days} 天`}
-            {stale ? `（已超过 ${BACKUP_STALE_DAYS} 天，建议再备份一次）` : ""}
           </>
         ) : (
-          <>本机还没有成功备份的记录，建议立即备份一次。</>
+          <>尚未备份</>
         )}
       </p>
       <p className="ef-backup-precheck">
-        本次将打包：论文 <b>{stats.total}</b> 篇 · PDF <b>{pdfs === null ? "—" : pdfs}</b> 个。预估大小与目标磁盘
-        剩余空间由桌面端在写入时校验，空间不足会失败并提示，不会产生半个备份。
+        论文 <b>{stats.total}</b> 篇 · PDF <b>{pdfs === null ? "—" : pdfs}</b> 个
       </p>
       <div className="ef-ai-buttons">
         <Button
           type="button"
           disabled={browserPreview}
-          title={browserPreview ? "备份仅在桌面版可用" : undefined}
+          title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
           onClick={() => void runBackup()}
         >
           备份
@@ -962,15 +910,12 @@ function BackupBlock({ focused }: { focused: boolean }) {
         <Button
           type="button"
           disabled={browserPreview}
-          title={browserPreview ? "恢复仅在桌面版可用" : undefined}
+          title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
           onClick={() => setConfirming(true)}
         >
           恢复
         </Button>
       </div>
-      {browserPreview ? (
-        <p className="ef-probe-line">浏览器预览不能备份 / 恢复；可用上方「数据导出」下载 Markdown 留存。</p>
-      ) : null}
       {confirming ? (
         <div className="ef-ai-buttons">
           <p>恢复会替换当前文库。当前数据库会先复制一份。</p>
@@ -1295,9 +1240,6 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
       <header className="ef-block-head">
         <h3>AI 服务设置</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
-        <p>
-          配置 OpenAI 兼容的 AI 服务，可添加多个提供商并按顺序自动回退；保存后即可使用「补全论文信息」与「起草阅读笔记」。
-        </p>
       </header>
       {draftRestored ? (
         <p className="ef-draft-note">
@@ -1323,15 +1265,14 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         {firstUsable ? (
           <span className="ef-statusbar-text">
             已启用 {enabledCount} 个提供商 · 当前生效：<b>{firstUsable.label}</b>
-            <span className="ef-probe-ms">按顺序自动回退</span>
           </span>
         ) : rows.length ? (
           <span className="ef-statusbar-text is-error">
-            已添加 {rows.length} 个提供商，但没有可用的：请启用并填写 API Key，或使用免 Key 的本地服务。
+            {rows.length} 个提供商均不可用
           </span>
         ) : (
           <span className="ef-statusbar-text">
-            尚未配置任何 AI 服务。可在下方添加提供商，或继续手动录入论文与笔记。
+            尚未配置任何 AI 服务
           </span>
         )}
       </div>
@@ -1489,7 +1430,6 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
       </div>
 
       <div className="ef-add-provider" role="group" aria-label="添加提供商">
-        <span className="ef-add-label">添加提供商</span>
         <select aria-label="提供商预设" value={addChoice} onChange={(e) => setAddChoice(e.target.value)}>
           {LLM_PRESETS.map((preset) => (
             <option key={preset.id} value={preset.id}>
@@ -1549,9 +1489,6 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         </div>
       ) : null}
 
-      <p className="ef-save-rules">
-        生效规则：字段修改需点「保存设置」；提供商排序 ↑↓、测试连接、获取模型列表与清除 Key 立即生效并落盘。
-      </p>
       <footer className="ef-block-foot">
         <Button
           variant="primary"
@@ -1691,9 +1628,8 @@ function BiblioSettings({ focused }: { focused: boolean }) {
       style={{ "--pf-i": 2 } as CSSProperties}
     >
       <header className="ef-block-head">
-        <h3>文献库</h3>
+        <h3 title="论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。">文献库</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
-        <p>不填写也能查询。邮箱和 Key 只改变请求走哪条通道、多快、每天能查多少，不改变查哪些库、按什么顺序查。</p>
       </header>
       {draftRestored ? (
         <p className="ef-draft-note">
@@ -1756,8 +1692,6 @@ function BiblioSettings({ focused }: { focused: boolean }) {
           />
         </Field>
       </div>
-      <p>联系邮箱只发给 Crossref（mailto 和 User-Agent），不会发给 OpenAlex。OpenAlex Key 同时是 openalex.org 的登录密码，只保存在本机。</p>
-      <p>论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。</p>
       <p>
         <button type="button" className="ef-id-link" onClick={() => void openExternal("https://openalex.org/settings/api")}>
           openalex.org/settings/api
@@ -1783,7 +1717,6 @@ function BiblioSettings({ focused }: { focused: boolean }) {
           清除已保存的 Semantic Scholar Key
         </label>
       ) : null}
-      <p className="ef-save-rules">生效规则：邮箱与 Key 的修改均需点「保存文献库设置」后生效。</p>
       <footer className="ef-block-foot">
         <Button
           type="button"
@@ -2147,7 +2080,6 @@ function MineruSettings({ focused }: { focused: boolean }) {
       <header className="ef-block-head">
         <h3>MinerU 解析源</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
-        <p>导入 PDF 后自动送解析：按回退顺序探测，上方解析源不可用时自动切到下一个。</p>
       </header>
       {draftRestored ? (
         <p className="ef-draft-note">
@@ -2166,16 +2098,15 @@ function MineruSettings({ focused }: { focused: boolean }) {
         ) : effective ? (
           <span className="ef-statusbar-text">
             当前生效：<b>{providerLabel(effective)}</b>
-            <span className="ef-probe-ms">按回退顺序自动选择</span>
           </span>
         ) : saved.configured ? (
           notProbedYet ? (
-            <span className="ef-statusbar-text">已启用解析源，尚未探测——点「重新探测全部」查看可用性。</span>
+            <span className="ef-statusbar-text">尚未探测</span>
           ) : (
-            <span className="ef-statusbar-text is-error">已启用的解析源均未通过探测，导入将只入库、不解析。</span>
+            <span className="ef-statusbar-text is-error">解析源均未通过探测</span>
           )
         ) : (
-          <span className="ef-statusbar-text">尚未启用任何解析源，导入将只入库、不解析。</span>
+          <span className="ef-statusbar-text">尚未启用解析源</span>
         )}
         {probedAtText ? <span className="ef-probe-ms">上次探测 {probedAtText}</span> : null}
         <Button type="button" size="sm" disabled={probingAny} onClick={() => void reprobe()}>
@@ -2216,7 +2147,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
       ) : null}
       {failureSummary ? (
         <p className="ef-probe-line is-error ef-probe-summary">
-          {failureSummary}。可修正配置后点击「测试连接」，或到 mineru.net 申请官方 API Token 作为兜底。
+          {failureSummary}
         </p>
       ) : null}
 
@@ -2272,9 +2203,6 @@ function MineruSettings({ focused }: { focused: boolean }) {
             </label>
             {effective === "local" ? <span className="ef-active-badge">生效中</span> : null}
           </header>
-          <p className="ef-provider-desc">
-            MinerU 文档库与本应用在同一台电脑时使用。未部署时保持关闭即可——导入会按回退顺序自动落到下一个解析源。
-          </p>
           <AdvancedFields>
             <Field label="Socket 路径">
               <input
@@ -2318,9 +2246,6 @@ function MineruSettings({ focused }: { focused: boolean }) {
             </label>
             {effective === "ssh" ? <span className="ef-active-badge">生效中</span> : null}
           </header>
-          <p className="ef-provider-desc">
-            连接另一台电脑上已部署的 MinerU，PDF 会先复制到远程暂存目录再提交解析；私钥留空则使用本机 SSH 默认配置。
-          </p>
           <AdvancedFields>
             <div className="ef-field-grid">
               <Field label="主机">
@@ -2386,12 +2311,9 @@ function MineruSettings({ focused }: { focused: boolean }) {
             <strong className="ef-provider-name">官方 API</strong>
             {effective === "api" ? <span className="ef-active-badge">生效中</span> : null}
           </header>
-          <p className="ef-provider-desc">
-            mineru.net 云端解析，填入 Token 即启用（限额：单文件 200MB / 200 页，批量 50 篇，每日 1000 页）。
-          </p>
           <AdvancedFields>
             <div className="ef-field-grid">
-              <Field label={`Token ${saved.api.hasToken ? "（已保存 · 留空保持不变）" : "（在 mineru.net 获取）"}`}>
+              <Field label="Token">
                 <input
                   type="password"
                   value={apiToken}
@@ -2417,13 +2339,10 @@ function MineruSettings({ focused }: { focused: boolean }) {
                 value={modelVersion}
                 onChange={(e) => setModelVersion(e.target.value as MineruModelVersion)}
               >
-                <option value="pipeline">流水线（通用解析，较快）</option>
-                <option value="vlm">视觉语言模型（复杂版面更准，较慢）</option>
+                <option value="pipeline">流水线（较快）</option>
+                <option value="vlm">视觉语言模型（较准）</option>
               </select>
             </Field>
-            <p className="ef-advanced-hint">
-              pipeline 走通用解析流水线，速度较快；vlm 使用视觉语言模型，版面复杂时更准确，耗时也更长。
-            </p>
           </AdvancedFields>
           <div className="ef-import-actions">
             <Button
@@ -2459,7 +2378,6 @@ function MineruSettings({ focused }: { focused: boolean }) {
       {localEnabled || sshEnabled ? (
         <div className="ef-params">
           <AdvancedFields>
-          <span className="ef-params-label">解析参数（本地 / SSH）</span>
           <Field label="解析档位">
             <select value={tier} onChange={(e) => setTier(e.target.value as MineruTier)} aria-label="解析档位">
               <option value="flash">flash</option>
@@ -2475,19 +2393,11 @@ function MineruSettings({ focused }: { focused: boolean }) {
       {/* 公共解析参数：各启用源都可见（只配官方 API 或只配本地时同样找得到页码范围），
           不藏进「高级」——这是长论文省配额的主要手段。 */}
       <div className="ef-params">
-        <span className="ef-params-label">公共解析参数（全部启用源）</span>
-        <Field label="页码范围（默认 all；写法如 1-3,5）">
-          <input value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="all" aria-label="页码范围" />
+        <Field label="页码范围">
+          <input value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="all 或 1-3,5" aria-label="页码范围" />
         </Field>
-        <p className="ef-advanced-hint">
-          官方 API 非 all 时随提交带上 page_ranges（逗号分隔区间与单页，如 1-3,5）；本地 / SSH
-          在取回全文时按该范围截取。解析档位仅作用于本地 / SSH（官方 API 用模型版本替代）。
-        </p>
       </div>
 
-      <p className="ef-save-rules">
-        生效规则：字段修改需点「保存设置」；回退顺序调整、测试连接与清除 Token 立即生效并落盘。
-      </p>
 
       <footer className="ef-block-foot">
         <Button
@@ -2557,13 +2467,12 @@ function UpdateBlock({ focused }: { focused: boolean }) {
     >
       <header className="ef-block-head">
         <h3>软件更新</h3>
-        <p>从 GitHub Releases 检查新版本。未配置签名公钥时不会联网。</p>
       </header>
       {info?.status === "available" ? (
         <div className="ef-update-available">
           <p className="ef-update-version">
             发现新版本 <b>{info.version}</b>
-            {info.date ? `（发布于 ${formatDate(info.date)}）` : ""}。可以先看说明再决定何时更新。
+            {info.date ? `（发布于 ${formatDate(info.date)}）` : ""}
           </p>
           {busyWork ? (
             <p className="ef-update-warn">
@@ -2639,11 +2548,7 @@ function AutoBackfillRow() {
         />
         自动补全旧论文
       </label>
-      <span className="ef-auto-backfill-info">
-        {usable
-          ? `开启后保存设置与启动时会自动为旧论文排队补全（当前待补全 ${count === null ? "…" : count} 篇）。关闭后仍可单篇「补全论文信息」或显式启用。`
-          : "配置可用的 AI 服务后此开关才会生效。"}
-      </span>
+      {usable && count !== null ? <span className="ef-auto-backfill-info">待补全 {count} 篇</span> : null}
     </div>
   );
 }
@@ -2660,8 +2565,6 @@ function TaskPrimaryRow() {
   );
   const [meta, setMeta] = useState<string | null>(() => loadTaskPrimary("meta"));
   const [notes, setNotes] = useState<string | null>(() => loadTaskPrimary("notes"));
-  const labelOf = (id: string | null): string =>
-    id ? (providers.find((provider) => provider.id === id)?.label ?? id) : "跟随全局回退顺序";
   function select(task: AiTask, id: string | null) {
     if (task === "meta") {
       setMeta(id);
@@ -2691,22 +2594,11 @@ function TaskPrimaryRow() {
       </label>
     );
   }
-  if (!providers.length) {
-    return (
-      <div className="ef-task-primary">
-        <p className="ef-task-primary-note">配置可用的 AI 服务后，可分别为元数据补全与笔记起草选择首选模型。</p>
-      </div>
-    );
-  }
+  if (!providers.length) return null;
   return (
     <div className="ef-task-primary">
-      <p className="ef-task-primary-note">
-        两类任务可分别选首选模型；回退链 = 首选之后按上方全局顺序。浏览器预览端按此顺序请求，桌面端的实际请求顺序由后端执行。
-      </p>
       {row("meta", "补全论文信息", meta)}
-      <small>当前：{labelOf(meta)}；回退：其余按全局顺序</small>
       {row("notes", "起草阅读笔记", notes)}
-      <small>当前：{labelOf(notes)}；回退：其余按全局顺序</small>
     </div>
   );
 }

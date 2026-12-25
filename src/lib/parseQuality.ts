@@ -47,7 +47,7 @@ export function checkParseQuality(
   const warnings: ParseQualityWarning[] = [];
   const text = markdown ?? "";
   if (!text.replace(/\s+/g, "").length) {
-    return [{ kind: "empty", message: "解析结果为空：没有取回任何文本。可能全文还在生成，或该源未返回结果。" }];
+    return [{ kind: "empty", message: "解析结果为空" }];
   }
   const headings = (text.match(/^#{1,6}\s+\S/gm) ?? []).length;
   const paragraphs = text
@@ -62,26 +62,26 @@ export function checkParseQuality(
   if (blanks > 0) {
     warnings.push({
       kind: "blank-page",
-      message: `有 ${blanks} 处标题之间没有正文，可能是空页或漏析的段落，建议对照原 PDF。`,
+      message: `${blanks} 处标题之间没有正文`,
     });
   }
   if (options.enableTable && paragraphs >= 12 && tables === 0 && headings >= 2) {
     warnings.push({
       kind: "missing-tables",
-      message: "全文没有表格：如果原论文有实验表，可能是表格解析失败，可换模型版本重新解析。",
+      message: "全文没有表格",
     });
   }
   if (options.enableFormula && paragraphs >= 12 && formulas === 0 && headings >= 2) {
     warnings.push({
       kind: "missing-formulas",
-      message: "全文没有公式：理工论文常见行内 / 行间公式缺失时值得一查，可换模型版本重新解析。",
+      message: "全文没有公式",
     });
   }
   const range = parsePageRange(options.pageRange);
   if (range.pages === null && paragraphs < headings && headings >= 6) {
     warnings.push({
       kind: "sparse",
-      message: "全文以标题为主、正文很少：可能只解析出部分页面，建议对照原 PDF 页数。",
+      message: "全文以标题为主，正文很少",
     });
   }
   return warnings;

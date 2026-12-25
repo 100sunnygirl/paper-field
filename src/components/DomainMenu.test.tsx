@@ -66,12 +66,11 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     expect(screen.queryByRole("menu", { name: "领域快捷切换" })).toBeNull();
   });
 
-  it("Esc 与外部点击收起下拉；快捷键提示可见", () => {
+  it("Esc 与外部点击收起下拉", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<DomainMenu />);
     const trigger = screen.getByRole("button", { name: "切换研究领域：多模态" });
     fireEvent.click(trigger);
-    expect(screen.getByText(/⌘1-9 直达/)).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("menu", { name: "领域快捷切换" })).toBeNull();
 

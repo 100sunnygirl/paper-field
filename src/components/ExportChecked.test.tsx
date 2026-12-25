@@ -25,13 +25,12 @@ describe("ExportCheckedDialog · 批量勾选导出", () => {
     });
   });
 
-  it("切到 BibTeX：内容选择隐藏、说明只含著录，导出带 bibtex 格式", async () => {
+  it("切到 BibTeX：内容选择隐藏，导出带 bibtex 格式", async () => {
     const exportPapers = vi.fn(async () => undefined);
     useField.setState({ dialog: "export-checked", dialogPaperIds: ["a"], exportPapers });
     render(<ExportCheckedDialog />);
     fireEvent.change(screen.getByLabelText("导出格式"), { target: { value: "bibtex" } });
     expect(screen.queryByLabelText("摘要")).toBeNull();
-    expect(screen.getByText(/BibTeX 只含著录信息/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
     await waitFor(() => {

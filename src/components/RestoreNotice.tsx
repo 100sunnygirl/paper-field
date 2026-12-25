@@ -88,7 +88,7 @@ export function RestoreNotice({ initial }: { initial?: RestoreStatus }) {
 
   return (
     <div role="alert" className="restore-notice" data-kind={status.kind}
-      style={{ padding: "12px 16px", borderBottom: "1px solid currentColor", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      style={{ padding: "12px 16px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
       <span>{text}</span>
       {status.kind === "restored" && status.summary?.settingsNotice ? <span>{status.summary.settingsNotice}</span> : null}
       {actions}

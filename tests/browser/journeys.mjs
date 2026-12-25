@@ -30,7 +30,7 @@ function paperList(page) {
 async function readingShell(page) {
   await openWorkstation(page);
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "阅读", exact: true }).waitFor();
-  await page.locator("header.ef-dock").filter({ hasText: "论文阅读工作台" }).waitFor();
+  await page.locator("header.ef-dock").filter({ hasText: "PAPER FIELD" }).waitFor();
   await page.getByRole("button", { name: /切换研究领域：多模态/ }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*1\s*\/\s*4/ }).waitFor();
   await statusStrip(page).filter({ hasText: "队列空闲" }).waitFor();
@@ -213,7 +213,7 @@ async function readingHolds(page, capture) {
   const restore = page.getByRole("button", { name: "恢复", exact: true });
   await restore.waitFor();
   if (await restore.isEnabled()) throw new Error("browser preview left restore enabled");
-  await page.getByText("浏览器预览不能备份 / 恢复").waitFor();
+  await page.getByRole("button", { name: "备份", exact: true }).and(page.getByTitle("浏览器预览不能备份 / 恢复")).waitFor();
   if (await page.getByRole("dialog", { name: "恢复前的文献" }).count()) {
     throw new Error("browser restore opened a title diff");
   }
