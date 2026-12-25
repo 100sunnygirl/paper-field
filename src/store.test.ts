@@ -111,8 +111,10 @@ describe("setReadingStatus 轻量撤销（含已读时间戳恢复）", () => {
     await useField.getState().setReadingStatus("unread", "p-1");
     expect(repo.setReadingStatus).toHaveBeenCalledWith("p-1", "unread");
     const flash = useField.getState().flash;
-    expect(flash?.text).toBe("阅读状态已更新为未读。");
+    expect(flash?.text).toBe("「论文 p-1」阅读状态已更新为未读。");
     expect(flash?.action?.label).toBe("撤销");
+    // 撤销只在仍是未读时回写（不盖掉之后的改动）：库里这时已经是未读。
+    vi.mocked(repo.getPaper).mockImplementation(async () => statusDetail("p-1", "unread", null));
     flash!.action!.run();
     await vi.waitFor(() =>
       expect(repo.setReadingStatus).toHaveBeenCalledWith("p-1", "read", historic),
@@ -124,6 +126,7 @@ describe("setReadingStatus 轻量撤销（含已读时间戳恢复）", () => {
     vi.mocked(repo.getPaper).mockImplementation(async () => statusDetail("p-1", "reading", null));
     useField.setState({ mode: "field" });
     await useField.getState().setReadingStatus("unread", "p-1");
+    vi.mocked(repo.getPaper).mockImplementation(async () => statusDetail("p-1", "unread", null));
     useField.getState().flash!.action!.run();
     await vi.waitFor(() => expect(repo.setReadingStatus).toHaveBeenCalledWith("p-1", "reading", null));
   });
@@ -132,7 +135,7 @@ describe("setReadingStatus 轻量撤销（含已读时间戳恢复）", () => {
     vi.mocked(repo.getPaper).mockImplementation(async () => statusDetail("p-1", "reading", null));
     useField.setState({ mode: "field" });
     await useField.getState().setReadingStatus("reading", "p-1");
-    expect(useField.getState().flash?.text).toBe("阅读状态已更新为在读。");
+    expect(useField.getState().flash?.text).toBe("「论文 p-1」阅读状态已更新为在读。");
     expect(useField.getState().flash?.action).toBeUndefined();
 
     vi.mocked(repo.getPaper).mockImplementation(async () => null);

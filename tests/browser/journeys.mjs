@@ -180,7 +180,7 @@ async function readingHolds(page, capture) {
   });
   const marked = page.getByRole("status").filter({ hasText: `已将「${FILENAME_TITLE}」标为已读。` });
   await marked.waitFor();
-  await marked.getByRole("button", { name: "撤销" }).click();
+  await marked.getByRole("button", { name: "撤销", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "已撤销标记已读。" }).waitFor();
   if ((await page.getByLabel("修改阅读状态").inputValue()) !== "unread") {
     throw new Error("undo did not return the filename paper to 未读");

@@ -463,6 +463,7 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
 /* 启动通知（恢复结果、目录迁移）浮在 dock 下方，不占网格：直接作为 .ef-shell 的子元素
    会被当成网格项塞进第一格，把整个工作台挤变形。 */
 .ef-shell > .restore-notice,
+.ef-shell > .persist-banner,
 .ef-shell > .migration-notices {
   position: absolute;
   top: calc(var(--pf-dock-height) + 8px);
@@ -489,6 +490,21 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
 }
 .ef-shell > .migration-notices p { margin: 0; }
 .ef-shell > .restore-notice + .migration-notices { top: calc(var(--pf-dock-height) + 96px); }
+.ef-shell > .persist-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-left-color: var(--pf-danger);
+  line-height: var(--pf-lh-ui);
+}
+.persist-banner > span { flex: 1; min-width: 0; }
+.persist-banner small { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); overflow-wrap: anywhere; }
+.persist-banner .ef-btn { flex: none; }
+/* 横幅占着顶栏下方时，短通知往下让一格，不把横幅盖住。 */
+.ef-shell:has(> .restore-notice, > .persist-banner, > .migration-notices) > .ef-toast-stack {
+  top: calc(var(--pf-dock-height) + 112px);
+}
 .ef-shell.is-focus .ef-read { grid-area: read; }
 /* Focus mode hides the side columns; the article keeps the same 760px measure. */
 .ef-shell.is-focus .ef-read,
@@ -5412,19 +5428,28 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-first-steps-hint { color: var(--pf-muted); font-size: var(--pf-fs-caption); margin: 0; }
 .job-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-/* 通知弹窗：右上角悬浮堆叠（多条各自独立计时、悬停/聚焦暂停），叠加在对话框
-   backdrop（z 30）、dock（z 30）与 skip-link（z 100）之上，层叠值收口在
-   --pf-z-toast；墨底白字，左缘色条区分 tone，入场自右硬边刷入，
-   底部倒计时条与自动消退同步，可手动关闭。 */
+/* 短通知：顶栏下方居中悬浮（多条各自独立计时、悬停/聚焦暂停），不压右上的
+   「打开 PDF」。容器常驻页面（空着时不占地方、不挡点击）；支持 popover 时在浏览器
+   顶层，否则靠 --pf-z-toast 压在对话框 backdrop（z 30）与 skip-link（z 100）之上。
+   墨底白字，左缘色条区分 tone，入场自上硬边刷入，底部倒计时条与自动消退同步。 */
 .ef-toast-stack {
   position: fixed;
   z-index: var(--pf-z-toast);
-  top: 16px;
-  right: 16px;
+  inset: calc(var(--pf-dock-height) + 12px) 0 auto;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
-  max-width: min(400px, calc(100vw - 32px));
+  width: min(400px, calc(100vw - 24px));
+  height: auto;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
+  pointer-events: none;
 }
 .ef-toast {
   --tone: var(--pf-signal);
@@ -5441,8 +5466,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: flex-start;
   gap: 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
   animation: pf-toast-in var(--pf-t-unfold) backwards;
 }
+.ef-toast .ef-pulse { flex: none; margin: 7px 0 0; }
 .ef-toast.error { --tone: var(--pf-tint-danger); border-color: var(--pf-danger); }
 .ef-toast.ok { --tone: var(--pf-tint-success); border-color: var(--pf-success); }
 .ef-toast-close {
@@ -5488,7 +5517,133 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   animation: pf-life var(--pf-toast-life, 4200ms) linear forwards;
 }
 .ef-toast:hover .ef-toast-life,
-.ef-toast:focus-within .ef-toast-life { animation-play-state: paused; }
+.ef-toast:focus-within .ef-toast-life,
+.ef-toast.is-held .ef-toast-life { animation-play-state: paused; }
+
+/* 通知卡片：后台消息，右下角、状态条之上（右上角会压住「打开 PDF」）。面板同款：
+   实底、墨线边框、2px 角；左缘色条与短通知同一套 tone。不自动消失。 */
+.ef-notices {
+  position: fixed;
+  z-index: var(--pf-z-toast);
+  inset: auto 16px calc(var(--pf-status-height) + 12px) auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: min(344px, calc(100vw - 24px));
+  height: auto;
+  max-height: calc(100vh - var(--pf-dock-height) - var(--pf-status-height) - 24px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
+}
+.ef-notices[hidden] { display: none; }
+.ef-notice {
+  --tone: var(--pf-success);
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--pf-line-strong);
+  border-left: 4px solid var(--tone);
+  border-radius: var(--pf-radius);
+  background: var(--pf-surface);
+  color: var(--pf-body);
+}
+.ef-notice.is-warn { --tone: var(--pf-signal); }
+.ef-notice.is-error { --tone: var(--pf-danger); }
+.ef-notices > .ef-notice {
+  border-color: var(--pf-ink);
+  border-left-color: var(--tone);
+  box-shadow: var(--pf-elev-2);
+  animation: pf-unfold-up var(--pf-t-unfold) backwards;
+}
+.ef-notice header { display: flex; align-items: center; gap: 8px; }
+.ef-notice header strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--pf-ink);
+  font-size: var(--pf-fs-ui);
+  overflow-wrap: anywhere;
+}
+.ef-notice time { flex: none; color: var(--pf-muted); font-size: var(--pf-fs-tag); }
+.ef-notice .ef-icon-btn { flex: none; margin: -6px -6px -6px 0; }
+.ef-notice p {
+  margin: 4px 0 0;
+  font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
+  overflow-wrap: anywhere;
+}
+/* 卡片最多三行，完整内容在作业面板的列表里。 */
+.ef-notices > .ef-notice p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.ef-notice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.ef-notices-more { box-shadow: var(--pf-elev-1); }
+.ef-notice-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ef-notice.is-read { --tone: var(--pf-divider); }
+.ef-notice.is-read header strong { color: var(--pf-secondary); }
+.ef-notice-todo {
+  flex: none;
+  padding: 0 5px;
+  background: var(--pf-signal);
+  color: var(--pf-ink);
+  font-size: var(--pf-fs-tag);
+  font-weight: 600;
+}
+/* 未读通知数：状态条作业入口；窄屏没有状态条，挂在「入库」上。 */
+.ef-notice-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: var(--pf-signal);
+  color: var(--pf-ink);
+  font-family: var(--pf-font-mono);
+  font-size: var(--pf-fs-tag);
+  font-weight: 700;
+  line-height: 1;
+}
+.ef-status .ef-notice-count { color: var(--pf-ink); }
+.ef-notice-count.is-narrow { display: none; }
+
+/* 就地提示：打不开 PDF（论文页）、有修改未保存（编辑对话框）、笔记自动保存。 */
+.ef-pdf-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--pf-line-strong);
+  border-left: 4px solid var(--pf-danger);
+  border-radius: var(--pf-radius);
+  font-size: var(--pf-fs-ui);
+  line-height: var(--pf-lh-ui);
+}
+.ef-pdf-problem p { flex: 1 1 260px; margin: 0; }
+.ef-pdf-problem small { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); overflow-wrap: anywhere; }
+/* 对话框整体滚动：提示出现时底栏贴住底边，在哪儿按 Esc 都看得见。 */
+.ef-dialog-foot:has(.ef-dialog-unsaved) { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; }
+.ef-dialog-unsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  /* 独占一行，不和按钮抢宽度。 */
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--pf-danger);
+  font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
+}
+.ef-note-saved { color: var(--pf-success); font-size: var(--pf-fs-tag); white-space: nowrap; }
 
 /* ---- 运行日志面板（设置页）：只读列表 + 级别过滤 ----
    级别色全复用既有变量：error → danger、info/debug → muted、warn 行左缘
@@ -6464,7 +6619,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 通知入场：自右硬边刷入 + 12px 回位。 */
 @keyframes pf-toast-in {
-  from { clip-path: inset(0 0 0 100%); transform: translateX(12px); }
+  from { clip-path: inset(0 0 100% 0); transform: translateY(-6px); }
   to { clip-path: inset(0); transform: none; }
 }
 /* 自下而上硬边展开（作业面板从状态条上拉）：pf-unfold 的镜像。fill 只 backwards。 */
@@ -6727,13 +6882,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
     bottom: 64px;
     width: min(320px, 88vw);
   }
-  /* 窄屏改为底部堆叠：column-reverse 让最新一条贴着屏幕底边（靠近拇指），
-     视觉顺序与桌面端「新条在上」的读向保持一致。 */
-  .ef-toast-stack {
-    top: auto;
-    bottom: 78px;
-    flex-direction: column-reverse;
+  /* 窄屏：工具栏有两行（含「打开 PDF」），短通知放到它下面；横幅折行更高，再让一些。 */
+  .ef-toast-stack { inset: calc(var(--pf-dock-height) + 104px) 0 auto; }
+  .ef-shell:has(> .restore-notice, > .persist-banner, > .migration-notices) > .ef-toast-stack {
+    top: calc(var(--pf-dock-height) + 152px);
   }
+  /* 通知卡片贴着底部模式轨之上，左右各留 12px，只露最新一张。 */
+  .ef-notices { inset: auto 12px 76px; width: auto; }
+  .ef-notice-count.is-narrow { display: inline-flex; position: absolute; top: 4px; left: calc(50% + 10px); }
   .ef-crew-edit { grid-template-columns: 1fr; }
   .ef-btn-primary { box-shadow: var(--pf-edge-hard); }
   .ef-system { padding: 20px 16px 88px; }
@@ -6759,6 +6915,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   .ef-backdrop *::after,
   .ef-toast-stack,
   .ef-toast,
+  .ef-notice,
   .loading-cal *,
   .loading-cal *::before,
   .loading-cal *::after {

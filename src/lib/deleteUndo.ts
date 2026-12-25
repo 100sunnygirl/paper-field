@@ -36,6 +36,8 @@ export interface DeleteUndoData {
 }
 
 export interface DeleteUndoEntry {
+  /** 这次删除的编号（saveDeleteUndo 时补上）。 */
+  id?: string;
   kind: "papers" | "domain";
   /** 通知里给用户看的范围描述（论文标题或领域名）。 */
   label: string;
@@ -115,69 +117,74 @@ export async function captureDomainDelete(domainId: string, label: string): Prom
 }
 
 // 内存兜底：localStorage 写不进（隐私模式 / 配额满）时撤销在本次会话内仍可用。
-let memoryEntry: DeleteUndoEntry | null = null;
-
-/** 存入缓冲（只保留最近一次删除：更早的撤销窗口已被新的删除打断）。 */
-export function saveDeleteUndo(entry: DeleteUndoEntry): void {
-  memoryEntry = entry;
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(BUFFER_KEY, JSON.stringify(entry));
-  } catch {
-    // 存不下也保留内存副本：撤销在本次会话内仍可用。
-  }
-}
-
-function clearStored(): void {
-  try {
-    if (typeof localStorage !== "undefined") localStorage.removeItem(BUFFER_KEY);
-  } catch {
-    // 忽略：缓冲清理失败不影响主流程。
-  }
-}
+let memoryEntries: DeleteUndoEntry[] = [];
 
 function entryAlive(entry: DeleteUndoEntry): boolean {
   return Date.now() - entry.at <= DELETE_UNDO_TTL_MS;
 }
 
-/** 取出缓冲里的可撤销条目；已过期（超过兜底寿命）返回 null 并清掉缓冲。 */
-export function takeDeleteUndo(): DeleteUndoEntry | null {
-  const memory = memoryEntry;
-  memoryEntry = null;
-  if (memory && entryAlive(memory)) {
-    clearStored();
-    return memory;
-  }
+/** 写回还活着的条目；存不下时从最早的开始舍弃（内存里仍留着全部）。 */
+function writeStored(entries: DeleteUndoEntry[]): void {
   try {
-    if (typeof localStorage === "undefined") return null;
-    const raw = localStorage.getItem(BUFFER_KEY);
-    if (!raw) return null;
+    if (typeof localStorage === "undefined") return;
+    // 先清掉旧值：写失败时不留下已经用过的快照。
     localStorage.removeItem(BUFFER_KEY);
-    const parsed = JSON.parse(raw) as DeleteUndoEntry;
-    return entryAlive(parsed) ? parsed : null;
+    for (let from = 0; from < entries.length; from += 1) {
+      try {
+        localStorage.setItem(BUFFER_KEY, JSON.stringify(entries.slice(from)));
+        return;
+      } catch {
+        // 配额不够：少存一条再试。
+      }
+    }
   } catch {
-    return null;
+    // 忽略：缓冲读写失败不影响主流程。
   }
 }
 
-/** 缓冲里还有可撤销的删除吗（不取出、不清除）。 */
-export function peekDeleteUndo(): DeleteUndoEntry | null {
-  if (memoryEntry && entryAlive(memoryEntry)) return memoryEntry;
+function readStored(): DeleteUndoEntry[] {
   try {
-    if (typeof localStorage === "undefined") return null;
-    const raw = localStorage.getItem(BUFFER_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as DeleteUndoEntry;
-    return entryAlive(parsed) ? parsed : null;
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(BUFFER_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as DeleteUndoEntry | DeleteUndoEntry[];
+    // 旧版本只存一条（不是数组）。
+    return Array.isArray(parsed) ? parsed : [parsed];
   } catch {
-    return null;
+    return [];
   }
+}
+
+function liveEntries(): DeleteUndoEntry[] {
+  return (memoryEntries.length ? memoryEntries : readStored()).filter(entryAlive);
+}
+
+/** 存入缓冲：每次删除各留一份，直到各自撤销或过期。返回这次删除的编号，撤销时凭它取回。 */
+export function saveDeleteUndo(entry: DeleteUndoEntry): string {
+  const id = entry.id ?? crypto.randomUUID();
+  memoryEntries = [...liveEntries().filter((item) => item.id !== id), { ...entry, id }];
+  writeStored(memoryEntries);
+  return id;
+}
+
+/** 取出一次删除的快照（缺省取最近一次）；已撤销过或已过期返回 null。 */
+export function takeDeleteUndo(id?: string): DeleteUndoEntry | null {
+  const entries = liveEntries();
+  const taken = id === undefined ? entries[entries.length - 1] : entries.find((entry) => entry.id === id);
+  memoryEntries = entries.filter((entry) => entry !== taken);
+  writeStored(memoryEntries);
+  return taken ?? null;
+}
+
+/** 缓冲里还有可撤销的删除吗（最近一次；不取出、不清除）。 */
+export function peekDeleteUndo(): DeleteUndoEntry | null {
+  const entries = liveEntries();
+  return entries[entries.length - 1] ?? null;
 }
 
 /** 清空缓冲（测试与「窗口已过」后的主动清扫）。 */
 export function clearDeleteUndo(): void {
-  memoryEntry = null;
-  clearStored();
+  memoryEntries = [];
+  writeStored([]);
 }
 
 /** 按行原样回插：领域 → 作者 → 论文 → 关联 → 笔记 → 解析 → 作业，一个事务完成。 */

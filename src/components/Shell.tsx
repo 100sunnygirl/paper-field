@@ -12,6 +12,7 @@ import {
 } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
+import { useUnreadNotices } from "./Notices";
 import { Icon } from "./ui";
 import { useReadPulse } from "./useReadPulse";
 
@@ -24,6 +25,7 @@ const MODE_ICONS: Record<AppMode, "grid" | "archive" | "inbox" | "settings"> = {
 
 export function Rail({ mode }: { mode: AppMode }) {
   const setMode = useField((s) => s.setMode);
+  const unread = useUnreadNotices();
   const modes: AppMode[] = ["field", "archive", "intake"];
 
   return (
@@ -41,6 +43,8 @@ export function Rail({ mode }: { mode: AppMode }) {
           >
             <Icon name={MODE_ICONS[id]} />
             <span>{item.zh}</span>
+            {/* 窄屏没有状态条，未读数挂在入库上（作业面板的入口在那一页）。 */}
+            {id === "intake" && unread ? <NoticeCount count={unread} narrow /> : null}
           </button>
         );
       })}
@@ -75,6 +79,16 @@ export function Dock() {
   );
 }
 
+/** 未读通知数。narrow：只在窄屏显示（宽屏由状态条的作业入口显示）。 */
+function NoticeCount({ count, narrow = false }: { count: number; narrow?: boolean }) {
+  return (
+    <b className={`ef-notice-count${narrow ? " is-narrow" : ""}`}>
+      <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+      <span className="sr-only">{count} 条未读通知</span>
+    </b>
+  );
+}
+
 /**
  * 状态条的作业入口：计数与作业面板同源（llm_jobs + 运行时实况），批次进行中时附一枚
  * 本批进度表；点击（或 ⌘J）展开作业面板，展开时入口亮起成「拉出的页签」。
@@ -83,6 +97,7 @@ function JobsToggle() {
   const jobs = useField((s) => s.jobs);
   const jobsOpen = useField((s) => s.jobsOpen);
   const setJobsOpen = useField((s) => s.setJobsOpen);
+  const unread = useUnreadNotices();
   const activity = useSyncExternalStore(subscribeActivity, getActivity);
   // 状态条只用计数与批次进度，不需要走表（now 只影响用时类字段）。
   const view = useMemo(() => deriveJobsView({ jobs, activity, now: 0 }), [jobs, activity]);
@@ -117,6 +132,7 @@ function JobsToggle() {
             />
           </>
         ) : null}
+        {unread ? <NoticeCount count={unread} /> : null}
         <Icon name={jobsOpen ? "down" : "up"} />
       </button>
     </span>

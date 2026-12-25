@@ -63,7 +63,7 @@ describe("reading holds on the store", () => {
     useField.setState({ dialog: null, dialogPaperId: null });
     await useField.getState().markRead(paperId);
     expect((await repo.getPaper(paperId))!.readingStatus).toBe("read");
-    const gen = useField.getState().pendingReadingUndo?.gen;
+    const gen = useField.getState().pendingReadingUndos.at(-1)?.gen;
     expect(gen).toBeTypeOf("number");
     await useField.getState().undoMarkRead(gen!);
     const paper = (await repo.getPaper(paperId))!;
@@ -76,7 +76,7 @@ describe("reading holds on the store", () => {
     useField.setState({ dialog: null, dialogPaperId: null, paper: await repo.getPaper(paperId) });
     await useField.getState().markRead(paperId);
     expect((await repo.getPaper(paperId))!.readAt).not.toBeNull();
-    await useField.getState().undoMarkRead(useField.getState().pendingReadingUndo!.gen);
+    await useField.getState().undoMarkRead(useField.getState().pendingReadingUndos.at(-1)!.gen);
     const paper = (await repo.getPaper(paperId))!;
     expect(paper.readingStatus).toBe("reading");
     expect(paper.readAt).toBeNull();

@@ -63,7 +63,9 @@ export function requestMarkRead(event?: { preventDefault: () => void; target: Ev
 }
 import { setPersistFailureHandler } from "./lib/engine";
 import { currentKeymap, eventMatchesBinding } from "./lib/keymap";
-import { notify } from "./toasts";
+import { log } from "./lib/logger";
+import { NoticeCards } from "./components/Notices";
+import { PersistBanner } from "./components/PersistBanner";
 import "./styles/workstation.css";
 
 export default function App() {
@@ -84,11 +86,16 @@ export default function App() {
   const [focus, setFocus] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [persistError, setPersistError] = useState<string | null>(null);
 
   useEffect(() => {
-    // engine 的 SQLite 落盘失败改走 toast 通知（经 notify 收口自动入运行日志），
+    // engine 的 SQLite 落盘失败：常驻横幅 + 运行日志，直到有一次保存成功（message 为 null）。
     // 卸载时摘除 handler、恢复 engine 内的 console.error 兜底（单出口互斥）。
-    setPersistFailureHandler((message) => notify("error", message));
+    setPersistFailureHandler((message) => {
+      setPersistError(message);
+      if (message) log.error("engine", message);
+      else log.info("engine", "本地 SQLite 已恢复持久化");
+    });
     return () => setPersistFailureHandler(null);
   }, []);
 
@@ -268,6 +275,7 @@ export default function App() {
     >
       <RestoreNotice />
       <MigrationNotices />
+      <PersistBanner reason={persistError} />
       <Rail mode={mode} />
       <Dock />
       {mode === "system" ? (
@@ -307,8 +315,10 @@ export default function App() {
       <MetaPreviewDialog />
       <NotePreviewDialog />
       <ConfirmReparseDialog />
-      {/* 通知弹窗：右上角堆叠、各自自动消失（错误类停留更久）、可手动关闭；
-          挂在各 Dialog 之后，层叠由 z-index 变量控制（toast 120 > dialog 30）。 */}
+      {/* 通知卡片：后台消息，右下角，留到打开、处理或关闭；列表在作业面板顶部。 */}
+      <NoticeCards />
+      {/* 短通知：顶栏下方居中，各自自动消失（错误类停留更久）、可手动关闭；
+          挂在各 Dialog 之后，浏览器顶层（popover）不可用时由 z-index 变量控制。 */}
       <Toasts />
     </div>
   );

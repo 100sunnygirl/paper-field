@@ -25,6 +25,7 @@ import { journalBegin, journalFinish, journalItem } from "./jobJournal";
 import { clearReparseSnapshot, completeReparseSnapshot, fulltextStats, getReparseRecord, saveReparseSnapshot } from "./reparse";
 import { formatSpan } from "./jobsView";
 import { log } from "./logger";
+import type { NoticeInput } from "../notices";
 import { repo } from "./repo";
 import { nowIso } from "./util";
 
@@ -34,20 +35,16 @@ interface Host {
   /** 「自动补全旧论文」开关（本机偏好）；缺省视为开启。关闭时 resumeMineru 不自动排回填。 */
   autoBackfill?: () => boolean;
   refresh: () => Promise<void>;
-  /** 结束通知可带一个直达入口（如「查看全文」）；实现方负责跳转。 */
+  /** 用户自己刚触发的动作、以及「逐篇」提醒用的短通知。 */
   flash: (tone: "ok" | "warn" | "error", text: string, action?: { label: string; run: () => void }) => void;
+  /** 后台批次的结果：留到打开或处理的通知卡片，并进作业面板顶部的列表。 */
+  notice: (input: NoticeInput) => void;
   prepare: (paperId: string, overwrite: boolean, quiet: boolean) => Promise<void>;
-  /** 通知里的结果直达：打开该论文的解析全文（自动展开）或字段编辑。 */
-  reveal?: (what: "fulltext" | "fields", paperId: string) => void;
-  /** 「去看失败的那几篇」：跳到能看到解析失败论文的页面（入库页）。 */
-  showFailures?: () => void;
   /**
    * 解析完成后的自动 AI 补全开关（导入模式「入库并解析」置 false：只解析不烧补全额度；
    * 缺省 true 与既有行为一致）。仅影响本 host 的批次，回填与显式补全入口不受它管。
    */
   autoMeta?: boolean;
-  /** 熔断建议卡的直达：打开设置页 MinerU 卡（降档 / 换源在这里改）。 */
-  openSettings?: () => void;
   /**
    * 单篇覆盖的指定源（重新解析参数面板）：设置后提交不按回退顺序自动选源，
    * 而是把这个源传给提交端（本轮一次性，不改全局默认）。
@@ -546,6 +543,11 @@ function notifyAway(prefs: JobNotifyPrefs, title: string, body: string, hasFailu
   systemNotify(title, body);
 }
 
+/** 成功的批次要不要提醒：总开关关着、或只看失败时都不提醒（结果仍在面板批次卡里）。 */
+function wantsSuccess(prefs: JobNotifyPrefs): boolean {
+  return prefs.enabled && prefs.mode !== "failures";
+}
+
 /** 逐篇提醒口径下的一篇收尾通知（标题优先中文）。 */
 async function perItemFlash(
   host: Host,
@@ -642,50 +644,52 @@ export async function runMineruBatch(
         return;
       }
       log.warn("mineru", `连续失败 ${consecutiveFails} 篇，熔断暂停剩余 ${pausedCount} 篇`);
-      host.flash(
-        "error",
-        `MinerU 解析连续失败 ${consecutiveFails} 篇，已暂停剩余 ${pausedCount} 篇。下一步建议：${minuDowngradeAdvice(host.mineru())}。可在设置页测试连接，稍后在 INTAKE 页重试。`,
-        ...(host.openSettings ? [{ label: "去设置调整解析源", run: () => host.openSettings!() }] : []),
-      );
+      // 整条队列停了，要用户来决定：不受「完成时提醒我」影响。
+      host.notice({
+        key: "parse-paused",
+        tone: "error",
+        title: "MinerU 解析已暂停",
+        body: `连续失败 ${consecutiveFails} 篇，剩余 ${pausedCount} 篇未处理。下一步建议：${minuDowngradeAdvice(host.mineru())}，再到入库页重试。`,
+        needsDecision: true,
+        actions: [
+          { label: "去入库", to: "intake" },
+          { label: "去设置", to: "settings", target: "mineru" },
+        ],
+      });
       notifyAway(prefs, "MinerU 解析已暂停", `连续失败 ${consecutiveFails} 篇，剩余 ${pausedCount} 篇未处理`, true);
       return;
     }
     state = "done";
     log.info("mineru", `解析批次结束：成功 ${ok} 篇，失败 ${fail} 篇`);
-    // 批次收尾反馈：大批次（≥3 篇）的完成通知带总数与用时，并附直达入口；
-    // 「仅失败」口径下成功批次不弹通知（结果仍在面板批次卡里）。
+    // 批次收尾：失败与成功都写在一张卡上，留到打开或处理。
     const elapsedText = formatSpan(Date.now() - startedAtMs);
-    const big = paperIds.length >= 3;
     const finished = getActivity().batches.find((item) => item.id === id);
     const firstOk = finished?.paperIds.find((pid) => finished.results[pid] === "ok") ?? null;
     if (fail) {
-      const action =
-        big && host.showFailures ? { label: "去看失败的那几篇", run: () => host.showFailures!() } : undefined;
-      host.flash(
-        "error",
-        big
-          ? `MinerU 解析失败 ${fail} 篇（成功 ${ok} · 用时 ${elapsedText}）。可先${minuDowngradeAdvice(host.mineru())}，再在资料栏逐篇重试。`
-          : `MinerU 解析失败 ${fail} 篇，可在资料栏重试；反复失败可${minuDowngradeAdvice(host.mineru())}。`,
-        ...(action ? [action] : []),
-      );
-    } else if (ok && !host.hasKey()) {
-      host.flash("warn", "解析完成。已查询文献库补著录；尚未配置 AI，模型补空可稍后在设置页配置后进行。");
-    } else if (ok && !(prefs.enabled && prefs.mode === "failures")) {
-      if (big) {
-        const action =
-          host.reveal && firstOk ? { label: "去读第一篇", run: () => host.reveal!("fulltext", firstOk) } : undefined;
-        host.flash(
-          "ok",
-          `MinerU 解析完成 ${ok} 篇 · 用时 ${elapsedText}。阅读状态未改动。`,
-          ...(action ? [action] : []),
-        );
-      } else {
-        // 单篇完成的通知直接给「查看全文」直达（大批次的汇总入口见批次小结）。
-        const single = ok === 1 && paperIds.length === 1 ? paperIds[0] : null;
-        const action =
-          host.reveal && single ? { label: "查看全文", run: () => host.reveal!("fulltext", single) } : undefined;
-        host.flash("ok", `MinerU 解析完成 ${ok} 篇。阅读状态未改动。`, ...(action ? [action] : []));
-      }
+      host.notice({
+        key: "parse-failed",
+        tone: "error",
+        title: `MinerU 解析失败 ${fail} 篇`,
+        body: `${ok ? `另有 ${ok} 篇完成 · ` : ""}用时 ${elapsedText}。可在入库页重试；反复失败可${minuDowngradeAdvice(host.mineru())}。`,
+        needsDecision: true,
+        // 关掉提醒：不弹卡片，但失败仍进列表和未读数。
+        silent: !prefs.enabled,
+        actions: [
+          { label: "去设置", to: "settings", target: "mineru" },
+          { label: "查看失败", to: "intake" },
+        ],
+      });
+    } else if (ok && wantsSuccess(prefs)) {
+      const noAi = !host.hasKey();
+      host.notice({
+        tone: "ok",
+        title: `MinerU 解析完成 ${ok} 篇`,
+        body: `用时 ${elapsedText}。${noAi ? "已查询文献库补著录；尚未配置 AI，其余字段可配置后再补。" : "阅读状态未改动。"}`,
+        actions: [
+          ...(noAi ? [{ label: "去设置", to: "settings" as const, target: "llm" }] : []),
+          ...(firstOk ? [{ label: ok === 1 ? "查看全文" : "去读第一篇", to: "fulltext" as const, target: firstOk }] : []),
+        ],
+      });
     }
     notifyAway(prefs, "MinerU 解析批次结束", `成功 ${ok} · 失败 ${fail} · 用时 ${elapsedText}`, fail > 0);
   } finally {
@@ -714,12 +718,17 @@ export async function resumeMineru(host: Host): Promise<void> {
   }
   if (stale) {
     await host.refresh();
-    host.flash("error", STALE_CRED_ERROR);
+    host.notice({
+      key: "parse-stale",
+      tone: "error",
+      title: `${stale} 篇论文没有续上解析`,
+      body: "解析源设置已变，或这几篇是旧版本提交的，上次的任务不能继续。请在入库页重新解析。",
+      needsDecision: true,
+      actions: [{ label: "去入库", to: "intake" }],
+    });
   }
-  if (runnable.length) {
-    host.flash("ok", "继续上次未完成的解析。");
-    await runMineruBatch(host, runnable, false);
-  }
+  // 续跑不另弹提示：状态条已经在显示进度。
+  if (runnable.length) await runMineruBatch(host, runnable, false);
   if (host.hasKey() && host.autoBackfill?.() !== false) enqueueBackfill(host);
 }
 
@@ -757,10 +766,15 @@ export async function backfillMeta(host: Host): Promise<void> {
         break;
       }
       if (consecutiveFails >= META_FAIL_LIMIT) {
-        host.flash(
-          "error",
-          `AI 补全连续失败 ${consecutiveFails} 篇，已暂停剩余论文。请在设置页检查 AI 服务（Key、地址、模型），之后保存设置会再试一次。`,
-        );
+        host.notice({
+          key: "meta-paused",
+          tone: "error",
+          title: "AI 补全已暂停",
+          body: `连续失败 ${consecutiveFails} 篇，剩余 ${next.length} 篇未处理。请检查 AI 服务的 Key、地址和模型，保存设置后会再试一次。`,
+          needsDecision: true,
+          actions: [{ label: "去设置", to: "settings", target: "llm" }],
+        });
+        notifyAway(prefs, "AI 补全已暂停", `连续失败 ${consecutiveFails} 篇，剩余 ${next.length} 篇未处理`, true);
         return;
       }
       const id = next[0];
@@ -799,26 +813,30 @@ export async function backfillMeta(host: Host): Promise<void> {
     return;
   }
   const elapsedText = formatSpan(Date.now() - startedAtMs);
-  const big = ids.length >= 3;
-  if (filled && !(prefs.enabled && prefs.mode === "failures")) {
-    if (big) {
-      // 大批次收尾：带用时与「去读第一篇」直达；「仅失败」口径下成功不打扰。
-      const finished = getActivity().batches.find((item) => item.id === batchId);
-      const firstOk = finished?.paperIds.find((pid) => finished.results[pid] === "ok") ?? null;
-      const action =
-        host.reveal && firstOk ? { label: "去读第一篇", run: () => host.reveal!("fulltext", firstOk) } : undefined;
-      host.flash(
-        "ok",
-        `已为 ${filled} 篇论文补全信息 · 用时 ${elapsedText}。阅读状态未改动。`,
-        ...(action ? [action] : []),
-      );
-    } else {
-      // 单篇补全完成的通知给「查看字段」直达。
-      const single = filled === 1 && ids.length === 1 ? ids[0] : null;
-      const action =
-        host.reveal && single ? { label: "查看字段", run: () => host.reveal!("fields", single) } : undefined;
-      host.flash("ok", `已为 ${filled} 篇论文补全信息。阅读状态未改动。`, ...(action ? [action] : []));
-    }
+  const finished = getActivity().batches.find((item) => item.id === batchId);
+  const firstOk = finished?.paperIds.find((pid) => finished.results[pid] === "ok") ?? null;
+  if (failed) {
+    host.notice({
+      tone: filled ? "warn" : "error",
+      title: `AI 补全失败 ${failed} 篇`,
+      body: `${filled ? `另有 ${filled} 篇已补全 · ` : ""}用时 ${elapsedText}。失败原因与重试在作业面板的「最近结束」。`,
+      silent: !prefs.enabled,
+      actions: [{ label: "查看失败", to: "jobs" }],
+    });
+  } else if (filled && wantsSuccess(prefs)) {
+    const single = filled === 1 && ids.length === 1;
+    host.notice({
+      tone: "ok",
+      title: `已为 ${filled} 篇论文补全信息`,
+      body: `用时 ${elapsedText}。阅读状态未改动。`,
+      actions: firstOk
+        ? [
+            single
+              ? { label: "查看字段", to: "fields", target: firstOk }
+              : { label: "去读第一篇", to: "fulltext", target: firstOk },
+          ]
+        : [],
+    });
   }
   notifyAway(prefs, "AI 补全批次结束", `已补全 ${filled} · 失败 ${failed} · 用时 ${elapsedText}`, failed > 0);
 }

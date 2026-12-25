@@ -668,6 +668,8 @@ function ExportBlock({ focused }: { focused: boolean }) {
         将导出 <b>{previewCount}</b> {isBibtex ? "条 BibTeX 条目" : "篇"} · {scopeLabel}
         {!isBibtex ? ` · 内容：${includeBits}` : ""}
         {scope === "paper" && !paper ? "（当前没有打开的论文）" : ""}
+        {scope === "current" && !domain ? "（请先选择一个领域）" : ""}
+        {scope === "checked" && !checkedPaperIds.length ? "（先在论文列表进入批量模式勾选）" : ""}
       </p>
       <Button
         type="button"
@@ -895,6 +897,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
   // 备份预检：论文数来自状态条统计，PDF 数读库（失败降级为 —）。
   const [pdfs, setPdfs] = useState<number | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupRecord | null>(() => readLastBackup());
+  const run = useField((s) => s.backupRun);
 
   useEffect(() => {
     let cancelled = false;
@@ -953,21 +956,26 @@ function BackupBlock({ focused }: { focused: boolean }) {
       <div className="ef-ai-buttons">
         <Button
           type="button"
-          disabled={browserPreview}
+          disabled={browserPreview || run.phase === "running"}
           title={browserPreview ? "备份仅在桌面版可用" : undefined}
           onClick={() => void runBackup()}
         >
-          备份
+          {run.phase === "running" ? "备份中…" : run.phase === "failed" ? "重试" : "备份"}
         </Button>
         <Button
           type="button"
-          disabled={browserPreview}
+          disabled={browserPreview || run.phase === "running"}
           title={browserPreview ? "恢复仅在桌面版可用" : undefined}
           onClick={() => setConfirming(true)}
         >
           恢复
         </Button>
       </div>
+      {run.phase === "failed" ? (
+        <p className="ef-probe-line is-error" role="alert">
+          备份没有完成：{run.reason}
+        </p>
+      ) : null}
       {browserPreview ? (
         <p className="ef-probe-line">浏览器预览不能备份 / 恢复；可用上方「数据导出」下载 Markdown 留存。</p>
       ) : null}
@@ -1192,7 +1200,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
     setRows(next);
     setMessage(null);
     // 顺序即回退优先级：调整后立即保存（同 Mineru 回退顺序的口径）。
-    void saveLlmSettings(currentInput(next)).catch((err: unknown) => {
+    void saveLlmSettings(currentInput(next)).then(() => setMessage({ tone: "ok", text: "回退顺序已保存。" }), (err: unknown) => {
       setMessage({ tone: "error", text: `保存回退顺序失败：${errText(err)}。` });
     });
   }
@@ -1204,6 +1212,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
     setMessage(null);
     try {
       await saveLlmSettings(currentInput(next));
+      setMessage({ tone: "ok", text: "已删除该提供商。" });
     } catch (err) {
       setMessage({ tone: "error", text: `删除提供商失败：${errText(err)}。` });
     }
@@ -1560,10 +1569,17 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
             setMessage(null);
             void saveLlmSettings(currentInput())
               .then(() =>
-                setMessage({
-                  tone: "ok",
-                  text: `AI 服务设置已保存（已启用 ${rows.filter((row) => row.enabled).length} 个提供商）。`,
-                }),
+                setMessage(
+                  hasUsableProvider(useField.getState().settings)
+                    ? {
+                        tone: "ok",
+                        text: `AI 服务设置已保存（已启用 ${rows.filter((row) => row.enabled).length} 个提供商）。`,
+                      }
+                    : {
+                        tone: "error",
+                        text: "已保存，但当前没有可用的 AI 服务：请启用并填写 API Key，或使用免 Key 的本地服务。",
+                      },
+                ),
               )
               .catch((err: unknown) => {
                 setMessage({ tone: "error", text: `保存 AI 服务设置失败：${errText(err)}。` });
@@ -2091,7 +2107,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
     setOrder(next);
     // 顺序即回退优先级：调整后立即保存并重探。
     setMessage(null);
-    void save(currentInput(next)).catch((err: unknown) => {
+    void save(currentInput(next)).then(() => setMessage({ tone: "ok", text: "回退顺序已保存，正在重新探测。" }), (err: unknown) => {
       setMessage({ tone: "error", text: `保存回退顺序失败：${errText(err)}。` });
     });
   }
@@ -2496,7 +2512,12 @@ function MineruSettings({ focused }: { focused: boolean }) {
           onClick={() => {
             setMessage(null);
             void save(currentInput())
-              .then(() => setMessage({ tone: "ok", text: `MinerU 设置已保存（已启用 ${enabledCount} 个解析源）。` }))
+              .then(() =>
+                setMessage({
+                  tone: "ok",
+                  text: enabledCount ? `MinerU 设置已保存（已启用 ${enabledCount} 个解析源）。` : "已保存，尚未启用任何解析源。",
+                }),
+              )
               .catch((err: unknown) => {
                 setMessage({ tone: "error", text: `保存 MinerU 设置失败：${errText(err)}。` });
               });

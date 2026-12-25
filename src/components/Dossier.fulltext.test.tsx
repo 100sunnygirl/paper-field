@@ -277,8 +277,8 @@ describe("ReadingStage · 从解析全文摘录到笔记", () => {
     fireEvent.click(screen.getByRole("button", { name: "写总结" }));
     fireEvent.click(screen.getByRole("button", { name: "引用解析全文" }));
     expect(useField.getState().drafts.p1?.summary).toBe("");
-    expect(useField.getState().flash?.tone).toBe("warn");
-    expect(useField.getState().flash?.text).toContain("先在解析全文中选中");
+    expect(screen.getByRole("alert")).toHaveTextContent("先在解析全文中选中");
+    expect(useField.getState().flash).toBeNull();
   });
 
   it("论文没有解析全文时不出现「引用解析全文」按钮", () => {

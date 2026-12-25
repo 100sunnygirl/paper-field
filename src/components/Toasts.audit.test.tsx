@@ -62,6 +62,8 @@ import { useField } from "../store";
 import { runMineruBatch } from "../lib/mineruRun";
 import { repo } from "../lib/repo";
 import { DEFAULT_MINERU } from "../lib/mineru";
+import { pushNotice, resetNotices } from "../notices";
+import { NoticeCards } from "./Notices";
 import { Toasts } from "./Toasts";
 import { TOAST_DURATION, bindToastLog, dismissAll, notify, type ToastLogEvent } from "../toasts";
 import type { PaperDetail } from "../lib/types";
@@ -72,6 +74,7 @@ const css = readFileSync(resolve(process.cwd(), "src/styles/workstation.css"), "
 let events: ToastLogEvent[] = [];
 
 beforeEach(() => {
+  resetNotices();
   events = [];
   bindToastLog(null);
   act(() => {
@@ -189,21 +192,19 @@ describe("堆叠与自动消退", () => {
 });
 
 describe("无障碍语义", () => {
-  it("每条都有 role：error→alert（assertive），ok/warn→status（polite），并带级别前缀与可访问关闭钮", () => {
+  it("播报区只有一个且常驻，单条带级别前缀与可访问关闭钮", () => {
     render(<Toasts />);
     act(() => {
       notify("ok", "已保存");
       notify("warn", "请注意");
       notify("error", "出错了");
     });
-    const roles = [...document.querySelectorAll(".ef-toast")].map((el) => el.getAttribute("role"));
-    expect(roles).toHaveLength(3);
-    expect(roles.filter((r) => r === "alert" || r === "status")).toHaveLength(3);
-    expect(screen.getByRole("alert").textContent).toContain("出错了");
-    expect(screen.getByRole("alert").querySelector(".sr-only")!.textContent).toBe("错误：");
-    const statuses = screen.getAllByRole("status");
-    const okRow = statuses.find((el) => el.textContent?.includes("已保存"))!;
-    const warnRow = statuses.find((el) => el.textContent?.includes("请注意"))!;
+    expect(screen.getAllByRole("status")).toEqual([document.querySelector(".ef-toast-stack")]);
+    expect(document.querySelectorAll(".ef-toast[role]")).toHaveLength(0);
+    const row = (text: string) => screen.getByText(text).closest(".ef-toast")!;
+    expect(row("出错了").querySelector(".sr-only")!.textContent).toBe("错误：");
+    const okRow = row("已保存");
+    const warnRow = row("请注意");
     expect(okRow.querySelector(".sr-only")!.textContent).toBe("成功：");
     expect(warnRow.querySelector(".sr-only")!.textContent).toBe("提醒：");
     expect(screen.getAllByRole("button", { name: "关闭通知" })).toHaveLength(3);
@@ -238,7 +239,7 @@ describe("浮于对话框之上", () => {
     expect(toastZ).toBeGreaterThan(skipZ);
     expect(skipZ).toBeGreaterThan(backdropZ);
     expect(toastZ).toBeGreaterThan(dockZ);
-    const stackRule = css.match(/\.ef-toast-stack\s*\{[^}]*\}/s)![0];
+    const stackRule = css.match(/^\.ef-toast-stack\s*\{[^}]*\}/ms)![0];
     expect(stackRule).toContain("position: fixed");
     expect(stackRule).toContain("var(--pf-z-toast)");
   });
@@ -269,20 +270,20 @@ describe("既有 flash 调用方零迁移", () => {
     act(() => {
       useField.getState().setFlash(null);
     });
-    expect(document.querySelector(".ef-toast-stack")).toBeNull();
+    expect(document.querySelector(".ef-toast-stack")).toBeEmptyDOMElement();
     expect(useField.getState().flash).toBeNull();
     // 清空 = 逐条记关闭。
     expect(events.filter((e) => e.action === "dismiss")).toHaveLength(2);
   });
 });
 
-describe("任务节点通知触达（runMineruBatch → setFlash → notify → DOM）", () => {
+describe("任务节点通知触达（runMineruBatch → pushNotice → 卡片）", () => {
   beforeEach(() => {
     useField.setState(useField.getInitialState(), true);
     vi.mocked(repo.getPaper).mockReset();
   });
 
-  it("解析批次成功完成：host.flash 的完成文案以 error→alert 之外的 status 通知弹到界面", async () => {
+  it("解析批次成功完成：结果是一张留在屏幕上的卡片，不弹短通知", async () => {
     const paper = {
       id: "p-audit",
       pdfPath: "/papers/a.pdf",
@@ -291,26 +292,28 @@ describe("任务节点通知触达（runMineruBatch → setFlash → notify → 
       llmPreparedAt: null,
     } as PaperDetail;
     vi.mocked(repo.getPaper).mockResolvedValue(paper);
-    render(<Toasts />);
-    // 与 store.ts 的 mineruHost().flash 完全同构的接线：任务层只认 host.flash。
+    render(<NoticeCards />);
+    // 与 store.ts 的 mineruHost() 同构的接线。
     const host = {
       mineru: () => ({ ...DEFAULT_MINERU, configured: true }),
       hasKey: () => true,
       refresh: async () => undefined,
       flash: (tone: "ok" | "warn" | "error", text: string) =>
         useField.getState().setFlash({ tone, text }),
+      notice: pushNotice,
       prepare: async () => undefined,
     };
     await act(async () => {
       await runMineruBatch(host, ["p-audit"], false);
     });
-    const row = await screen.findByText("MinerU 解析完成 1 篇。阅读状态未改动。");
-    expect(row.closest(".ef-toast")).not.toBeNull();
-    expect(row.closest(".ef-toast")!.getAttribute("role")).toBe("status");
-    expect(events.at(-1)).toMatchObject({ action: "emit", tone: "ok" });
+    const card = await screen.findByRole("article", { name: "MinerU 解析完成 1 篇" });
+    expect(card).toHaveTextContent("阅读状态未改动。");
+    expect(card.querySelector(".ef-notice-actions")).toHaveTextContent("查看全文");
+    expect(screen.getByRole("status")).toHaveTextContent("MinerU 解析完成 1 篇");
+    expect(events).toEqual([]);
   });
 
-  it("批次熔断：连续失败触发的 error 文案以 alert 语义弹到界面", async () => {
+  it("批次熔断：一张带「去入库 / 去设置」的卡片", async () => {
     // 无 PDF 的论文直接返回 skip 不计失败；用「提交即失败」制造连续失败：mineruSubmit 抛错 ×3 后熔断。
     const { mineruSubmit } = await import("../lib/mineru");
     vi.mocked(mineruSubmit).mockRejectedValue(new Error("源不可用"));
@@ -326,20 +329,22 @@ describe("任务节点通知触达（runMineruBatch → setFlash → notify → 
     );
     const byId = new Map(papers.map((p) => [p.id, p]));
     vi.mocked(repo.getPaper).mockImplementation(async (id: string) => byId.get(id) ?? null);
-    render(<Toasts />);
+    render(<NoticeCards />);
     const host = {
       mineru: () => ({ ...DEFAULT_MINERU, configured: true }),
       hasKey: () => false,
       refresh: async () => undefined,
       flash: (tone: "ok" | "warn" | "error", text: string) =>
         useField.getState().setFlash({ tone, text }),
+      notice: pushNotice,
       prepare: async () => undefined,
     };
     await act(async () => {
       await runMineruBatch(host, papers.map((p) => p.id), false);
     });
-    const row = await screen.findByText(/MinerU 解析连续失败 3 篇，已暂停剩余 1 篇/);
-    expect(row.closest(".ef-toast")!.getAttribute("role")).toBe("alert");
-    expect(events.at(-1)).toMatchObject({ action: "emit", tone: "error" });
+    const card = await screen.findByRole("article", { name: "MinerU 解析已暂停" });
+    expect(card).toHaveTextContent("连续失败 3 篇，剩余 1 篇未处理");
+    expect(card.querySelector(".ef-notice-actions")).toHaveTextContent("去入库去设置");
+    expect(events).toEqual([]);
   });
 });

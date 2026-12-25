@@ -37,12 +37,14 @@ export function expectMet(expect: Expect | undefined, rows: number): boolean {
   return true;
 }
 
-// SQLite 落盘失败的单出口：App 挂载后注入 handler 走 toast 通知
-// （经 toasts.notify 收口自动入运行日志）；未注入时退回 console.error 兜底。
+// SQLite 落盘失败的单出口：App 挂载后注入 handler，显示常驻横幅并写运行日志；
+// 未注入时退回 console.error 兜底。
 // 两条路径互斥，不得并存（也不在 engine 内直接写日志，避免第二套通道）。
-let onPersistFailure: ((message: string) => void) | null = null;
+// 失败之后第一次落盘成功时传 null：界面据此撤下「没有存到本机」。
+let onPersistFailure: ((message: string | null) => void) | null = null;
+let persistFailed = false;
 
-export function setPersistFailureHandler(handler: ((message: string) => void) | null): void {
+export function setPersistFailureHandler(handler: ((message: string | null) => void) | null): void {
   onPersistFailure = handler;
 }
 
@@ -113,7 +115,12 @@ export class SqlJsEngine implements SqlEngine {
     if (!this.options.persist) return;
     if (this.persistTimer !== null) window.clearTimeout(this.persistTimer);
     this.persistTimer = window.setTimeout(() => {
-      persistSqlJs(this.db.export()).catch((err) => {
+      persistSqlJs(this.db.export()).then(() => {
+        if (!persistFailed) return;
+        persistFailed = false;
+        onPersistFailure?.(null);
+      }, (err) => {
+        persistFailed = true;
         if (onPersistFailure) {
           onPersistFailure(`本地 SQLite 持久化失败：${err instanceof Error ? err.message : String(err)}`);
           return;

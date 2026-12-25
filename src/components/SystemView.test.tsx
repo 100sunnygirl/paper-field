@@ -1169,6 +1169,15 @@ describe("SystemView · 备份状态与预检", () => {
     expect(record.where).toBe("/mock/backup/paper-field.zip");
     expect(record.papers).toBe(2);
   });
+
+  it("备份进行中按钮停用；没完成时原因留在卡片上，按钮变成重试", () => {
+    render(<SystemView />);
+    act(() => useField.setState({ backupRun: { phase: "running" } }));
+    expect(within(backupBlock()).getByRole("button", { name: "备份中…" })).toBeDisabled();
+    act(() => useField.setState({ backupRun: { phase: "failed", reason: "磁盘已满" } }));
+    expect(within(backupBlock()).getByRole("alert")).toHaveTextContent("备份没有完成：磁盘已满");
+    expect(within(backupBlock()).getByRole("button", { name: "重试" })).toBeInTheDocument();
+  });
 });
 
 describe("SystemView · 未保存修改拦截与草稿保留", () => {
