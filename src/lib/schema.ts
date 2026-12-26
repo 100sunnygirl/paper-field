@@ -185,8 +185,13 @@ const BASE_TABLES = [
   `CREATE INDEX IF NOT EXISTS idx_papers_updated ON papers(updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_jobs_status ON llm_jobs(status)`,
   `CREATE INDEX IF NOT EXISTS idx_authors_name ON authors(name)`,
-  `CREATE INDEX IF NOT EXISTS idx_papers_pdf_path ON papers(pdf_path)`,
 ];
+
+/**
+ * 首版的 papers 表没有 pdf_path：这个索引必须排在 V1 补列之后，
+ * 否则首版留下的库迁移时报 "no such column: pdf_path"，整个文库打不开。
+ */
+const PDF_PATH_INDEX_SQL = `CREATE INDEX IF NOT EXISTS idx_papers_pdf_path ON papers(pdf_path)`;
 
 /** Columns that older CREATE TABLE bodies may lack. Definition includes the name. */
 const V1_PAPER_COLUMNS: Array<[string, string]> = [
@@ -229,6 +234,7 @@ async function migrateV1(engine: SqlEngine): Promise<BatchStep[]> {
     }
   }
   steps.push(
+    { sql: PDF_PATH_INDEX_SQL },
     { sql: "DROP TRIGGER IF EXISTS pf_domain_cascade" },
     { sql: "DROP TRIGGER IF EXISTS pf_paper_cascade" },
     { sql: DOMAIN_CASCADE_SQL },
@@ -431,7 +437,12 @@ async function migrateV7(engine: SqlEngine): Promise<BatchStep[]> {
   ];
 }
 
-const MIGRATIONS: Array<{ version: number; up: (engine: SqlEngine) => Promise<BatchStep[]> }> = [
+export interface MigrationDef {
+  version: number;
+  up: (engine: SqlEngine) => Promise<BatchStep[]>;
+}
+
+export const MIGRATIONS: readonly MigrationDef[] = [
   { version: 1, up: migrateV1 },
   { version: 2, up: migrateV2 },
   { version: 3, up: migrateV3 },
@@ -455,8 +466,12 @@ export async function tableExists(engine: SqlEngine, name: string): Promise<bool
 }
 
 /** Run every migration newer than `fromVersion`; each version and its user_version stamp commit together. */
-export async function runMigrations(engine: SqlEngine, fromVersion: number): Promise<void> {
-  for (const migration of MIGRATIONS) {
+export async function runMigrations(
+  engine: SqlEngine,
+  fromVersion: number,
+  migrations: readonly MigrationDef[] = MIGRATIONS,
+): Promise<void> {
+  for (const migration of migrations) {
     if (migration.version <= fromVersion) continue;
     const steps = await migration.up(engine);
     await engine.batch([...steps, { sql: `PRAGMA user_version = ${migration.version}` }]);

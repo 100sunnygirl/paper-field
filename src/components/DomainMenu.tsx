@@ -134,7 +134,6 @@ export function DomainMenu() {
               管理领域…
               <Icon name="right" />
             </button>
-            <span className="ef-domain-menu-hint">⌘1-9 直达 · ⌘↑⌘↓ 切换</span>
           </div>
         </div>
       ) : null}

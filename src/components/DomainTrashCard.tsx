@@ -67,7 +67,6 @@ export function DomainTrashCard() {
     <article id="settings-domain-trash" className="page-block pf-stagger" style={{ "--pf-i": 5 } as React.CSSProperties}>
       <header className="ef-block-head">
         <h3>领域回收站</h3>
-        <p>删除领域时整域快照保留 30 天：论文、笔记、作者与解析全文都可一并恢复。30 天后自动过期。</p>
       </header>
       {rows === null ? (
         <p className="ef-probe-line">读取回收站失败。</p>

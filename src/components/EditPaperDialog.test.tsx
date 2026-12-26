@@ -231,14 +231,6 @@ describe("EditPaperDialog · 作者编辑", () => {
   });
 });
 
-describe("ConfirmMetaDialog · 覆盖顺序", () => {
-  it("说明文献库查到的值优先，模型只补仍空的字段", () => {
-    useField.setState({ dialog: "confirm-meta", dialogPaperId: "paper-1", paper: fakeDetail(), selectedPaperId: "paper-1" });
-    render(<ConfirmMetaDialog />);
-    expect(screen.getByRole("dialog").textContent).toContain("文献库查到的值优先，模型只补仍空的字段");
-  });
-});
-
 describe("ConfirmMetaDialog · 字段级对照勾选", () => {
   function manualDetail(): PaperDetail {
     return fakeDetail({
@@ -296,7 +288,7 @@ describe("ConfirmMetaDialog · 字段级对照勾选", () => {
       selectedPaperId: "paper-1",
     });
     render(<ConfirmMetaDialog />);
-    expect(screen.getByText(/没有记录到具体的手动字段/)).toBeInTheDocument();
+    expect(screen.getByText(/没有可逐项选择的字段/)).toBeInTheDocument();
   });
 });
 
@@ -590,12 +582,11 @@ describe("EditPaperDialog · 关联/替换本机 PDF", () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
   }
 
-  it("浏览器预览：字段保持只读并给出拖入舞台的指引，不显示选择按钮", () => {
+  it("浏览器预览：字段保持只读，不显示选择按钮", () => {
     openWith(fakeDetail({ pdfPath: null }));
     render(<EditPaperDialog />);
     expect((screen.getByLabelText("本地 PDF") as HTMLInputElement).value).toBe("尚未关联本地 PDF");
     expect(screen.queryByRole("button", { name: "关联 PDF 文件…" })).toBeNull();
-    expect(screen.getByText(/可在桌面应用中关联，或把文件拖进正文舞台/)).toBeInTheDocument();
   });
 
   it("已关联 PDF 的论文显示文件名与「替换 PDF 文件…」", () => {
@@ -605,7 +596,6 @@ describe("EditPaperDialog · 关联/替换本机 PDF", () => {
     render(<EditPaperDialog />);
     expect((screen.getByLabelText("本地 PDF") as HTMLInputElement).value).toBe("/local/llava.pdf");
     expect(screen.getByRole("button", { name: "替换 PDF 文件…" })).toBeInTheDocument();
-    expect(screen.getByText(/文件缺失时可点「替换 PDF 文件…」重新定位/)).toBeInTheDocument();
   });
 
   it("桌面端：选择文件后交给 attachPaperPdf（替换已有文件时按钮文案跟着变）", async () => {

@@ -91,7 +91,7 @@ export function PaperSearch() {
               setScopeOpen(false);
             }
           }}
-          placeholder="搜索：标题、作者、DOI；支持 tag: domain: year:"
+          placeholder="搜索论文"
           title="按标题、作者、标签或 DOI 搜索；支持 tag:/domain:/year: 前缀（如 tag:rlhf year:2024）；范围可切换当前领域 / 全部领域"
           aria-label="搜索论文"
         />
@@ -134,7 +134,7 @@ export function PaperSearch() {
         <div className="ef-search-scope" aria-label="跨领域搜索结果">
           <div className="ef-search-scope-head">
             <span>
-              按「{query}」检索 · 全部领域共匹配 {scopeSearching ? "…" : (scopeResults?.length ?? 0)} 篇
+              全部领域共匹配 {scopeSearching ? "…" : (scopeResults?.length ?? 0)} 篇
             </span>
             <button type="button" onClick={() => setScopeOpen(false)}>
               收起
@@ -161,7 +161,7 @@ export function PaperSearch() {
               </button>
             ))
           ) : (
-            <p className="ef-search-scope-tip">没有匹配的论文。可以调整搜索词。</p>
+            <p className="ef-search-scope-tip">没有匹配的论文</p>
           )}
         </div>
       ) : null}

@@ -176,7 +176,7 @@ fn done_marker(dir: &Path) -> bool {
 }
 
 /// A marker that still needs handling (even an unreadable one); `Done` does not.
-fn pending_marker(dir: &Path) -> bool {
+pub(crate) fn pending_marker(dir: &Path) -> bool {
     dir.join(MARKER).exists() && !done_marker(dir)
 }
 

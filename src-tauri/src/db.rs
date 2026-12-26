@@ -54,7 +54,7 @@ impl Db {
         let path = crate::app_config_dir(app)
             .map_err(DbError::sql)?
             .join(DB_FILE);
-        let pools = open_pools(&path).await?;
+        let pools = open_library(&path).await?;
         *guard = Some(pools.clone());
         Ok(pools)
     }
@@ -204,6 +204,82 @@ async fn open_reader(path: &Path) -> Result<SqlitePool, DbError> {
         .await?)
 }
 
+/// 打开文库的唯一入口：先只读地看一眼版本号，再建读写连接池。
+///
+/// 库的版本号比本应用认识的新：更新版本的 Paper Field 写过它（比如装回了旧安装包）。
+/// 旧版不认识新结构，照常读写可能写坏新版本的数据，所以连接池不交出去，
+/// 任何 db_* 命令都拿到同一条提示，装回新版即可正常打开。
+///
+/// 必须在建写池之前拦：写池一连上就把日志模式切到 WAL（改写文件头），
+/// 关闭时还会做检查点、删掉 -wal / -shm。建池之后的那次检查只兜底一种情况：
+/// 新版本号还留在没归并的 -wal 里，只读预检看不到。
+async fn open_library(path: &Path) -> Result<Pools, DbError> {
+    if let Some(version) = newer_schema_on_disk(path).await {
+        return Err(DbError::sql(newer_schema_message(version)));
+    }
+    let pools = open_pools(path).await?;
+    if let Err(err) = refuse_newer_schema(&pools).await {
+        pools.writer.close().await;
+        pools.reader.close().await;
+        return Err(err);
+    }
+    Ok(pools)
+}
+
+/// 不建写连接、不改文件地读出库的 `user_version`，比本应用认识的新时返回它。
+///
+/// `immutable` 让 SQLite 不加锁、不建 -shm，也不碰 -wal；文件不存在、打不开或读不出时
+/// 返回 None，由调用方照常处理（`open_library` 建池后还会再查一次）。
+/// 启动阶段改写 PDF 路径（library::relativize_database）也先过这一关。
+pub(crate) async fn newer_schema_on_disk(path: &Path) -> Option<i64> {
+    if !path.is_file() {
+        return None;
+    }
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .immutable(true)
+        .create_if_missing(false);
+    let mut conn = match sqlx::ConnectOptions::connect(&options).await {
+        Ok(conn) => conn,
+        Err(err) => {
+            eprintln!("[paper-field] 只读预检打开数据库失败：{err}");
+            return None;
+        }
+    };
+    let version = sqlx::query_scalar::<_, i64>("PRAGMA user_version")
+        .fetch_one(&mut conn)
+        .await;
+    let _ = sqlx::Connection::close(conn).await;
+    match version {
+        Ok(version) if version > crate::restore::SCHEMA_VERSION => Some(version),
+        Ok(_) => None,
+        Err(err) => {
+            eprintln!("[paper-field] 只读预检读取版本号失败：{err}");
+            None
+        }
+    }
+}
+
+/// 建池之后的兜底检查（见 `open_library`）。
+async fn refuse_newer_schema(pools: &Pools) -> Result<(), DbError> {
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&pools.reader)
+        .await?;
+    if version > crate::restore::SCHEMA_VERSION {
+        return Err(DbError::sql(newer_schema_message(version)));
+    }
+    Ok(())
+}
+
+fn newer_schema_message(version: i64) -> String {
+    format!(
+        "这个文库已由更新版本的 Paper Field 打开过（数据库版本 {version}，本版本只认识到 {}）。\
+         为保护数据，本版本不会读写它。请安装最新版 Paper Field 后再打开，数据都还在。",
+        crate::restore::SCHEMA_VERSION
+    )
+}
+
 fn changes_schema(sql: &str) -> bool {
     matches!(leading_keyword(sql).as_str(), "CREATE" | "ALTER" | "DROP")
 }
@@ -265,8 +341,9 @@ fn pragma_allowed(name: Option<&str>, value: Option<&str>, role: Role) -> bool {
         return false;
     };
     match name.as_str() {
-        // 只读查询：表结构、版本号、日志模式
+        // 只读查询：表结构、版本号、日志模式、完整性与外键核查
         "table_info" | "table_xinfo" | "index_list" => true,
+        "integrity_check" | "foreign_key_check" => value.is_none(),
         "user_version" | "journal_mode" => {
             value.is_none() || (role == Role::Writer && name == "user_version")
         }
@@ -569,6 +646,119 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn newer_schema_is_refused_and_left_untouched() {
+        let (_dir, p) = pools("newer").await;
+        let newer = crate::restore::SCHEMA_VERSION + 1;
+        execute_on(&p.writer, &format!("PRAGMA user_version = {newer}"), &[])
+            .await
+            .unwrap();
+        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('keep')", &[])
+            .await
+            .unwrap();
+        let err = refuse_newer_schema(&p).await.unwrap_err();
+        assert!(err.to_string().contains("更新版本"), "{err}");
+        assert!(err.to_string().contains(&newer.to_string()), "{err}");
+        let rows = select_on(&p.reader, "SELECT v FROM t", &[]).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["v"], json!("keep"));
+    }
+
+    /// 离线写好一份「更新版本」的库：不经 open_pools，日志模式由调用方定。
+    async fn write_newer_db(name: &str, journal: SqliteJournalMode) -> std::path::PathBuf {
+        let dir = crate::test_util::unique_temp_dir(&format!("pf-db-{name}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(DB_FILE);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true)
+                    .journal_mode(journal),
+            )
+            .await
+            .unwrap();
+        for sql in [
+            "CREATE TABLE papers (id TEXT PRIMARY KEY, title TEXT)".to_string(),
+            "INSERT INTO papers VALUES ('p1', '读过的论文')".to_string(),
+            format!(
+                "PRAGMA user_version = {}",
+                crate::restore::SCHEMA_VERSION + 1
+            ),
+        ] {
+            sqlx::query(&sql).execute(&pool).await.unwrap();
+        }
+        pool.close().await;
+        path
+    }
+
+    fn sidecars(path: &Path) -> Vec<String> {
+        ["-wal", "-shm", "-journal"]
+            .iter()
+            .filter(|suffix| PathBuf::from(format!("{}{suffix}", path.display())).exists())
+            .map(|suffix| suffix.to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn newer_library_on_disk_is_refused_before_any_byte_changes() {
+        for (name, journal) in [
+            ("newer-delete", SqliteJournalMode::Delete),
+            ("newer-wal", SqliteJournalMode::Wal),
+        ] {
+            let path = write_newer_db(name, journal).await;
+            let before = std::fs::read(&path).unwrap();
+            assert!(sidecars(&path).is_empty(), "{name}");
+            assert_eq!(
+                newer_schema_on_disk(&path).await,
+                Some(crate::restore::SCHEMA_VERSION + 1),
+                "{name}"
+            );
+            let err = match open_library(&path).await {
+                Err(err) => err,
+                Ok(_) => panic!("{name}: newer library was opened"),
+            };
+            assert!(err.to_string().contains("更新版本"), "{name}: {err}");
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                before,
+                "{name}: bytes changed"
+            );
+            assert!(sidecars(&path).is_empty(), "{name}: {:?}", sidecars(&path));
+        }
+    }
+
+    #[tokio::test]
+    async fn precheck_passes_missing_current_and_older_libraries() {
+        let dir = crate::test_util::unique_temp_dir("pf-db-precheck");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(newer_schema_on_disk(&dir.join(DB_FILE)).await, None);
+        let (_dir, p) = pools("precheck").await;
+        let current = crate::restore::SCHEMA_VERSION;
+        execute_on(&p.writer, &format!("PRAGMA user_version = {current}"), &[])
+            .await
+            .unwrap();
+        let path = p.path.clone();
+        p.writer.close().await;
+        p.reader.close().await;
+        assert_eq!(newer_schema_on_disk(&path).await, None);
+        let reopened = open_library(&path).await.unwrap();
+        reopened.writer.close().await;
+        reopened.reader.close().await;
+    }
+
+    #[tokio::test]
+    async fn current_and_older_schema_open_normally() {
+        let (_dir, p) = pools("current").await;
+        refuse_newer_schema(&p).await.unwrap();
+        let current = crate::restore::SCHEMA_VERSION;
+        execute_on(&p.writer, &format!("PRAGMA user_version = {current}"), &[])
+            .await
+            .unwrap();
+        refuse_newer_schema(&p).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn execute_reports_rows_and_select_returns_typed_json() {
         let (_dir, p) = pools("rows").await;
         let n = execute_on(
@@ -857,5 +1047,180 @@ mod tests {
             );
         }
         assert!(!outside.exists());
+    }
+
+    #[tokio::test]
+    async fn reader_allows_readonly_integrity_and_fk_checks_but_rejects_arg_form() {
+        let (_dir, p) = pools("integrity").await;
+        let ic = select_on(&p.reader, "PRAGMA integrity_check", &[])
+            .await
+            .unwrap();
+        assert_eq!(ic[0]["integrity_check"], json!("ok"));
+        let fk = select_on(&p.reader, "PRAGMA foreign_key_check", &[])
+            .await
+            .unwrap();
+        assert!(fk.is_empty());
+        assert!(select_on(&p.reader, "PRAGMA integrity_check(1)", &[])
+            .await
+            .is_err());
+    }
+}
+
+/// 旧版本留下的真实文库（tests/fixtures/schema，见 scripts/schema-fixtures.mjs）：
+/// 把 src/lib/schema.ts 迁移每一个样本时发出的读和批量写，原样经本模块的连接池
+/// （授权回调、预编译检查、打包的 SQLite）重放，读到的行必须与 sql.js 上记录的一致，
+/// 迁移完用户数据一行不差。Vitest 那边保证 ops 与当前迁移代码同步。
+#[cfg(test)]
+mod migration_fixtures {
+    use super::*;
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fixture {
+        fixture: String,
+        user_version: i64,
+        target_version: i64,
+        snapshot: Vec<Snapshot>,
+        ops: Vec<Op>,
+        after: Vec<Snapshot>,
+    }
+
+    #[derive(Deserialize)]
+    struct Snapshot {
+        table: String,
+        sql: String,
+        rows: Vec<Map<String, Value>>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "op", rename_all = "lowercase")]
+    enum Op {
+        Select {
+            sql: String,
+            params: Vec<Value>,
+            rows: Vec<Map<String, Value>>,
+        },
+        Batch {
+            steps: Vec<Step>,
+        },
+    }
+
+    fn fixture_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join("schema")
+    }
+
+    fn fixtures() -> Vec<(PathBuf, Fixture)> {
+        let mut out: Vec<(PathBuf, Fixture)> = std::fs::read_dir(fixture_dir())
+            .expect("tests/fixtures/schema")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
+            .map(|path| {
+                let raw = std::fs::read_to_string(&path).unwrap();
+                let fixture: Fixture = serde_json::from_str(&raw)
+                    .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                (path.with_extension("db"), fixture)
+            })
+            .collect();
+        out.sort_by(|a, b| a.1.fixture.cmp(&b.1.fixture));
+        out
+    }
+
+    async fn user_version(pool: &SqlitePool) -> i64 {
+        let rows = select_on(pool, "PRAGMA user_version", &[]).await.unwrap();
+        rows[0]["user_version"].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_fixture_migrates_through_the_desktop_pools_without_losing_rows() {
+        let all = fixtures();
+        assert!(
+            all.iter()
+                .any(|(_, f)| f.user_version == crate::restore::SCHEMA_VERSION),
+            "缺少 user_version = {} 的旧库样本",
+            crate::restore::SCHEMA_VERSION
+        );
+        for (db_file, fixture) in all {
+            let name = fixture.fixture.as_str();
+            assert_eq!(
+                fixture.target_version,
+                crate::restore::SCHEMA_VERSION,
+                "{name}.json 过期：运行 scripts/schema-fixtures.mjs"
+            );
+            let dir = crate::test_util::unique_temp_dir(&format!("pf-fixture-{name}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(DB_FILE);
+            std::fs::copy(&db_file, &path).unwrap();
+            let mut pools = open_pools(&path).await.unwrap();
+            assert_eq!(
+                user_version(&pools.reader).await,
+                fixture.user_version,
+                "{name}"
+            );
+
+            for (index, op) in fixture.ops.iter().enumerate() {
+                match op {
+                    Op::Select { sql, params, rows } => {
+                        let got = select_on(&pools.reader, sql, params)
+                            .await
+                            .unwrap_or_else(|err| panic!("{name} op {index}: {err}\n{sql}"));
+                        assert_eq!(&got, rows, "{name} op {index}: {sql}");
+                    }
+                    Op::Batch { steps } => {
+                        batch_on(&pools.writer, steps)
+                            .await
+                            .unwrap_or_else(|err| panic!("{name} op {index}: {err}"));
+                        if steps.iter().any(|step| changes_schema(&step.sql)) {
+                            pools.reader = open_reader(&path).await.unwrap();
+                        }
+                    }
+                }
+            }
+
+            assert_eq!(
+                user_version(&pools.reader).await,
+                crate::restore::SCHEMA_VERSION,
+                "{name}"
+            );
+            for snap in &fixture.snapshot {
+                let got = select_on(&pools.reader, &snap.sql, &[])
+                    .await
+                    .unwrap_or_else(|err| panic!("{name} {}: {err}", snap.table));
+                assert_eq!(
+                    got, snap.rows,
+                    "{name}: {} 迁移后与迁移前不一致",
+                    snap.table
+                );
+            }
+            for table in &fixture.after {
+                let got = select_on(&pools.reader, &table.sql, &[])
+                    .await
+                    .unwrap_or_else(|err| panic!("{name} {}: {err}", table.table));
+                assert_eq!(
+                    got, table.rows,
+                    "{name}: {} 迁移后的全部列与 sql.js 记录不一致",
+                    table.table
+                );
+            }
+            pools.writer.close().await;
+            pools.reader.close().await;
+
+            let plain = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(SqliteConnectOptions::new().filename(&path))
+                .await
+                .unwrap();
+            let check: String = sqlx::query_scalar("PRAGMA integrity_check")
+                .fetch_one(&plain)
+                .await
+                .unwrap();
+            assert_eq!(check, "ok", "{name}");
+            plain.close().await;
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

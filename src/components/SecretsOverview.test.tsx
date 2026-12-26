@@ -132,7 +132,7 @@ describe("SecretsOverview · 密钥与令牌总览", () => {
 
   it("没有已保存密钥时不显示全部清除，显示空态说明", () => {
     render(<SecretsOverview />);
-    expect(screen.getByText("当前没有已保存的密钥与令牌。")).toBeInTheDocument();
+    expect(screen.getByText("没有已保存的密钥")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "全部清除…" })).not.toBeInTheDocument();
   });
 

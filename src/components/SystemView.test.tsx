@@ -103,9 +103,6 @@ describe("SystemView · MinerU 三源卡片", () => {
     for (const label of ["主机", "端口", "用户", "私钥路径", "远程 Socket 路径", "远程暂存目录"]) {
       expect(within(ssh).getByText(label)).toBeInTheDocument();
     }
-    expect(
-      within(ssh).getByText(/连接另一台电脑上已部署的 MinerU，PDF 会先复制到远程暂存目录/),
-    ).toBeInTheDocument();
   });
 
   it("生效源显示「当前生效」与卡片「生效中」徽章", () => {
@@ -127,23 +124,23 @@ describe("SystemView · MinerU 三源卡片", () => {
       ]),
     });
     render(<SystemView />);
-    expect(screen.getByText(/已启用的解析源均未通过探测/)).toBeInTheDocument();
+    expect(screen.getByText(/解析源均未通过探测/)).toBeInTheDocument();
     expect(
       screen.getByText(/本地 CLI：socket 文件不存在；SSH 远程：连接超时；官方 API：Token 无效/),
     ).toBeInTheDocument();
   });
 
-  it("未启用任何源：显示「尚未启用任何解析源，导入仅入库。」", () => {
+  it("未启用任何源：显示「尚未启用解析源」", () => {
     useField.setState({ mineru: mineruState({ configured: false, local: { enabled: false, socketPath: "~/.mineru/doclib.sock" }, ssh: { ...DEFAULT_MINERU.ssh }, api: { ...DEFAULT_MINERU.api } }) });
     render(<SystemView />);
-    expect(screen.getByText("尚未启用任何解析源，导入将只入库、不解析。")).toBeInTheDocument();
+    expect(screen.getByText("尚未启用解析源")).toBeInTheDocument();
   });
 
   it("五态：已启用但尚未探测时提示「尚未探测」，不再直接判不可用", () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: null, mineruHealth: [], mineruProbing: false });
     render(<SystemView />);
-    expect(screen.getByText(/已启用解析源，尚未探测/)).toBeInTheDocument();
-    expect(screen.queryByText(/已启用的解析源均未通过探测/)).toBeNull();
+    expect(screen.getByText("尚未探测")).toBeInTheDocument();
+    expect(screen.queryByText(/解析源均未通过探测/)).toBeNull();
   });
 
   it("五态：全局探测进行中（启动 / 保存触发）状态条显示探测中", () => {
@@ -259,13 +256,6 @@ describe("SystemView · 页码范围为公共设置", () => {
     expect(screen.getByLabelText("页码范围")).toBeInTheDocument();
     // 解析档位仍只在本地 / SSH 启用时出现。
     expect(screen.queryByLabelText("解析档位")).toBeNull();
-  });
-
-  it("页码范围标注各源接受的写法", () => {
-    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
-    render(<SystemView />);
-    expect(screen.getByText(/官方 API 非 all 时随提交带上 page_ranges/)).toBeInTheDocument();
-    expect(screen.getByText(/在取回全文时按该范围截取/)).toBeInTheDocument();
   });
 });
 
@@ -431,7 +421,6 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     useField.setState({ settings: llmSettings() });
     render(<SystemView />);
     expect(screen.getByText(/已启用 2 个提供商/)).toHaveTextContent("DeepSeek");
-    expect(screen.getByText("按顺序自动回退")).toBeInTheDocument();
     const first = screen.getByRole("region", { name: "DeepSeek" });
     expect(within(first).getByText("生效中")).toBeInTheDocument();
     const second = screen.getByRole("region", { name: "自定义服务" });
@@ -681,7 +670,7 @@ describe("SystemView · 运行日志面板", () => {
     expect(screen.getByRole("button", { name: "确认清空" })).toBeInTheDocument();
     expect(screen.getByText(/WARN-ROW/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "确认清空" }));
-    await waitFor(() => expect(screen.getByText("暂无日志。")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("暂无日志")).toBeInTheDocument());
   });
 
   it("「复制当前结果」把日志文本写入剪贴板（最新在上、一行一条）", async () => {
@@ -727,7 +716,7 @@ describe("SystemView · 运行日志面板", () => {
     expect(within(list).getByText(/UI-SCOPE-ROW/)).toBeInTheDocument();
     expect(within(list).queryByText(/MINERU-SCOPE-ROW/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("日志模块筛选"), { target: { value: "engine" } });
-    expect(within(screen.getByRole("log", { name: "运行日志" })).getByText("没有符合筛选条件的日志。")).toBeInTheDocument();
+    expect(within(screen.getByRole("log", { name: "运行日志" })).getByText("没有符合条件的日志")).toBeInTheDocument();
   });
 
   it("保存为文件：浏览器预览下载 txt 并提示文件名", async () => {
@@ -798,7 +787,6 @@ describe("SystemView · 设置页顺序与 MinerU 高级项", () => {
     expect(within(api).getByRole("option", { name: "英文" })).toBeInTheDocument();
     expect(within(api).getByRole("option", { name: /流水线/ })).toBeInTheDocument();
     expect(within(api).getByRole("option", { name: /视觉语言模型/ })).toBeInTheDocument();
-    expect(within(api).getByText(/pipeline 走通用解析流水线/)).toBeInTheDocument();
   });
 
   it("已配置正式公钥：桌面应用之外点检查更新只给中文说明，不报 download", async () => {
@@ -865,7 +853,7 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
     expect(document.getElementById("settings-biblio")).not.toBeNull();
     expect(document.getElementById("settings-logs")).toBeNull();
     fireEvent.change(screen.getByLabelText("查找设置"), { target: { value: "不存在的词" } });
-    expect(screen.getByText(/没有找到与「不存在的词」相关的设置项/)).toBeInTheDocument();
+    expect(screen.getByText("没有找到「不存在的词」")).toBeInTheDocument();
   });
 
   it("深链：systemFocus 滚动定位并高亮卡片，提供「返回原论文」入口", async () => {
@@ -996,8 +984,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     render(<SystemView />);
     const block = exportBlock();
     expect(within(block).getByLabelText("导出范围")).toHaveValue("current");
-    expect(within(block).getByText(/将导出/).textContent).toContain("2");
-    expect(within(block).getByText(/将导出/).textContent).toContain("现场笔记、摘要");
+    expect(within(block).getByText("2 篇")).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: /导出 多模态/ })).toBeEnabled();
   });
 
@@ -1007,7 +994,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     render(<SystemView />);
     const block = exportBlock();
     fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "read" } });
-    expect(within(block).getByText(/将导出/).textContent).toContain("3");
+    expect(within(block).getByText("3 篇")).toBeInTheDocument();
     // 关掉笔记与摘要后点导出：提交的范围与内容选择完整传给 store
     fireEvent.click(within(block).getByRole("checkbox", { name: "现场笔记" }));
     fireEvent.click(within(block).getByRole("checkbox", { name: "摘要" }));
@@ -1019,7 +1006,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     });
     // 勾选集为空时预览为 0，按钮禁用
     fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "checked" } });
-    expect(within(block).getByText(/将导出/).textContent).toContain("0");
+    expect(within(block).getByText("0 篇")).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: /^导出$/ })).toBeDisabled();
   });
 
@@ -1028,10 +1015,10 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     render(<SystemView />);
     const block = exportBlock();
     fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "checked" } });
-    expect(within(block).getByText(/将导出/).textContent).toContain("3");
+    expect(within(block).getByText("3 篇")).toBeInTheDocument();
   });
 
-  it("格式选择：BibTeX 隐藏内容选择并说明只含著录信息，随导出提交格式", () => {
+  it("格式选择：BibTeX 隐藏内容选择，随导出提交格式", () => {
     const exportPapers = vi.fn(async () => undefined);
     useField.setState({ stats: { read: 2, total: 5, openSource: 0, queued: 0, running: 0 }, exportPapers });
     render(<SystemView />);
@@ -1040,9 +1027,8 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     expect(within(block).getByRole("checkbox", { name: "现场笔记" })).toBeInTheDocument();
     fireEvent.change(within(block).getByLabelText("导出格式"), { target: { value: "bibtex" } });
     expect(within(block).queryByRole("checkbox", { name: "现场笔记" })).not.toBeInTheDocument();
-    expect(within(block).getByText(/只包含著录信息/)).toBeInTheDocument();
     fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "read" } });
-    expect(within(block).getByText(/将导出/).textContent).toContain("条 BibTeX 条目");
+    expect(within(block).getByText("2 条")).toBeInTheDocument();
     fireEvent.click(within(block).getByRole("button", { name: /^导出$/ }));
     expect(exportPapers).toHaveBeenCalledWith({
       scope: "read",
@@ -1077,12 +1063,8 @@ describe("SystemView · 上手清单（最小可用配置）", () => {
     render(<SystemView />);
     const block = screen.getByRole("article", { name: "上手清单" });
     expect(within(block).getByText("研究领域")).toBeInTheDocument();
-    expect(within(block).getByText(/先建一个领域/)).toBeInTheDocument();
-    expect(within(block).getByText(/导入 PDF 或手动录入第一篇论文/)).toBeInTheDocument();
     expect(within(block).getAllByText("待完成")).toHaveLength(2);
     expect(within(block).getAllByText("可选")).toHaveLength(3);
-    expect(within(block).getByText(/进度：/).textContent).toContain("0");
-    expect(within(block).getByText(/没有配置的部分不影响手动录入与阅读/)).toBeInTheDocument();
   });
 
   it("已配置解析源与 AI：状态显示生效来源，进度按实际计数", () => {
@@ -1093,9 +1075,7 @@ describe("SystemView · 上手清单（最小可用配置）", () => {
     });
     render(<SystemView />);
     const block = screen.getByRole("article", { name: "上手清单" });
-    expect(within(block).getByText(/已启用，生效来源：本地 CLI/)).toBeInTheDocument();
-    expect(within(block).getByText(/已配置，可补全论文信息与起草笔记/)).toBeInTheDocument();
-    expect(within(block).getByText(/进度：/).textContent).toContain("2");
+    expect(within(block).getByText("本地 CLI")).toBeInTheDocument();
   });
 
   it("「去配置」跳到对应卡片，「去创建领域」打开领域对话框", () => {
@@ -1139,9 +1119,9 @@ describe("SystemView · 备份状态与预检", () => {
     useField.setState({ stats: { read: 1, total: 6, openSource: 0, queued: 0, running: 0 } });
     render(<SystemView />);
     const block = backupBlock();
-    expect(within(block).getByText(/本机还没有成功备份的记录/)).toBeInTheDocument();
-    expect(within(block).getByText(/本次将打包/).textContent).toContain("6");
-    expect(within(block).getByText(/本次将打包/).textContent).toContain("—");
+    expect(within(block).getByText("尚未备份")).toBeInTheDocument();
+    expect(within(block).getByText(/PDF/).textContent).toContain("6");
+    expect(within(block).getByText(/PDF/).textContent).toContain("—");
   });
 
   it("有记录时显示上次备份时间、规模、位置与距今天数；超过 7 天给过期提醒", () => {
@@ -1156,7 +1136,7 @@ describe("SystemView · 备份状态与预检", () => {
     expect(status.textContent).toContain("共 5 篇");
     expect(status.textContent).toContain("/Volumes/bak/paper-field.zip");
     expect(status.textContent).toContain("10 天");
-    expect(status.textContent).toContain("已超过 7 天，建议再备份一次");
+    expect(status).toHaveClass("is-warn");
   });
 
   it("备份成功后写入本机记录（桌面端路径；状态行下次进入设置页可见）", async () => {
@@ -1474,42 +1454,12 @@ describe("SystemView · 浏览器预览的桌面专属能力标注", () => {
     localStorage.clear();
   });
 
-  it("顶部显示浏览器预览说明，指明桌面专属能力与替代动作", () => {
-    render(<SystemView />);
-    const note = screen.getByRole("note");
-    expect(note.textContent).toContain("浏览器预览模式");
-    expect(note.textContent).toContain("备份 / 恢复、检查更新、MinerU 连接");
-    expect(note.textContent).toContain("数据导出");
-    expect(note.textContent).toContain("GitHub Releases");
-  });
-
-  it("备份 / 恢复按钮禁用并给出可见原因（不再点了才弹警告）", () => {
+  it("备份 / 恢复按钮禁用，悬停说明原因", () => {
     render(<SystemView />);
     const block = screen.getByRole("heading", { level: 3, name: "备份与恢复" }).closest("article") as HTMLElement;
     expect(within(block).getByRole("button", { name: "备份" })).toBeDisabled();
     expect(within(block).getByRole("button", { name: "恢复" })).toBeDisabled();
-    expect(within(block).getByText(/浏览器预览不能备份 \/ 恢复/)).toBeInTheDocument();
-  });
-});
-
-describe("SystemView · 统一保存规则标注", () => {
-  beforeEach(() => {
-    useField.setState(useField.getInitialState(), true);
-    localStorage.clear();
-  });
-
-  it("三块表单与导出卡都标注了生效规则（立即生效项 vs 等保存）", () => {
-    render(<SystemView />);
-    const llm = llmBlock();
-    expect(within(llm).getByText(/字段修改需点「保存设置」；提供商排序 ↑↓、测试连接、获取模型列表与清除 Key 立即生效/)).toBeInTheDocument();
-    const mineru = screen.getByRole("heading", { level: 3, name: "MinerU 解析源" }).closest("article") as HTMLElement;
-    expect(within(mineru).getByText(/字段修改需点「保存设置」；回退顺序调整、测试连接与清除 Token 立即生效/)).toBeInTheDocument();
-    const biblio = screen.getByRole("heading", { level: 3, name: "文献库" }).closest("article") as HTMLElement;
-    expect(within(biblio).getByText(/邮箱与 Key 的修改均需点「保存文献库设置」后生效/)).toBeInTheDocument();
-    const exportCard = screen.getByRole("heading", { level: 3, name: "数据导出" }).closest("article") as HTMLElement;
-    expect(within(exportCard).getByText(/导出立即执行，只读不改动库内数据/)).toBeInTheDocument();
-    const secrets = screen.getByRole("article", { name: "密钥与令牌" });
-    expect(within(secrets).getByText(/清除立即生效/)).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "备份" })).toHaveAttribute("title", "浏览器预览不能备份 / 恢复");
   });
 });
 
@@ -1518,11 +1468,10 @@ describe("SystemView · 文献库", () => {
     useField.setState(useField.getInitialState(), true);
   });
 
-  it("默认匿名，说明标题会发给文献服务，并链到申请页", () => {
+  it("默认匿名，悬停说明标题会发给文献服务，并链到申请页", () => {
     render(<SystemView />);
     expect(screen.getByRole("heading", { name: "文献库" })).toBeInTheDocument();
-    expect(screen.getByText(/论文标题和 DOI 会发送到这些服务/)).toBeInTheDocument();
-    expect(screen.getByText(/OpenAlex 会把请求日志保留 90 天/)).toBeInTheDocument();
+    expect(screen.getByTitle(/论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。/)).toBeInTheDocument();
     expect(screen.getAllByText("匿名").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByRole("button", { name: "openalex.org/settings/api" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "semanticscholar.org/product/api" })).toBeInTheDocument();
@@ -1602,19 +1551,18 @@ describe("自动补全开关与待处理篇数预览", () => {
     render(<SystemView />);
     const checkbox = await screen.findByRole("checkbox", { name: "自动补全旧论文" });
     expect(checkbox).toBeChecked();
-    const info = await screen.findByText(/当前待补全/);
+    const info = await screen.findByText(/待补全/);
     expect(info.textContent).toContain("3 篇");
 
     fireEvent.click(checkbox);
     expect(localStorage.getItem("paper-field.auto-backfill")).toBe("0");
-    expect(screen.getByText(/关闭后仍可单篇/)).toBeInTheDocument();
 
     fireEvent.click(checkbox);
     expect(localStorage.getItem("paper-field.auto-backfill")).toBeNull();
     listReady.mockRestore?.();
   });
 
-  it("篇数读不到时显示省略号占位，不阻塞开关", async () => {
+  it("篇数读不到时不显示篇数，不阻塞开关", async () => {
     localStorage.setItem("paper-field.auto-backfill", "0");
     const listReady = vi.spyOn(repo, "listReadyForMeta").mockRejectedValue(new Error("no engine"));
     useField.setState({
@@ -1627,8 +1575,7 @@ describe("自动补全开关与待处理篇数预览", () => {
     render(<SystemView />);
     const checkbox = await screen.findByRole("checkbox", { name: "自动补全旧论文" });
     expect(checkbox).not.toBeChecked();
-    const info = await screen.findByText(/当前待补全/);
-    expect(info.textContent).toContain("… 篇");
+    expect(screen.queryByText(/待补全/)).toBeNull();
     localStorage.removeItem("paper-field.auto-backfill");
     listReady.mockRestore?.();
   });

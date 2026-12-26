@@ -166,10 +166,6 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
     >
       <header className="ef-block-head">
         <h3>密钥与令牌</h3>
-        <p>
-          集中查看本机保存的全部密钥状态。桌面版保存在系统钥匙串，浏览器预览保存在本页
-          localStorage；清除立即生效，不影响其他设置。
-        </p>
       </header>
       <ul className="ef-secrets-list">
         {rows.map((row) => (
@@ -226,7 +222,7 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
             </Button>
           )
         ) : (
-          <span className="ef-secrets-empty">当前没有已保存的密钥与令牌。</span>
+          <span className="ef-secrets-empty">没有已保存的密钥</span>
         )}
         {message ? <span className={`ef-foot-msg is-${message.tone}`}>{message.text}</span> : null}
       </footer>

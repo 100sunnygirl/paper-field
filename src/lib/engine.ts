@@ -1,4 +1,5 @@
-import { runMigrations, SCHEMA_VERSION, tableExists, userVersion } from "./schema";
+import { captureProtectedSnapshot, verifyMigrationOutcome } from "./migrationGuard";
+import { MIGRATIONS, runMigrations, SCHEMA_VERSION, tableExists, userVersion, type MigrationDef } from "./schema";
 import { isTauri } from "./util";
 import type initSqlJsType from "sql.js";
 
@@ -20,6 +21,18 @@ export class ConflictError extends Error {
   }
 }
 
+/** 迁移执行失败或受保护论文指纹核对不通过；尽可能自动回退至升级前快照。 */
+export class MigrationGuardError extends Error {
+  constructor(
+    message: string,
+    readonly rolledBack: boolean,
+    readonly snapshotName: string | null = null,
+  ) {
+    super(message);
+    this.name = "MigrationGuardError";
+  }
+}
+
 export interface SqlEngine {
   /** 单条写入，自动提交；返回真实受影响行数。 */
   execute(sql: string, params?: unknown[]): Promise<number>;
@@ -28,6 +41,8 @@ export interface SqlEngine {
   batch(steps: BatchStep[]): Promise<number[]>;
   /** Consistent bytes of the current database, used to copy it aside before migrating. */
   snapshot?(): Uint8Array;
+  /** Replaces in-memory / IndexedDB state with a pre-migration snapshot on rollback. */
+  restoreSnapshot?(bytes: Uint8Array): Promise<void>;
   close?(): Promise<void>;
 }
 
@@ -89,6 +104,20 @@ export class SqlJsEngine implements SqlEngine {
 
   snapshot(): Uint8Array {
     return this.db.export();
+  }
+
+  async restoreSnapshot(bytes: Uint8Array): Promise<void> {
+    if (this.persistTimer !== null) {
+      window.clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    const Ctor = this.db.constructor as new (data?: ArrayLike<number>) => import("sql.js").Database;
+    const restored = new Ctor(bytes);
+    this.db.close();
+    this.db = restored;
+    if (this.options.persist && typeof indexedDB !== "undefined") {
+      await persistSqlJs(bytes);
+    }
   }
 
   async select<T>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -226,7 +255,11 @@ export function clearPremigrationBackup(): void {
   lastPremigrationBackup = null;
 }
 
-async function backupBeforeMigration(engine: SqlEngine): Promise<void> {
+async function backupBeforeMigration(
+  engine: SqlEngine,
+  fromVersion: number,
+  toVersion: number,
+): Promise<string | null> {
   if (engine.snapshot) {
     lastPremigrationBackup = engine.snapshot();
     if (!isTauri() && typeof indexedDB !== "undefined") {
@@ -235,20 +268,96 @@ async function backupBeforeMigration(engine: SqlEngine): Promise<void> {
       });
     }
   }
-  if (!isTauri()) return;
+  if (!isTauri()) return null;
   await engine.execute("PRAGMA wal_checkpoint(FULL)");
   const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("backup_database_file");
+  const name = await invoke<string>("backup_database_file", {
+    fromVersion,
+    toVersion,
+  });
+  return name || null;
 }
 
-export async function applySchema(engine: SqlEngine): Promise<void> {
-  await engine.execute("PRAGMA foreign_keys = ON");
-  const current = await userVersion(engine);
-  if (current >= SCHEMA_VERSION) return;
-  if (await tableExists(engine, "papers")) {
-    await backupBeforeMigration(engine);
+async function rollbackAfterMigrationFailure(
+  engine: SqlEngine,
+  snapshotBytes: Uint8Array | null,
+  snapshotName: string | null,
+): Promise<boolean> {
+  if (isTauri() && snapshotName) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke<string>("rollback_premigrate_database", { name: snapshotName });
+      return true;
+    } catch (err) {
+      console.error("Failed to roll back pre-migration snapshot", err);
+      return false;
+    }
   }
-  await runMigrations(engine, current);
+  if (snapshotBytes && engine.restoreSnapshot) {
+    try {
+      await engine.restoreSnapshot(snapshotBytes);
+      return true;
+    } catch (err) {
+      console.error("Failed to restore in-memory pre-migration snapshot", err);
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * 库的版本号比本应用认识的新：更新版本的 Paper Field 写过它（比如装回了旧安装包）。
+ * 旧版不认识新结构，照常读写可能写坏新版本的数据，所以在任何写入之前停下。
+ * 桌面端 db.rs 在交出连接池前已做同样的检查，这里兜住浏览器预览与测试引擎。
+ */
+export class NewerSchemaError extends Error {
+  constructor(readonly version: number) {
+    super(
+      `这个文库已由更新版本的 Paper Field 打开过（数据库版本 ${version}，本版本只认识到 ${SCHEMA_VERSION}）。` +
+        "为保护数据，本版本不会读写它。请安装最新版 Paper Field 后再打开，数据都还在。",
+    );
+    this.name = "NewerSchemaError";
+  }
+}
+
+export async function applySchema(
+  engine: SqlEngine,
+  options?: { migrations?: readonly MigrationDef[]; targetVersion?: number },
+): Promise<void> {
+  const targetVersion = options?.targetVersion ?? SCHEMA_VERSION;
+  const migrations = options?.migrations ?? MIGRATIONS;
+  const current = await userVersion(engine);
+  // 更新版本写过的库：在任何写入之前拒绝（连 PRAGMA foreign_keys 也排在它后面）。
+  if (current > Math.max(SCHEMA_VERSION, targetVersion)) throw new NewerSchemaError(current);
+  await engine.execute("PRAGMA foreign_keys = ON");
+  if (current >= targetVersion) return;
+
+  const hasExistingLibrary = await tableExists(engine, "papers");
+  const before = hasExistingLibrary ? await captureProtectedSnapshot(engine) : new Map();
+  const snapshotName = hasExistingLibrary ? await backupBeforeMigration(engine, current, targetVersion) : null;
+  const snapshotBytes = hasExistingLibrary ? lastPremigrationBackup : null;
+
+  try {
+    await runMigrations(engine, current, migrations);
+    if (hasExistingLibrary) {
+      await verifyMigrationOutcome(engine, before);
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    const rolledBack = hasExistingLibrary
+      ? await rollbackAfterMigrationFailure(engine, snapshotBytes, snapshotName)
+      : false;
+    const statusNote = hasExistingLibrary
+      ? rolledBack
+        ? `已自动回退至升级前快照${snapshotName ? `（${snapshotName}）` : ""}，原阅读记录完好无损。`
+        : "自动回退未能完成，升级前快照仍保留在应用数据目录中。"
+      : "";
+    throw new MigrationGuardError(
+      `数据库升级未通过安全校验：${reason}${statusNote ? ` ${statusNote}` : ""}`,
+      rolledBack,
+      snapshotName,
+    );
+  }
 }
 
 export type RestoreStatus =

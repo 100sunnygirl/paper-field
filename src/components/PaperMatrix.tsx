@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
 import { MINERU_STATUS_LABELS, READING_STATUS_LABELS, type FieldSource, type PaperListItem } from "../lib/types";
-import { pad2 } from "../lib/util";
 import { hasDraft as paperHasDraft, useField } from "../store";
 import { Icon } from "./ui";
 
@@ -83,19 +82,22 @@ export function PaperRow({
       role={batch ? "checkbox" : undefined}
       aria-checked={batch ? checked : undefined}
       aria-current={!batch && selected ? "true" : undefined}
+      title={english || undefined}
     >
       <div className="ef-row-top">
-        {batch ? <CheckSquare on={checked} /> : <span className="ef-row-index mono">{pad2(index + 1)}</span>}
+        {batch ? <CheckSquare on={checked} /> : null}
+        <h3>{title}</h3>
         <span className={`ef-row-status is-${paper.readingStatus}`}>
           {paper.readingStatus === "read" ? <Icon name="check" /> : null}
           {READING_STATUS_LABELS[paper.readingStatus]}
         </span>
       </div>
-      <h3>{title}</h3>
-      {english ? <p className="ef-row-en">{english}</p> : null}
       <div className="ef-row-meta">
-        <span>{[paper.venue, paper.year].filter(Boolean).join(" · ") || "会议 / 期刊待补充"}</span>
-        <span>{paper.firstAuthor || "作者待补充"}</span>
+        <span>
+          {[paper.firstAuthor || "作者待补充", [paper.venue, paper.year].filter(Boolean).join(" ")]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
         {paper.mineruStatus && paper.mineruStatus !== "done" ? (
           <span>{MINERU_STATUS_LABELS[paper.mineruStatus]}</span>
         ) : null}

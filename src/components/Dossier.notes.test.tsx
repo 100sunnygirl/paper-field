@@ -215,7 +215,7 @@ describe("ReadingStage · 笔记块折叠与显示顺序（本机记忆）", () 
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "折叠总结" }));
     expect(document.querySelector("#note-summary .ef-note-text")).toBeNull();
-    expect(document.querySelector("#note-summary .ef-note-collapsed-hint")?.textContent).toContain("字 · 已折叠");
+    expect(document.querySelector("#note-summary .ef-note-collapsed-hint")?.textContent).toBe("6 字");
     const saved = JSON.parse(localStorage.getItem("paper-field.note-layout")!);
     expect(saved.collapsed.summary).toBe(true);
     // 再点展开恢复
@@ -224,16 +224,14 @@ describe("ReadingStage · 笔记块折叠与显示顺序（本机记忆）", () 
     expect(JSON.parse(localStorage.getItem("paper-field.note-layout")!).collapsed.summary).toBe(false);
   });
 
-  it("上移 / 下移调整显示顺序：正文、序号与本页目录同步，本机记住", () => {
+  it("上移 / 下移调整显示顺序：正文与本页目录同步，本机记住", () => {
     useField.setState({ mode: "field", paper: paper({ summary: "内容" }), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "上移亮点" }));
     expect(noteHeadingTexts()).toEqual(["亮点", "总结", "不足", "启示", "备注"]);
-    // 序号跟随新位置：亮点变 01
-    expect(document.querySelector("#note-highlights .ef-note-number")?.textContent).toBe("01");
     // 本页目录同步新顺序
     const toc = document.querySelector('.ef-toc a[href="#note-highlights"]')!;
-    expect(toc.querySelector(".mono")?.textContent).toBe("01");
+    expect(toc.parentElement?.querySelector('a[href="#note-highlights"], a[href="#note-summary"]')).toBe(toc);
     expect(JSON.parse(localStorage.getItem("paper-field.note-layout")!).order[0]).toBe("highlights");
     // 首块的上移禁用
     expect(screen.getByRole("button", { name: "上移亮点" })).toBeDisabled();
