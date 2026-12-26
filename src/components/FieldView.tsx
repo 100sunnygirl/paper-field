@@ -407,6 +407,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const clearRestoredSearchHint = useField((s) => s.clearRestoredSearchHint);
   const restoreListTop = useField((s) => s.restoreListTop);
   const clearRestoreListTop = useField((s) => s.clearRestoreListTop);
+  const revealPaperId = useField((s) => s.revealPaperId);
+  const clearRevealPaper = useField((s) => s.clearRevealPaper);
   const [censusEpoch, setCensusEpoch] = useState(0);
   // 列表挂载后应用一次「回到上次位置」：ref 兜住滚动容器，双 rAF 等列表行渲染完成。
   const listWrapRef = useRef<HTMLDivElement | null>(null);
@@ -422,6 +424,13 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       }),
     );
   }, [restoreListTop, clearRestoreListTop]);
+
+  // ↑↓ 选中的论文滚进可视区；已经看得见就不动。连按时要跟手，所以不做平滑滚动。
+  useEffect(() => {
+    if (!revealPaperId) return;
+    listWrapRef.current?.querySelector('.ef-paper-list [aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+    clearRevealPaper();
+  }, [revealPaperId, clearRevealPaper]);
 
   // 阅读成果统计卡：本机可安静关闭（关闭后不再出现）。
   const [statsDismissed, setStatsDismissed] = useState(() => isArchiveStatsDismissed());

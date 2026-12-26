@@ -298,6 +298,20 @@ async function scrollAreas(page, capture) {
   });
   await page.mouse.wheel(0, -20000);
 
+  // ↑↓ 选到列表外的论文时，列表跟过去。
+  const selectedInView = () =>
+    page.waitForFunction(() => {
+      const view = document.querySelector(".ef-paper-list").getBoundingClientRect();
+      const row = document.querySelector('.ef-paper-list [aria-current="true"]')?.getBoundingClientRect();
+      return row && row.top >= view.top && row.bottom <= view.bottom;
+    });
+  for (let i = 0; i < 16; i += 1) await page.keyboard.press("ArrowDown");
+  await selectedInView();
+  if (!(await list.evaluate((el) => el.scrollTop))) throw new Error("16 presses of ArrowDown never scrolled the list");
+  for (let i = 0; i < 16; i += 1) await page.keyboard.press("ArrowUp");
+  await selectedInView();
+  await page.mouse.wheel(0, -20000);
+
   await list.getByRole("button", { name: new RegExp(title) }).click();
   await page.getByRole("heading", { name: title, level: 1 }).waitFor();
   await page.locator("#fulltext > summary").click();
@@ -386,7 +400,7 @@ export const journeys = [
   {
     name: "scroll-areas",
     entry: "阅读 → 滚动论文列表 → 打开长文 → 展开解析全文 → 检索全文",
-    proves: "列表能滚到底且不丢宽度，宽表横向滚动，轨道上的命中与小节可指可点",
+    proves: "列表能滚到底、不丢宽度、跟随 ↑↓ 选中，宽表横向滚动，轨道上的命中与小节可指可点",
     sources: ["src/components/ScrollArea.tsx", "src/lib/scrollTrack.ts", "src/lib/fulltextTrack.ts"],
     run: scrollAreas,
   },

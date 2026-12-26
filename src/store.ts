@@ -370,7 +370,10 @@ interface FieldState {
   clearRestoredSearchHint: () => void;
   /** 待恢复的列表滚动位置（FieldView 应用后清空）。 */
   restoreListTop: { domainId: string; top: number } | null;
+  /** ↑↓ 刚选中的论文：列表把它滚进可视区后清掉。点选与切领域不设，免得盖掉恢复的列表位置。 */
+  revealPaperId: string | null;
   clearRestoreListTop: () => void;
+  clearRevealPaper: () => void;
   /** 打开作业面板并高亮指定作业卡（入库页作业行入口）。 */
   highlightJob: (jobId: string) => void;
   /**
@@ -817,6 +820,7 @@ export const useField = create<FieldState>((set, get) => ({
   readPulse: 0,
   restoredSearchFor: null,
   restoreListTop: null,
+  revealPaperId: null,
   systemFocus: null,
   settingsLeaveGuard: null,
   pendingMode: null,
@@ -865,6 +869,7 @@ export const useField = create<FieldState>((set, get) => ({
   clearRestoredSearchHint: () => set({ restoredSearchFor: null }),
 
   clearRestoreListTop: () => set({ restoreListTop: null }),
+  clearRevealPaper: () => set({ revealPaperId: null }),
 
   openSystemCard: (anchor) => {
     const state = get();
@@ -3549,7 +3554,9 @@ export const useField = create<FieldState>((set, get) => ({
           : list.length - 1
         : Math.min(list.length - 1, Math.max(0, idx + delta));
     const next = list[index];
-    if (next) await get().selectPaper(next.id);
+    if (!next) return;
+    set({ revealPaperId: next.id });
+    await get().selectPaper(next.id);
   },
 }));
 

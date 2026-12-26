@@ -1007,6 +1007,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-paper-list {
   overflow: auto;
+  /* ↑↓ 选中的行滚进来时，不贴着边。 */
+  scroll-padding-block: var(--pf-space-2);
   padding: 0 calc(var(--pf-nav-inset) - var(--pf-row-pad)) var(--pf-space-3);
 }
 /* 滚动条占 16px 热区：行底色让出 4px，行内右侧少留 4px，文字仍对齐同一条右线。 */
