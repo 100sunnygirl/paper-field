@@ -909,7 +909,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </button>
             <button
               type="button"
-              className="ef-funnel-error"
+              className={failedParseCount ? "ef-funnel-error" : undefined}
               onClick={() => setIntakeStage("error")}
               title="只看解析失败的论文"
             >
@@ -1296,17 +1296,19 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               {intake.some((p) => !p.mineruProvider) ? <option value="__none__">未记录来源</option> : null}
             </select>
           </label>
-          <div className="ef-tool-actions">
-            <Button
-              type="button"
-              size="sm"
-              variant="text"
-              title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
-              onClick={() => setIntakeView(DEFAULT_INTAKE_VIEW)}
-            >
-              清空条件
-            </Button>
-          </div>
+          {intakeView.domainId || intakeView.period !== "all" || intakeView.provider ? (
+            <div className="ef-tool-actions">
+              <Button
+                type="button"
+                size="sm"
+                variant="text"
+                title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
+                onClick={() => setIntakeView(DEFAULT_INTAKE_VIEW)}
+              >
+                清空条件
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

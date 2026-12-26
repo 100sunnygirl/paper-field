@@ -2241,7 +2241,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
         </span>
       </div>
 
-      <div className="ef-provider-grid">
+      <div className="ef-provider-grid is-sources">
         <section
           className={`ef-provider-card${localEnabled ? "" : " is-off"}${effective === "local" ? " is-active" : ""}`}
           aria-label="本地 CLI"

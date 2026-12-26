@@ -52,7 +52,7 @@
   font-size: var(--pf-fs-tag);
 }
 .mp-host .mp-pill:hover:not(:disabled) {
-  background: var(--pf-ink-3);
+  background: var(--pf-ink-2);
 }
 .mp-panel {
   position: fixed;

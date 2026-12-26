@@ -749,12 +749,14 @@ try {
           aria-invalid={titleMissing || undefined}
         />
       </Field>
-      <Field label="arXiv ID">
-        <input value={arxivId} onChange={(e) => setArxivId(e.target.value)} placeholder="1706.03762" />
-      </Field>
-      <Field label="DOI">
-        <input value={doi} onChange={(e) => setDoi(e.target.value)} placeholder="10.1038/…" />
-      </Field>
+      <div className="ef-field-grid">
+        <Field label="arXiv ID">
+          <input value={arxivId} onChange={(e) => setArxivId(e.target.value)} placeholder="1706.03762" />
+        </Field>
+        <Field label="DOI">
+          <input value={doi} onChange={(e) => setDoi(e.target.value)} placeholder="10.1038/…" />
+        </Field>
+      </div>
       {isTauri() ? (
         <Field label="本地 PDF">
           <div className="ef-import-actions is-inline">
@@ -2774,29 +2776,33 @@ function MetaEditor({
       <Field label="摘要">
         <textarea value={draft.abstract} onChange={(e) => edit("abstract", e.target.value)} />
       </Field>
-      <Field label="年份" group>
-        <input
-          ref={yearInputRef}
-          value={draft.year}
-          onChange={(e) => edit("year", e.target.value)}
-          inputMode="numeric"
-          aria-invalid={yearInvalid || undefined}
-        />
-      </Field>
+      <div className="ef-field-grid is-group">
+        <Field label="年份">
+          <input
+            ref={yearInputRef}
+            value={draft.year}
+            onChange={(e) => edit("year", e.target.value)}
+            inputMode="numeric"
+            aria-invalid={yearInvalid || undefined}
+          />
+        </Field>
+        <Field label="会议 / 期刊">
+          <input value={draft.venue} onChange={(e) => edit("venue", e.target.value)} />
+        </Field>
+      </div>
       {yearInvalid ? (
         <p ref={section} className="ef-error ef-field-error">
           年份需为数字，例如 2024。当前输入不会被保存。
         </p>
       ) : null}
-      <Field label="会议 / 期刊">
-        <input value={draft.venue} onChange={(e) => edit("venue", e.target.value)} />
-      </Field>
-      <Field label="DOI" group>
-        <input value={draft.doi} onChange={(e) => edit("doi", e.target.value)} />
-      </Field>
-      <Field label="arXiv">
-        <input value={draft.arxivId} onChange={(e) => edit("arxivId", e.target.value)} />
-      </Field>
+      <div className="ef-field-grid">
+        <Field label="DOI">
+          <input value={draft.doi} onChange={(e) => edit("doi", e.target.value)} />
+        </Field>
+        <Field label="arXiv">
+          <input value={draft.arxivId} onChange={(e) => edit("arxivId", e.target.value)} />
+        </Field>
+      </div>
       <Field label="本地 PDF" group>
         <input value={paper.pdfPath ?? "尚未关联本地 PDF"} readOnly title={paper.pdfPath ?? undefined} />
       </Field>
@@ -2812,12 +2818,14 @@ function MetaEditor({
       <Field label="公开 PDF 链接">
         <input value={draft.pdfUrl} onChange={(e) => edit("pdfUrl", e.target.value)} />
       </Field>
-      <Field label="代码仓库">
-        <input value={draft.codeUrl} onChange={(e) => edit("codeUrl", e.target.value)} />
-      </Field>
-      <Field label="项目主页">
-        <input value={draft.projectPage} onChange={(e) => edit("projectPage", e.target.value)} />
-      </Field>
+      <div className="ef-field-grid">
+        <Field label="代码仓库">
+          <input value={draft.codeUrl} onChange={(e) => edit("codeUrl", e.target.value)} />
+        </Field>
+        <Field label="项目主页">
+          <input value={draft.projectPage} onChange={(e) => edit("projectPage", e.target.value)} />
+        </Field>
+      </div>
       <Field label="标签" group>
         <input value={draft.tags} onChange={(e) => edit("tags", e.target.value)} />
       </Field>
