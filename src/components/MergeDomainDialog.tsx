@@ -75,6 +75,7 @@ export function MergeDomainDialog() {
             取消
           </Button>
           <Button
+            busy={busy}
             type="button"
             variant="primary"
             disabled={!ready}

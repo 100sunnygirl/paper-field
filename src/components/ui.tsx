@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
+import { anchorDialog, easeHeight, easeWidth, useSteadyLabel } from "../lib/steady";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
 
@@ -76,17 +77,22 @@ export function Button({
   variant = "secondary",
   size = "md",
   className = "",
+  busy = false,
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** 忙碌：保持按下时的宽高，文案换成居中的转圈；传入的「…中」文案仍是可访问名称。 */
+  busy?: boolean;
 }) {
-  const cls = ["ef-btn", `ef-btn-${variant}`, size === "sm" ? "ef-btn-sm" : "", className]
+  const ref = useRef<HTMLButtonElement>(null);
+  useSteadyLabel(ref, busy);
+  const cls = ["ef-btn", `ef-btn-${variant}`, size === "sm" ? "ef-btn-sm" : "", busy ? "is-busy" : "", className]
     .filter(Boolean)
     .join(" ");
   return (
-    <button className={cls} {...props}>
+    <button ref={ref} className={cls} aria-busy={busy || undefined} {...props}>
       {children}
     </button>
   );
@@ -109,6 +115,27 @@ export function ButtonLink({
     <a className={cls} {...props}>
       {children}
     </a>
+  );
+}
+
+/**
+ * 会出现又消失的一块内容外面的常驻容器：里面有没有东西、东西多高，变化都缓动，
+ * 下面的内容滑过去而不是跳过去。换论文这类整块更换用 key 标出，换了就直接落位。
+ */
+export function Ease({ className = "", children }: { className?: string; children?: ReactNode }) {
+  return (
+    <div ref={easeHeight} className={`ef-ease ${className}`.trim()}>
+      {children}
+    </div>
+  );
+}
+
+/** Ease 的行内版：一行里会出现又消失的一项，宽度变化缓动，旁边的滑过去。用在 gap 为 8px 的行里。 */
+export function EaseInline({ className = "", children }: { className?: string; children?: ReactNode }) {
+  return (
+    <span ref={easeWidth} className={`ef-ease-inline ${className}`.trim()}>
+      {children}
+    </span>
   );
 }
 
@@ -202,6 +229,9 @@ export function Dialog({
     };
   }, [open]);
 
+  // 打开时居中；之后顶边不动，内容增减时高度缓动（见 anchorDialog）。
+  useLayoutEffect(() => (open ? anchorDialog(panelRef.current) : undefined), [open]);
+
   if (!open) return null;
   return (
     <div
@@ -230,7 +260,7 @@ export function Dialog({
           </Button>
         </header>
         <div className="ef-dialog-body">{children}</div>
-        {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        {footer ? <footer ref={easeHeight} className="ef-dialog-foot">{footer}</footer> : null}
       </div>
     </div>
   );

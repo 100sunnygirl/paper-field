@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { MINERU_STATUS_LABELS, READING_STATUS_LABELS, type FieldSource, type PaperListItem } from "../lib/types";
 import { hasDraft as paperHasDraft, useField } from "../store";
+import { easeHeight } from "../lib/steady";
 import { Icon } from "./ui";
 
 /** 批量模式与「全选」共用的复选方块：行首替代序号出现，视觉与状态徽标同源。 */
@@ -73,6 +74,7 @@ export function PaperRow({
     .join(" ");
   const row = (
     <button
+      ref={easeHeight}
       type="button"
       className={className}
       /* --pf-i drives .pf-stagger's per-row delay; capped at 12 inside the
@@ -85,14 +87,15 @@ export function PaperRow({
       title={english || undefined}
     >
       <div className="ef-row-top">
-        {batch ? <CheckSquare on={checked} /> : null}
+        {/* 复选框的位置一直在（平时宽 0），进出批量模式时标题滑过去。 */}
+        <span className={`ef-row-check-slot${batch ? " is-open" : ""}`}>{batch ? <CheckSquare on={checked} /> : null}</span>
         <h3>{title}</h3>
         <span className={`ef-row-status is-${paper.readingStatus}`}>
           {paper.readingStatus === "read" ? <Icon name="check" /> : null}
           {READING_STATUS_LABELS[paper.readingStatus]}
         </span>
       </div>
-      <div className="ef-row-meta">
+      <div className={`ef-row-meta${hasDraft ? " has-draft" : ""}`}>
         <span>
           {[paper.firstAuthor || "作者待补充", [paper.venue, paper.year].filter(Boolean).join(" ")]
             .filter(Boolean)
@@ -111,7 +114,7 @@ export function PaperRow({
   const titlePending = titleStillFromFile(paper.fieldSources);
   if (batch || (!extra && !titlePending)) return row;
   return (
-    <div className="ef-row-shell">
+    <div ref={easeHeight} className="ef-row-shell">
       {row}
       {titlePending ? (
         <div className="ef-row-extra">

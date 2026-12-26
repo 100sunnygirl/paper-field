@@ -76,7 +76,7 @@ export function AiDiffDialog() {
             关闭
           </Button>
           {record ? (
-            <Button type="button" variant="danger" disabled={busy} onClick={() => void undo()}>
+            <Button busy={busy} type="button" variant="danger" disabled={busy} onClick={() => void undo()}>
               {busy ? "撤销中…" : "撤销本次 AI 写入"}
             </Button>
           ) : null}
@@ -202,7 +202,7 @@ export function MetaPreviewDialog() {
           <Button type="button" onClick={dismissMetaPreview}>
             不写入
           </Button>
-          <Button type="button" variant="primary" disabled={busy || !metaPreview.changes.length} onClick={() => void apply()}>
+          <Button busy={busy} type="button" variant="primary" disabled={busy || !metaPreview.changes.length} onClick={() => void apply()}>
             {busy ? "写入中…" : `写入 ${metaPreview.changes.length} 项`}
           </Button>
         </>
@@ -291,6 +291,7 @@ export function NotePreviewDialog() {
             全部放弃
           </Button>
           <Button
+            busy={busy}
             type="button"
             variant="primary"
             disabled={busy || !checked.size}

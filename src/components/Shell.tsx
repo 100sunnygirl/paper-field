@@ -13,7 +13,8 @@ import {
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { useUnreadNotices } from "./Notices";
-import { Icon } from "./ui";
+import { easeWidth } from "../lib/steady";
+import { EaseInline, Icon } from "./ui";
 import { useReadPulse } from "./useReadPulse";
 
 const MODE_ICONS: Record<AppMode, "grid" | "archive" | "inbox" | "settings"> = {
@@ -116,22 +117,26 @@ function JobsToggle() {
         title={`作业面板（${shortcut("J")}）`}
         onClick={() => setJobsOpen(!jobsOpen)}
       >
-        {running ? <i className="ef-pulse" aria-hidden="true" /> : null}
-        <span>{label}</span>
-        {batch ? (
-          <>
-            <span className="ef-status-sep" aria-hidden="true">·</span>
-            <span>
-              {batch.label} <b>{batch.processed}</b>/{batch.total}
-            </span>
-            <span
-              className="ef-status-meter"
-              aria-hidden="true"
-              style={{ "--pf-meter": `${batch.percent}%` } as CSSProperties}
-            />
-          </>
-        ) : null}
-        {unread ? <NoticeCount count={unread} /> : null}
+        <span ref={easeWidth} className="ef-status-label">
+          {running ? <i className="ef-pulse" aria-hidden="true" /> : null}
+          <span>{label}</span>
+        </span>
+        <EaseInline>
+          {batch ? (
+            <>
+              <span className="ef-status-sep" aria-hidden="true">·</span>
+              <span>
+                {batch.label} <b>{batch.processed}</b>/{batch.total}
+              </span>
+              <span
+                className="ef-status-meter"
+                aria-hidden="true"
+                style={{ "--pf-meter": `${batch.percent}%` } as CSSProperties}
+              />
+            </>
+          ) : null}
+        </EaseInline>
+        <EaseInline>{unread ? <NoticeCount count={unread} /> : null}</EaseInline>
         <Icon name={jobsOpen ? "down" : "up"} />
       </button>
     </span>
@@ -157,9 +162,10 @@ export function DraftsEntry() {
   useEffect(() => {
     if (open && !count) setOpen(false);
   }, [open, count]);
-  if (!count) return null;
+  // 容器常驻（没有草稿时宽 0）：入口出现 / 收起时右侧条目滑过去。
   return (
-    <span className={`ef-status-drafts${open ? " is-open" : ""}`}>
+    <span ref={easeWidth} className={`ef-status-drafts${open ? " is-open" : ""}`}>
+      {count ? (
       <button
         id="drafts-toggle"
         type="button"
@@ -173,7 +179,8 @@ export function DraftsEntry() {
         </span>
         <Icon name={open ? "down" : "up"} />
       </button>
-      {open ? <DraftsPanel onClose={() => setOpen(false)} /> : null}
+      ) : null}
+      {open && count ? <DraftsPanel onClose={() => setOpen(false)} /> : null}
     </span>
   );
 }
@@ -289,11 +296,19 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                     {meta.title}
                   </button>
                 ) : (
-                  <span className="ef-drafts-paper is-missing">论文已不存在（草稿残留）</span>
+                  // undefined = 标题还没读到（占着同一行），null = 论文确实不在了。
+                  <span className="ef-drafts-paper is-missing">
+                    {meta === undefined ? "…" : "论文已不存在（草稿残留）"}
+                  </span>
                 )}
                 <span className="ef-drafts-block-count mono">{blocks.length} 块</span>
-                {meta ? (
-                  <button type="button" className="ef-drafts-group-save" onClick={() => void saveAllNoteDrafts(paperId)}>
+                {meta !== null ? (
+                  <button
+                    type="button"
+                    className="ef-drafts-group-save"
+                    disabled={!meta}
+                    onClick={() => void saveAllNoteDrafts(paperId)}
+                  >
                     保存本篇
                   </button>
                 ) : null}
@@ -311,9 +326,10 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                         {chars.length > DRAFT_PREVIEW_CHARS ? "…" : ""}
                       </span>
                       <span className="ef-drafts-row-actions">
-                        {meta ? (
+                        {meta !== null ? (
                           <button
                             type="button"
+                            disabled={!meta}
                             aria-label={`保存${NOTE_LABELS[kind].zh}草稿`}
                             title="保存这块草稿"
                             onClick={() => void saveNote(paperId, kind, value)}
@@ -361,18 +377,24 @@ export function StatusStrip() {
           ? "MinerU 不可用，可到设置页查看原因"
           : "MinerU：尚未探测"
         : "MinerU 未配置";
+  // 计数按总数的位数留宽：1 → 10 时后面的条目不动。
+  const digits = { minWidth: `${Math.max(2, String(stats.total).length)}ch` };
   return (
     <footer className="ef-status">
-      <span>
-        已读 <b className={readPulse ? "is-read-pulse" : ""}>{stats.read}</b> / {stats.total}
+      <span ref={easeWidth}>
+        已读{" "}
+        <b className={readPulse ? "is-read-pulse" : ""} style={digits}>
+          {stats.read}
+        </b>{" "}
+        / {stats.total}
       </span>
-      <span className="ok">
-        开源 <b>{stats.openSource}</b>
+      <span ref={easeWidth} className="ok">
+        开源 <b style={digits}>{stats.openSource}</b>
       </span>
       <JobsToggle />
       <DraftsEntry />
-      <span>{hasUsableProvider(settings) ? "AI 服务已配置" : "尚未配置 AI 服务"}</span>
-      <span>{mineruLabel}</span>
+      <span ref={easeWidth}>{hasUsableProvider(settings) ? "AI 服务已配置" : "尚未配置 AI 服务"}</span>
+      <span ref={easeWidth}>{mineruLabel}</span>
       <span className="right">
         <span className="mono">{shortcut("K")}</span> 搜索
       </span>

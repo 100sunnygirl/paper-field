@@ -3,7 +3,7 @@ import { repo } from "../lib/repo";
 import { READING_STATUS_LABELS, type PaperListItem } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
-import { Icon } from "./ui";
+import { Ease, Icon } from "./ui";
 
 /** 搜索范围的本机偏好：domain = 只过滤当前领域列表；all = 额外跨领域检索（下拉）。 */
 const SEARCH_SCOPE_KEY = "paper-field.search-scope";
@@ -95,41 +95,45 @@ export function PaperSearch() {
           title="按标题、作者、标签或 DOI 搜索；支持 tag:/domain:/year: 前缀（如 tag:rlhf year:2024）；范围可切换当前领域 / 全部领域"
           aria-label="搜索论文"
         />
-        {search ? (
-          <button
-            type="button"
-            className="ef-search-clear"
-            aria-label="清空搜索"
-            title="清空搜索"
-            onClick={() => void setSearch("")}
-          >
-            <Icon name="close" />
-          </button>
-        ) : (
-          <kbd>{shortcut("K")}</kbd>
-        )}
+        {/* 快捷键提示与清空按钮共用一格：输入框宽度不变。 */}
+        <span className="ef-search-end">
+          <kbd style={search ? { visibility: "hidden" } : undefined}>{shortcut("K")}</kbd>
+          {search ? (
+            <button
+              type="button"
+              className="ef-search-clear"
+              aria-label="清空搜索"
+              title="清空搜索"
+              onClick={() => void setSearch("")}
+            >
+              <Icon name="close" />
+            </button>
+          ) : null}
+        </span>
       </label>
       {/* 范围显式化：当前领域只过滤下方列表；全部领域额外在下拉里跨领域检索。 */}
-      {query ? (
-        <div className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
-          <button
-            type="button"
-            aria-pressed={scope === "domain"}
-            title="只过滤下方当前领域的论文列表"
-            onClick={() => chooseScope("domain")}
-          >
-            当前领域
-          </button>
-          <button
-            type="button"
-            aria-pressed={scope === "all"}
-            title="同时在全部领域检索，结果列在下拉里，点选跳转"
-            onClick={() => chooseScope("all")}
-          >
-            全部领域
-          </button>
-        </div>
-      ) : null}
+      <Ease>
+        {query ? (
+          <div className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
+            <button
+              type="button"
+              aria-pressed={scope === "domain"}
+              title="只过滤下方当前领域的论文列表"
+              onClick={() => chooseScope("domain")}
+            >
+              当前领域
+            </button>
+            <button
+              type="button"
+              aria-pressed={scope === "all"}
+              title="同时在全部领域检索，结果列在下拉里，点选跳转"
+              onClick={() => chooseScope("all")}
+            >
+              全部领域
+            </button>
+          </div>
+        ) : null}
+      </Ease>
       {scopeOpen && query ? (
         <div className="ef-search-scope" aria-label="跨领域搜索结果">
           <div className="ef-search-scope-head">

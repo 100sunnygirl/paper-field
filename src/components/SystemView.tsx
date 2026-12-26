@@ -44,7 +44,8 @@ import { DomainTrashCard } from "./DomainTrashCard";
 import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
-import { Button, Dialog, Field, Icon } from "./ui";
+import { easeHeight, easeWidth } from "../lib/steady";
+import { Button, Dialog, Ease, EaseInline, Field, Icon } from "./ui";
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -596,35 +597,37 @@ function ExportBlock({ focused }: { focused: boolean }) {
           </select>
         </Field>
       </div>
-      {isBibtex ? null : (
-        <fieldset className="ef-export-content">
-          <legend>导出内容</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.notes}
-              onChange={(e) => setInclude((prev) => ({ ...prev, notes: e.target.checked }))}
-            />
-            现场笔记
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.abstract}
-              onChange={(e) => setInclude((prev) => ({ ...prev, abstract: e.target.checked }))}
-            />
-            摘要
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.parsedText}
-              onChange={(e) => setInclude((prev) => ({ ...prev, parsedText: e.target.checked }))}
-            />
-            解析全文
-          </label>
-        </fieldset>
-      )}
+      <Ease>
+        {isBibtex ? null : (
+          <fieldset className="ef-export-content">
+            <legend>导出内容</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={include.notes}
+                onChange={(e) => setInclude((prev) => ({ ...prev, notes: e.target.checked }))}
+              />
+              现场笔记
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={include.abstract}
+                onChange={(e) => setInclude((prev) => ({ ...prev, abstract: e.target.checked }))}
+              />
+              摘要
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={include.parsedText}
+                onChange={(e) => setInclude((prev) => ({ ...prev, parsedText: e.target.checked }))}
+              />
+              解析全文
+            </label>
+          </fieldset>
+        )}
+      </Ease>
       <div className="ef-block-foot">
         <Button
           type="button"
@@ -811,31 +814,33 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
           </li>
         ))}
       </ul>
-      {capturing ? (
-        <p className="ef-kbd-capture" role="status">
-          正在为「{actionLabel[capturing]}」改键：按住 ⌘/Ctrl 再按一个字母或数字键；Esc 取消。
-        </p>
-      ) : null}
-      {bindingError ? (
-        <p className="ef-probe-line is-error" role="alert">
-          {bindingError}
-        </p>
-      ) : null}
-      {hasCustom ? (
-        <p className="ef-kbd-note">
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              resetKeymap();
-              setMap({ ...currentKeymap() });
-              setBindingError(null);
-            }}
-          >
-            恢复默认
-          </Button>
-        </p>
-      ) : null}
+      <Ease>
+        {capturing ? (
+          <p className="ef-kbd-capture" role="status">
+            正在为「{actionLabel[capturing]}」改键：按住 ⌘/Ctrl 再按一个字母或数字键；Esc 取消。
+          </p>
+        ) : null}
+        {bindingError ? (
+          <p className="ef-probe-line is-error" role="alert">
+            {bindingError}
+          </p>
+        ) : null}
+        {hasCustom ? (
+          <p className="ef-kbd-note">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                resetKeymap();
+                setMap({ ...currentKeymap() });
+                setBindingError(null);
+              }}
+            >
+              恢复默认
+            </Button>
+          </p>
+        ) : null}
+      </Ease>
     </article>
   );
 }
@@ -903,6 +908,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
       </p>
       <div className="ef-ai-buttons">
         <Button
+          busy={run.phase === "running"}
           type="button"
           disabled={browserPreview || run.phase === "running"}
           title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
@@ -919,29 +925,31 @@ function BackupBlock({ focused }: { focused: boolean }) {
           恢复
         </Button>
       </div>
-      {run.phase === "failed" ? (
-        <p className="ef-probe-line is-error" role="alert">
-          备份没有完成：{run.reason}
-        </p>
-      ) : null}
-      {confirming ? (
-        <div className="ef-ai-buttons">
-          <p>恢复会替换当前文库。当前数据库会先复制一份。</p>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => {
-              setConfirming(false);
-              void restore();
-            }}
-          >
-            确认恢复
-          </Button>
-          <Button type="button" onClick={() => setConfirming(false)}>
-            取消
-          </Button>
-        </div>
-      ) : null}
+      <Ease>
+        {run.phase === "failed" ? (
+          <p className="ef-probe-line is-error" role="alert">
+            备份没有完成：{run.reason}
+          </p>
+        ) : null}
+        {confirming ? (
+          <div className="ef-ai-buttons">
+            <p>恢复会替换当前文库。当前数据库会先复制一份。</p>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                setConfirming(false);
+                void restore();
+              }}
+            >
+              确认恢复
+            </Button>
+            <Button type="button" onClick={() => setConfirming(false)}>
+              取消
+            </Button>
+          </div>
+        ) : null}
+      </Ease>
       <PremigrateList />
       <PreRestoreList />
       <DomainTrashCard />
@@ -1287,157 +1295,166 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         )}
       </div>
 
-      <div className="ef-provider-grid">
-        {rows.map((row, index) => {
-          const active = firstUsable?.id === row.id;
-          const preset = presetById(row.presetId);
-          // 模型候选 = 拉取列表 ∪ 预设推荐（去重，拉取的在前列出）。
-          const modelOptions = [...new Set([...(fetchedModels[row.id] ?? []), ...(preset?.models ?? [])])];
-          return (
-            <section
-              key={row.id}
-              className={`ef-provider-card${row.enabled ? "" : " is-off"}${active ? " is-active" : ""}`}
-              aria-label={row.label}
-            >
-              <header>
-                <label className="ef-provider-toggle">
-                  <input
-                    type="checkbox"
-                    checked={row.enabled}
-                    onChange={(e) => updateRow(row.id, { enabled: e.target.checked })}
-                  />
-                  <strong>{row.label}</strong>
-                </label>
-                {active ? <span className="ef-active-badge">生效中</span> : null}
-                <span className="ef-provider-tools">
-                  <button
+      <Ease>
+        <div className="ef-provider-grid">
+          {rows.map((row, index) => {
+            const active = firstUsable?.id === row.id;
+            const preset = presetById(row.presetId);
+            // 模型候选 = 拉取列表 ∪ 预设推荐（去重，拉取的在前列出）。
+            const modelOptions = [...new Set([...(fetchedModels[row.id] ?? []), ...(preset?.models ?? [])])];
+            return (
+              <section
+                key={row.id}
+                className={`ef-provider-card${row.enabled ? "" : " is-off"}${active ? " is-active" : ""}`}
+                aria-label={row.label}
+              >
+                <header>
+                  <label className="ef-provider-toggle">
+                    <input
+                      type="checkbox"
+                      checked={row.enabled}
+                      onChange={(e) => updateRow(row.id, { enabled: e.target.checked })}
+                    />
+                    <strong>{row.label}</strong>
+                  </label>
+                  {active ? <span className="ef-active-badge">生效中</span> : null}
+                  <span className="ef-provider-tools">
+                    <button
+                      type="button"
+                      className="ef-sort-btn"
+                      aria-label={`上移${row.label}`}
+                      disabled={index === 0}
+                      onClick={() => moveRow(index, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="ef-sort-btn"
+                      aria-label={`下移${row.label}`}
+                      disabled={index === rows.length - 1}
+                      onClick={() => moveRow(index, 1)}
+                    >
+                      ↓
+                    </button>
+                  </span>
+                </header>
+                {/* 四字段共用同一 2×2 栅格：列宽一致、右边缘对齐（窄屏 1 列折叠）。 */}
+                <div className="ef-field-grid">
+                  <Field label="预设">
+                    <select
+                      value={row.presetId ?? CUSTOM_PRESET}
+                      onChange={(e) => applyPreset(row.id, e.target.value)}
+                    >
+                      {LLM_PRESETS.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                      <option value={CUSTOM_PRESET}>自定义</option>
+                    </select>
+                  </Field>
+                  <Field label="Base URL">
+                    <input
+                      value={row.baseUrl}
+                      onChange={(e) => updateRow(row.id, { baseUrl: e.target.value })}
+                      placeholder="https://api.example.com/v1"
+                    />
+                  </Field>
+                  <Field label="模型">
+                    <ModelCombobox
+                      value={row.model}
+                      options={modelOptions}
+                      onChange={(model) => updateRow(row.id, { model })}
+                      placeholder="model-id"
+                      label="模型"
+                    />
+                  </Field>
+                  <Field label={keyFieldLabel(row)}>
+                    <input
+                      type="password"
+                      value={row.apiKeyDraft}
+                      onChange={(e) => updateRow(row.id, { apiKeyDraft: e.target.value })}
+                      placeholder={row.hasKey ? "••••••••" : "sk-..."}
+                      autoComplete="off"
+                    />
+                  </Field>
+                </div>
+                <div className="ef-import-actions">
+                  <Button
+                    busy={testingId === row.id}
                     type="button"
-                    className="ef-sort-btn"
-                    aria-label={`上移${row.label}`}
-                    disabled={index === 0}
-                    onClick={() => moveRow(index, -1)}
+                    size="sm"
+                    disabled={testingId === row.id}
+                    onClick={() => void testRow(row)}
                   >
-                    ↑
-                  </button>
-                  <button
+                    {testingId === row.id ? "测试中…" : "测试连接"}
+                  </Button>
+                  <Button
+                    busy={fetchingId === row.id}
                     type="button"
-                    className="ef-sort-btn"
-                    aria-label={`下移${row.label}`}
-                    disabled={index === rows.length - 1}
-                    onClick={() => moveRow(index, 1)}
+                    size="sm"
+                    disabled={fetchingId === row.id}
+                    onClick={() => void fetchModels(row)}
                   >
-                    ↓
-                  </button>
-                </span>
-              </header>
-              {/* 四字段共用同一 2×2 栅格：列宽一致、右边缘对齐（窄屏 1 列折叠）。 */}
-              <div className="ef-field-grid">
-                <Field label="预设">
-                  <select
-                    value={row.presetId ?? CUSTOM_PRESET}
-                    onChange={(e) => applyPreset(row.id, e.target.value)}
-                  >
-                    {LLM_PRESETS.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                    <option value={CUSTOM_PRESET}>自定义</option>
-                  </select>
-                </Field>
-                <Field label="Base URL">
-                  <input
-                    value={row.baseUrl}
-                    onChange={(e) => updateRow(row.id, { baseUrl: e.target.value })}
-                    placeholder="https://api.example.com/v1"
-                  />
-                </Field>
-                <Field label="模型">
-                  <ModelCombobox
-                    value={row.model}
-                    options={modelOptions}
-                    onChange={(model) => updateRow(row.id, { model })}
-                    placeholder="model-id"
-                    label="模型"
-                  />
-                </Field>
-                <Field label={keyFieldLabel(row)}>
-                  <input
-                    type="password"
-                    value={row.apiKeyDraft}
-                    onChange={(e) => updateRow(row.id, { apiKeyDraft: e.target.value })}
-                    placeholder={row.hasKey ? "••••••••" : "sk-..."}
-                    autoComplete="off"
-                  />
-                </Field>
-              </div>
-              <div className="ef-import-actions">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={testingId === row.id}
-                  onClick={() => void testRow(row)}
-                >
-                  {testingId === row.id ? "测试中…" : "测试连接"}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={fetchingId === row.id}
-                  onClick={() => void fetchModels(row)}
-                >
-                  {fetchingId === row.id ? "获取中…" : "获取模型列表"}
-                </Button>
-                {row.hasKey ? (
-                  confirmClearKeyId === row.id ? (
+                    {fetchingId === row.id ? "获取中…" : "获取模型列表"}
+                  </Button>
+                  <EaseInline>
+                    {row.hasKey ? (
+                      confirmClearKeyId === row.id ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="ef-btn-danger-solid"
+                          onClick={() => void clearKey(row.id)}
+                        >
+                          确认清除 Key
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          onClick={() => setConfirmClearKeyId(row.id)}
+                        >
+                          清除 Key…
+                        </Button>
+                      )
+                    ) : null}
+                  </EaseInline>
+                  {confirmDeleteId === row.id ? (
                     <Button
                       type="button"
                       size="sm"
                       className="ef-btn-danger-solid"
-                      onClick={() => void clearKey(row.id)}
+                      onClick={() => void removeRow(row.id)}
                     >
-                      确认清除 Key
+                      确认删除
                     </Button>
                   ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      onClick={() => setConfirmClearKeyId(row.id)}
-                    >
-                      清除 Key…
+                    <Button type="button" size="sm" variant="danger" onClick={() => setConfirmDeleteId(row.id)}>
+                      删除…
                     </Button>
-                  )
-                ) : null}
-                {confirmDeleteId === row.id ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="ef-btn-danger-solid"
-                    onClick={() => void removeRow(row.id)}
-                  >
-                    确认删除
-                  </Button>
-                ) : (
-                  <Button type="button" size="sm" variant="danger" onClick={() => setConfirmDeleteId(row.id)}>
-                    删除…
-                  </Button>
-                )}
-              </div>
-              {testResults[row.id] ? (
-                <p className={`ef-probe-line ${testResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
-                  {testResults[row.id]!.text}
-                </p>
-              ) : null}
-              {modelResults[row.id] ? (
-                <p className={`ef-probe-line ${modelResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
-                  {modelResults[row.id]!.text}
-                </p>
-              ) : null}
-            </section>
-          );
-        })}
-      </div>
+                  )}
+                </div>
+                {/* 结果行常驻（没结果时空着一行），第一次测试不推动下面；两条都有时第二行缓动出现。 */}
+                <Ease className="ef-probe-slot">
+                  {testResults[row.id] ? (
+                    <p className={`ef-probe-line ${testResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
+                      {testResults[row.id]!.text}
+                    </p>
+                  ) : null}
+                  {modelResults[row.id] ? (
+                    <p className={`ef-probe-line ${modelResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
+                      {modelResults[row.id]!.text}
+                    </p>
+                  ) : null}
+                </Ease>
+              </section>
+            );
+          })}
+        </div>
+      </Ease>
 
       <div className="ef-add-provider" role="group" aria-label="添加提供商">
         <select aria-label="提供商预设" value={addChoice} onChange={(e) => setAddChoice(e.target.value)}>
@@ -1454,52 +1471,56 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         </Button>
       </div>
 
-      {deferredBackfill ? (
-        <p className="ef-probe-line">
-          测试通过，配置已保存。自动补全暂未启动{backfillCount === null ? "" : `（待补全 ${backfillCount} 篇）`}。
-          <Button type="button" size="sm" onClick={() => void enableBackfill()}>
-            启用自动补全
-          </Button>
-        </p>
-      ) : null}
+      <Ease>
+        {deferredBackfill ? (
+          <p className="ef-probe-line">
+            测试通过，配置已保存。自动补全暂未启动{backfillCount === null ? "" : `（待补全 ${backfillCount} 篇）`}。
+            <Button type="button" size="sm" onClick={() => void enableBackfill()}>
+              启用自动补全
+            </Button>
+          </p>
+        ) : null}
+      </Ease>
 
       <AutoBackfillRow />
-      <TaskPrimaryRow />
+      <Ease>
+        <TaskPrimaryRow />
 
-      {saved.providers.length ? (
-        <div className="ef-usage">
-          <span className="ef-params-label">用量小结</span>
-          <table className="ef-usage-table">
-            <thead>
-              <tr>
-                <th>提供商</th>
-                <th className="num">请求</th>
-                <th className="num">失败</th>
-                <th className="num">Tokens 入</th>
-                <th className="num">Tokens 出</th>
-                <th>最近使用</th>
-              </tr>
-            </thead>
-            <tbody>
-              {saved.providers.map((provider) => {
-                const usage = saved.usage[provider.id];
-                return (
-                  <tr key={provider.id}>
-                    <td>{provider.label}</td>
-                    <td className="num">{usage?.requests ?? 0}</td>
-                    <td className="num">{usage?.errors ?? 0}</td>
-                    <td className="num">{usage?.inputTokens ?? 0}</td>
-                    <td className="num">{usage?.outputTokens ?? 0}</td>
-                    <td>{formatUsedAt(usage?.lastUsedAt)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+        {saved.providers.length ? (
+          <div className="ef-usage">
+            <span className="ef-params-label">用量小结</span>
+            <table className="ef-usage-table">
+              <thead>
+                <tr>
+                  <th>提供商</th>
+                  <th className="num">请求</th>
+                  <th className="num">失败</th>
+                  <th className="num">Tokens 入</th>
+                  <th className="num">Tokens 出</th>
+                  <th>最近使用</th>
+                </tr>
+              </thead>
+              <tbody>
+                {saved.providers.map((provider) => {
+                  const usage = saved.usage[provider.id];
+                  return (
+                    <tr key={provider.id}>
+                      <td>{provider.label}</td>
+                      <td className="num">{usage?.requests ?? 0}</td>
+                      <td className="num">{usage?.errors ?? 0}</td>
+                      <td className="num">{usage?.inputTokens ?? 0}</td>
+                      <td className="num">{usage?.outputTokens ?? 0}</td>
+                      <td>{formatUsedAt(usage?.lastUsedAt)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </Ease>
 
-      <footer className="ef-block-foot">
+      <footer ref={easeHeight} className="ef-block-foot">
         <Button
           variant="primary"
           type="button"
@@ -1549,7 +1570,7 @@ function AdvancedFields({ children }: { children: ReactNode }) {
         <Icon name="right" />
         高级
       </button>
-      {open ? <div className="ef-advanced-body">{children}</div> : null}
+      <Ease>{open ? <div className="ef-advanced-body">{children}</div> : null}</Ease>
     </div>
   );
 }
@@ -1734,7 +1755,7 @@ function BiblioSettings({ focused }: { focused: boolean }) {
           清除已保存的 Semantic Scholar Key
         </label>
       ) : null}
-      <footer className="ef-block-foot">
+      <footer ref={easeHeight} className="ef-block-foot">
         <Button
           type="button"
           onClick={() => {
@@ -2063,7 +2084,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
     if (!item) return <p className="ef-probe-line">未探测</p>;
     if (item.ok) {
       return (
-        <p className="ef-probe-line is-ok">
+        <p ref={easeHeight} className="ef-probe-line is-ok">
           {item.message} <span className="ef-probe-ms">{item.latencyMs}ms</span>
         </p>
       );
@@ -2111,62 +2132,64 @@ function MineruSettings({ focused }: { focused: boolean }) {
       <div className={`ef-statusbar ${statusTone}`.trim()} aria-live="polite">
         <span className="ef-statusbar-dot" aria-hidden="true" />
         {probingAny ? (
-          <span className="ef-statusbar-text">正在探测各解析源…</span>
+          <span ref={easeWidth} className="ef-statusbar-text">正在探测各解析源…</span>
         ) : effective ? (
-          <span className="ef-statusbar-text">
+          <span ref={easeWidth} className="ef-statusbar-text">
             当前生效：<b>{providerLabel(effective)}</b>
           </span>
         ) : saved.configured ? (
           notProbedYet ? (
-            <span className="ef-statusbar-text">尚未探测</span>
+            <span ref={easeWidth} className="ef-statusbar-text">尚未探测</span>
           ) : (
-            <span className="ef-statusbar-text is-error">解析源均未通过探测</span>
+            <span ref={easeWidth} className="ef-statusbar-text is-error">解析源均未通过探测</span>
           )
         ) : (
-          <span className="ef-statusbar-text">尚未启用解析源</span>
+          <span ref={easeWidth} className="ef-statusbar-text">尚未启用解析源</span>
         )}
         {probedAtText ? <span className="ef-probe-ms">上次探测 {probedAtText}</span> : null}
-        <Button type="button" size="sm" disabled={probingAny} onClick={() => void reprobe()}>
+        <Button busy={probingAny} type="button" size="sm" disabled={probingAny} onClick={() => void reprobe()}>
           {probingAny ? "探测中…" : "重新探测全部"}
         </Button>
         {/* 一键自检：逐个测试启用的源并给修复建议——新人不用猜先测哪个。 */}
-        <Button type="button" size="sm" disabled={selfTesting || probingAny} onClick={() => void selfCheck()}>
+        <Button busy={selfTesting} type="button" size="sm" disabled={selfTesting || probingAny} onClick={() => void selfCheck()}>
           {selfTesting ? "自检中…" : "一键自检"}
         </Button>
       </div>
-      {selfTestNote ? <p className="ef-probe-line">{selfTestNote}</p> : null}
-      {/* 测试通过后的下一步引导：用一篇 PDF 试解析，验证完整链路。 */}
-      {deferredResume ? (
-        <p className="ef-probe-line">
-          测试通过，配置已保存。未自动续跑解析{pendingParseCount === null ? "" : `（待解析 ${pendingParseCount} 篇）`}。
-          <Button type="button" size="sm" onClick={() => void enableParses()}>
-            继续未完成的解析
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="text"
-            onClick={() => {
-              // 现读待解析篇数给引导文案；没有可试的论文也会给出导入指引。
-              void repo
-                .listPendingMineru()
-                .then((ids) => {
-                  setTryParseCount(ids.length);
-                  void tryParseOnePaper();
-                })
-                .catch(() => void tryParseOnePaper());
-            }}
-          >
-            用一篇 PDF 试解析
-          </Button>
-          {tryParseCount === 0 ? <span className="ef-probe-ms">没有待解析的论文，先导入一篇（⌘N）。</span> : null}
-        </p>
-      ) : null}
-      {failureSummary ? (
-        <p className="ef-probe-line is-error ef-probe-summary">
-          {failureSummary}
-        </p>
-      ) : null}
+      <Ease>
+        {selfTestNote ? <p className="ef-probe-line">{selfTestNote}</p> : null}
+        {/* 测试通过后的下一步引导：用一篇 PDF 试解析，验证完整链路。 */}
+        {deferredResume ? (
+          <p className="ef-probe-line">
+            测试通过，配置已保存。未自动续跑解析{pendingParseCount === null ? "" : `（待解析 ${pendingParseCount} 篇）`}。
+            <Button type="button" size="sm" onClick={() => void enableParses()}>
+              继续未完成的解析
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="text"
+              onClick={() => {
+                // 现读待解析篇数给引导文案；没有可试的论文也会给出导入指引。
+                void repo
+                  .listPendingMineru()
+                  .then((ids) => {
+                    setTryParseCount(ids.length);
+                    void tryParseOnePaper();
+                  })
+                  .catch(() => void tryParseOnePaper());
+              }}
+            >
+              用一篇 PDF 试解析
+            </Button>
+            {tryParseCount === 0 ? <span className="ef-probe-ms">没有待解析的论文，先导入一篇（⌘N）。</span> : null}
+          </p>
+        ) : null}
+        {failureSummary ? (
+          <p className="ef-probe-line is-error ef-probe-summary">
+            {failureSummary}
+          </p>
+        ) : null}
+      </Ease>
 
       <div className="ef-order-row" role="group" aria-label="回退顺序">
         <span className="ef-order-label">回退顺序</span>
@@ -2231,6 +2254,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           </AdvancedFields>
           <div className="ef-import-actions">
             <Button
+              busy={testing === "local"}
               type="button"
               size="sm"
               disabled={testing === "local"}
@@ -2303,6 +2327,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           </AdvancedFields>
           <div className="ef-import-actions">
             <Button
+              busy={testing === "ssh"}
               type="button"
               size="sm"
               disabled={testing === "ssh"}
@@ -2363,6 +2388,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           </AdvancedFields>
           <div className="ef-import-actions">
             <Button
+              busy={testing === "api"}
               type="button"
               size="sm"
               disabled={testing === "api"}
@@ -2392,20 +2418,22 @@ function MineruSettings({ focused }: { focused: boolean }) {
         </section>
       </div>
 
-      {localEnabled || sshEnabled ? (
-        <div className="ef-params">
-          <AdvancedFields>
-          <Field label="解析档位">
-            <select value={tier} onChange={(e) => setTier(e.target.value as MineruTier)} aria-label="解析档位">
-              <option value="flash">flash</option>
-              <option value="basic">basic</option>
-              <option value="standard">standard</option>
-              <option value="advanced">advanced</option>
-            </select>
-          </Field>
-          </AdvancedFields>
-        </div>
-      ) : null}
+      <Ease>
+        {localEnabled || sshEnabled ? (
+          <div className="ef-params">
+            <AdvancedFields>
+            <Field label="解析档位">
+              <select value={tier} onChange={(e) => setTier(e.target.value as MineruTier)} aria-label="解析档位">
+                <option value="flash">flash</option>
+                <option value="basic">basic</option>
+                <option value="standard">standard</option>
+                <option value="advanced">advanced</option>
+              </select>
+            </Field>
+            </AdvancedFields>
+          </div>
+        ) : null}
+      </Ease>
 
       {/* 公共解析参数：各启用源都可见（只配官方 API 或只配本地时同样找得到页码范围），
           不藏进「高级」——这是长论文省配额的主要手段。 */}
@@ -2416,7 +2444,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
       </div>
 
 
-      <footer className="ef-block-foot">
+      <footer ref={easeHeight} className="ef-block-foot">
         <Button
           variant="primary"
           type="button"
@@ -2509,7 +2537,7 @@ function UpdateBlock({ focused }: { focused: boolean }) {
             </div>
           ) : null}
           <div className="ef-ai-buttons">
-            <Button type="button" variant="primary" disabled={installing} onClick={() => void install()}>
+            <Button busy={installing} type="button" variant="primary" disabled={installing} onClick={() => void install()}>
               {installing ? "正在下载安装…" : "立即下载并重启"}
             </Button>
             <Button type="button" disabled={installing} onClick={() => setInfo(null)}>
@@ -2519,13 +2547,13 @@ function UpdateBlock({ focused }: { focused: boolean }) {
         </div>
       ) : (
         <div className="ef-block-foot">
-          <Button type="button" disabled={busy} onClick={() => void check()}>
+          <Button busy={busy} type="button" disabled={busy} onClick={() => void check()}>
             {busy ? "正在检查…" : "检查更新"}
           </Button>
           {info ? <span className="ef-foot-msg">{info.message}</span> : null}
         </div>
       )}
-      {installMessage ? <p className="ef-update-install-msg">{installMessage}</p> : null}
+      <Ease>{installMessage ? <p className="ef-update-install-msg">{installMessage}</p> : null}</Ease>
     </article>
   );
 }

@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { useSlidingChildren } from "../lib/steady";
 import {
   TOAST_DURATION,
   dismiss,
@@ -155,6 +156,8 @@ export function Toasts() {
   const items = getToasts();
   const hostRef = useRef<HTMLDivElement>(null);
   useTopLayer(hostRef);
+  // 关掉一条时，其余的滑到新位置。
+  useSlidingChildren(hostRef);
   // 模态对话框的焦点圈挡住了键盘：带按钮的通知停表，等对话框关了再计时。
   const modalOpen = useModalOpen(items.some((item) => item.action));
   return (

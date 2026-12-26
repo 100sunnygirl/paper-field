@@ -27,7 +27,7 @@ import { formatDate, isTauri } from "../lib/util";
 import { redactSecrets } from "../lib/redact";
 import { useField, type ExportFormat, type ImportMode } from "../store";
 import { ImportTarget } from "./ImportTarget";
-import { Button, Dialog, Field, Icon } from "./ui";
+import { Button, Dialog, Ease, Field, Icon } from "./ui";
 import {
   buildMergedMarkdownExport,
   browserMultiExportFilename,
@@ -371,6 +371,7 @@ export function PaperDialog() {
           </Button>
           {fresh.length > 0 ? (
             <Button
+              busy={busy}
               variant="primary"
               type="button"
               disabled={busy}
@@ -437,28 +438,32 @@ export function PaperDialog() {
       ) : (
         <p>浏览器预览不能读取本机 PDF</p>
       )}
-      {isTauri() && manualOpen ? (
-        <ManualPaperForm primary={fresh.length === 0} onCreated={() => setManualOpen(false)} />
-      ) : null}
-      {!isTauri() ? <ManualPaperForm primary onCreated={() => undefined} /> : null}
-      {busy ? (
-        <>
-          {/* 装饰性扫动条：仅加载期间存在，3px 高，伴随文字状态不替代。 */}
-          <div className="pf-sweep" aria-hidden="true" />
-          {progress ? (
-            <p aria-live="polite">
-              正在导入 {progress.done}/{progress.total} · {progress.current}
-              {importStartedAt ? ` · 已用 ${formatSpanShort(Date.now() - importStartedAt)}` : ""}
-              {/* 预计剩余按已完成各篇的均值估算；第一篇没跑完时不猜（诚实显示）。 */}
-              {importStartedAt && progress.done > 0 && progress.done < progress.total
-                ? ` · 预计剩余 ${formatSpanShort(((Date.now() - importStartedAt) / progress.done) * (progress.total - progress.done))}`
-                : ""}
-            </p>
-          ) : (
-            <p aria-live="polite">正在导入…</p>
-          )}
-        </>
-      ) : null}
+      <Ease>
+        {isTauri() && manualOpen ? (
+          <ManualPaperForm primary={fresh.length === 0} onCreated={() => setManualOpen(false)} />
+        ) : null}
+        {!isTauri() ? <ManualPaperForm primary onCreated={() => undefined} /> : null}
+      </Ease>
+      <Ease>
+        {busy ? (
+          <>
+            {/* 装饰性扫动条：仅加载期间存在，3px 高，伴随文字状态不替代。 */}
+            <div className="pf-sweep" aria-hidden="true" />
+            {progress ? (
+              <p aria-live="polite">
+                正在导入 {progress.done}/{progress.total} · {progress.current}
+                {importStartedAt ? ` · 已用 ${formatSpanShort(Date.now() - importStartedAt)}` : ""}
+                {/* 预计剩余按已完成各篇的均值估算；第一篇没跑完时不猜（诚实显示）。 */}
+                {importStartedAt && progress.done > 0 && progress.done < progress.total
+                  ? ` · 预计剩余 ${formatSpanShort(((Date.now() - importStartedAt) / progress.done) * (progress.total - progress.done))}`
+                  : ""}
+              </p>
+            ) : (
+              <p aria-live="polite">正在导入…</p>
+            )}
+          </>
+        ) : null}
+      </Ease>
       {items.length ? (
         <>
           <div className="ef-import-review-bar">
@@ -679,44 +684,46 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
           aria-describedby={parsed ? "ef-paste-recognized" : undefined}
         />
       </Field>
-      {parsed ? (
-        <p className="ef-paste-recognized" id="ef-paste-recognized">
-          已识别：
-          {parsed.kind === "bibtex"
-            ? `BibTeX${parsed.title ? `「${parsed.title}」` : ""}${parsed.venue ? ` · ${parsed.venue}` : ""}`
-            : parsed.kind === "arxiv"
-              ? `arXiv ${parsed.arxivId}`
-              : `DOI ${parsed.doi}`}
-        </p>
-      ) : pasted.trim() ? (
-        <p className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
-      ) : null}
-      {lookupBusy ? <p className="ef-paste-recognized">正在查询文献库…</p> : null}
-      {found ? (
-        <p className="ef-paste-recognized is-hit">
-          已找到：{found.title}
-          {found.year ? `（${found.year}）` : ""}
-          {found.title !== title ? (
-            <>
-              {" "}
-              <Button
-                type="button"
-                size="sm"
-                variant="text"
-                onClick={() => {
-                  setTitle(found.title);
-                  setPasted("");
-                  setParsed(null);
-                }}
-              >
-                用这个标题
-              </Button>
-            </>
-          ) : null}
-        </p>
-      ) : lookupMissed ? (
-        <p className="ef-paste-recognized">文献库没有查到</p>
-      ) : null}
+      <Ease>
+        {parsed ? (
+          <p className="ef-paste-recognized" id="ef-paste-recognized">
+            已识别：
+            {parsed.kind === "bibtex"
+              ? `BibTeX${parsed.title ? `「${parsed.title}」` : ""}${parsed.venue ? ` · ${parsed.venue}` : ""}`
+              : parsed.kind === "arxiv"
+                ? `arXiv ${parsed.arxivId}`
+                : `DOI ${parsed.doi}`}
+          </p>
+        ) : pasted.trim() ? (
+          <p className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
+        ) : null}
+        {lookupBusy ? <p className="ef-paste-recognized">正在查询文献库…</p> : null}
+        {found ? (
+          <p className="ef-paste-recognized is-hit">
+            已找到：{found.title}
+            {found.year ? `（${found.year}）` : ""}
+            {found.title !== title ? (
+              <>
+                {" "}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="text"
+                  onClick={() => {
+                    setTitle(found.title);
+                    setPasted("");
+                    setParsed(null);
+                  }}
+                >
+                  用这个标题
+                </Button>
+              </>
+            ) : null}
+          </p>
+        ) : lookupMissed ? (
+          <p className="ef-paste-recognized">文献库没有查到</p>
+        ) : null}
+      </Ease>
       <Field label="标题（必填）" group>
         <input
           value={title}
@@ -748,6 +755,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
       ) : null}
       <div className="ef-import-actions">
         <Button
+          busy={busy}
           variant={primary ? "primary" : "secondary"}
           type="button"
           disabled={busy}
@@ -1439,6 +1447,7 @@ export function DomainPickerDialog() {
                   disabled={createBusy}
                 />
                 <Button
+                  busy={createBusy}
                   type="button"
                   size="sm"
                   variant="primary"
@@ -1858,7 +1867,7 @@ export function ExportCheckedDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="primary" disabled={busy} onClick={() => void run()}>
+          <Button busy={busy} type="button" variant="primary" disabled={busy} onClick={() => void run()}>
             {busy ? "导出中…" : "导出"}
           </Button>
         </>
@@ -1978,7 +1987,7 @@ export function ConfirmRetryFailedDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="primary" disabled={busy || !targets?.length} onClick={() => void run()}>
+          <Button busy={busy} type="button" variant="primary" disabled={busy || !targets?.length} onClick={() => void run()}>
             {busy ? "正在重试…" : `重试这 ${targets?.length ?? 0} 篇`}
           </Button>
         </>
@@ -2199,7 +2208,7 @@ export function ConfirmReparseDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="text" disabled={exporting} onClick={() => void exportCurrent()}>
+          <Button busy={exporting} type="button" variant="text" disabled={exporting} onClick={() => void exportCurrent()}>
             {exporting ? "导出中…" : "先导出全文"}
           </Button>
           <Button variant="primary" type="button" disabled={busy} onClick={() => void confirm()}>
@@ -2505,7 +2514,7 @@ export function EditPaperDialog() {
           <Button type="button" onClick={() => (vetoClose() ? undefined : closeDialog())}>
             完成
           </Button>
-          <Button variant="primary" type="button" disabled={savingAll} onClick={() => void saveAllAndClose()}>
+          <Button busy={savingAll} variant="primary" type="button" disabled={savingAll} onClick={() => void saveAllAndClose()}>
             {savingAll ? "保存中…" : "保存全部并关闭"}
           </Button>
         </>
@@ -2705,11 +2714,10 @@ function MetaEditor({
           aria-invalid={yearInvalid || undefined}
         />
       </Field>
-      {yearInvalid ? (
-        <p className="ef-error ef-field-error">
-          年份需为数字，例如 2024。当前输入不会被保存。
-        </p>
-      ) : null}
+      {/* 报错的一行一直留着：出现时下面的字段不动。 */}
+      <p className="ef-error ef-field-error is-reserved" aria-live="polite">
+        {yearInvalid ? "年份需为数字，例如 2024。当前输入不会被保存。" : null}
+      </p>
       <Field label="会议 / 期刊">
         <input value={draft.venue} onChange={(e) => edit("venue", e.target.value)} />
       </Field>
@@ -2724,13 +2732,13 @@ function MetaEditor({
       </Field>
       {isTauri() && onAttachPdf ? (
         <div className="ef-pdf-attach">
-          <Button type="button" size="sm" disabled={attaching} onClick={() => void pickAndAttachPdf()}>
+          <Button busy={attaching} type="button" size="sm" disabled={attaching} onClick={() => void pickAndAttachPdf()}>
             <Icon name="file" />
             {attaching ? "处理中…" : paper.pdfPath ? "替换 PDF 文件…" : "关联 PDF 文件…"}
           </Button>
         </div>
       ) : null}
-      {attachError ? <p className="ef-error ef-field-error">{attachError}</p> : null}
+      <Ease>{attachError ? <p className="ef-error ef-field-error">{attachError}</p> : null}</Ease>
       <Field label="公开 PDF 链接">
         <input value={draft.pdfUrl} onChange={(e) => edit("pdfUrl", e.target.value)} />
       </Field>

@@ -35,7 +35,8 @@ import { useReadPulse } from "./useReadPulse";
 import { CheckSquare, PaperMatrix, PaperRow, titleStillFromFile } from "./PaperMatrix";
 import { ImportTarget } from "./ImportTarget";
 import { PaperSearch } from "./PaperSearch";
-import { Button, Icon } from "./ui";
+import { easeHeight } from "../lib/steady";
+import { Button, Ease, Icon } from "./ui";
 
 /** 搜索只改列表。进度和「本领域论文」沿用未过滤的领域论文，换领域后若搜索还在则补一次无搜索词的读取。 */
 let domainCensus: { domainId: string; items: PaperListItem[] } | null = null;
@@ -361,6 +362,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const selectedDomainId = useField((s) => s.selectedDomainId);
   const papers = useField((s) => s.papers);
   const archive = useField((s) => s.archive);
+  // archive 是筛选 / 搜索之后的结果；「库里有没有已读」看总数，筛空了统计卡与工具行也留在原处。
+  const hasArchive = useField((s) => s.archive.length > 0 || s.stats.read > 0);
   const intake = useField((s) => s.intake);
   const jobs = useField((s) => s.jobs);
   const selectedPaperId = useField((s) => s.selectedPaperId);
@@ -495,8 +498,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const todayImportedCount = mode === "intake" ? countTodayImported(intake) : 0;
   const visible = mode === "archive" ? archiveItems : mode === "intake" ? intakeItems : list;
   // 按领域分组：只列归档里实际出现的领域（组头带已读数），行号在组间连续。
-  const archiveDomains = domains.filter((d) => archive.some((p) => p.domainId === d.id));
-  const archiveYears = [...new Set(archive.map((p) => p.year).filter((y): y is number => y != null))].sort(
+  const archiveDomains = domains.filter((d) => d.id === archiveView.domainId || archive.some((p) => p.domainId === d.id));
+  const archiveYears = [...new Set([...archive.map((p) => p.year), archiveView.year].filter((y): y is number => y != null))].sort(
     (a, b) => b - a,
   );
   let groupOffset = 0;
@@ -759,15 +762,17 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <div className="ef-domain-picker">
             <h2>归档</h2>
           </div>
-          {!statsDismissed && archive.length ? (
-            <ArchiveStatsCard
-              items={archive}
-              onClose={() => {
-                setArchiveStatsDismissed();
-                setStatsDismissed(true);
-              }}
-            />
-          ) : null}
+          <Ease>
+            {!statsDismissed && hasArchive ? (
+              <ArchiveStatsCard
+                items={archive}
+                onClose={() => {
+                  setArchiveStatsDismissed();
+                  setStatsDismissed(true);
+                }}
+              />
+            ) : null}
+          </Ease>
         </div>
       ) : null}
 
@@ -849,7 +854,12 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           ) : null}
           {/* 入库漏斗：今日导入 / 解析中 / 排队 / 待读 / 失败，计数可点即筛选；
               全库待处理 vs 当前命中并排可见（搜索与分组筛选都会改写「当前命中」）。 */}
-          <div className="ef-intake-funnel" aria-label="入库漏斗统计">
+          <div
+            ref={easeHeight}
+            className="ef-intake-funnel"
+            aria-label="入库漏斗统计"
+            style={{ "--pf-count-ch": `${Math.max(2, String(intake.length).length)}ch` } as CSSProperties}
+          >
             <span>
               今日导入 <b className="mono">{todayImportedCount}</b>
             </span>
@@ -884,100 +894,104 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               </Button>
             ) : null}
           </div>
-          {failedParseCount ? (
-            <div className="ef-failure-panel">
-              <Button
-                type="button"
-                size="sm"
-                variant="text"
-                aria-expanded={failuresOpen}
-                onClick={() => setFailuresOpen((open) => !open)}
-              >
-                {failuresOpen ? "收起失败原因" : `查看失败原因（${failedParseCount}）`}
-              </Button>
-              {failuresOpen ? (
-                <div className="ef-failure-clusters">
-                  {failureClusters.map(([key, papers]) => {
-                    const category = classifyParseError(papers[0]?.mineruError);
-                    return (
-                      <div key={key} className="ef-failure-cluster">
-                        <div className="ef-failure-cluster-head">
-                          <b>{category.label} · {papers.length} 篇</b>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => void retryMineruPapers(papers.map((p) => p.id))}
-                          >
-                            重试此类
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="text"
-                            onClick={() => openSystemCard(category.anchor)}
-                          >
-                            查看解决办法
-                          </Button>
+          <Ease>
+            {failedParseCount ? (
+              <div className="ef-failure-panel">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="text"
+                  aria-expanded={failuresOpen}
+                  onClick={() => setFailuresOpen((open) => !open)}
+                >
+                  {failuresOpen ? "收起失败原因" : `查看失败原因（${failedParseCount}）`}
+                </Button>
+                {failuresOpen ? (
+                  <div className="ef-failure-clusters">
+                    {failureClusters.map(([key, papers]) => {
+                      const category = classifyParseError(papers[0]?.mineruError);
+                      return (
+                        <div key={key} className="ef-failure-cluster">
+                          <div className="ef-failure-cluster-head">
+                            <b>{category.label} · {papers.length} 篇</b>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void retryMineruPapers(papers.map((p) => p.id))}
+                            >
+                              重试此类
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="text"
+                              onClick={() => openSystemCard(category.anchor)}
+                            >
+                              查看解决办法
+                            </Button>
+                          </div>
+                          <p className="ef-failure-advice">{category.advice}</p>
+                          <ul>
+                            {papers.map((paper) => (
+                              <li key={paper.id}>
+                                <span>{paper.titleZh || paper.title}</span>
+                                <span className="ef-failure-reason">{parseErrorSummary(paper.mineruError)}</span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <p className="ef-failure-advice">{category.advice}</p>
-                        <ul>
-                          {papers.map((paper) => (
-                            <li key={paper.id}>
-                              <span>{paper.titleZh || paper.title}</span>
-                              <span className="ef-failure-reason">{parseErrorSummary(paper.mineruError)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          {titlePending.length ? (
-            <div className="ef-import-retry is-title-review">
-              <div className="ef-import-retry-head">
-                <span>标题待确认 · {titlePending.length} 篇</span>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
-              <ul className="ef-import-retry-list">
-                {titlePending.slice(0, 4).map((paper) => (
-                  <li key={paper.id}>
-                    <button
-                      type="button"
-                      className="ef-import-retry-name ef-import-retry-link"
-                      title="打开这篇论文"
-                      onClick={() => void selectPaper(paper.id)}
-                    >
-                      {paper.titleZh || paper.title}
-                    </button>
-                    <span className="ef-import-retry-actions">
-                      <Button
+            ) : null}
+          </Ease>
+          <Ease>
+            {titlePending.length ? (
+              <div className="ef-import-retry is-title-review">
+                <div className="ef-import-retry-head">
+                  <span>标题待确认 · {titlePending.length} 篇</span>
+                </div>
+                <ul className="ef-import-retry-list">
+                  {titlePending.slice(0, 4).map((paper) => (
+                    <li key={paper.id}>
+                      <button
                         type="button"
-                        size="sm"
-                        variant="text"
-                        title="到文献库重查著录（不调用模型）"
-                        onClick={() => void runRefreshLinks(paper.id)}
+                        className="ef-import-retry-name ef-import-retry-link"
+                        title="打开这篇论文"
+                        onClick={() => void selectPaper(paper.id)}
                       >
-                        重查著录
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="text"
-                        onClick={() => openDialog("edit-paper", paper.id)}
-                      >
-                        编辑标题
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {titlePending.length > 4 ? (
-                <p className="ef-nav-sum">另有 {titlePending.length - 4} 篇</p>
-              ) : null}
-            </div>
-          ) : null}
+                        {paper.titleZh || paper.title}
+                      </button>
+                      <span className="ef-import-retry-actions">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="text"
+                          title="到文献库重查著录（不调用模型）"
+                          onClick={() => void runRefreshLinks(paper.id)}
+                        >
+                          重查著录
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="text"
+                          onClick={() => openDialog("edit-paper", paper.id)}
+                        >
+                          编辑标题
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {titlePending.length > 4 ? (
+                  <p className="ef-nav-sum">另有 {titlePending.length - 4} 篇</p>
+                ) : null}
+              </div>
+            ) : null}
+          </Ease>
         </div>
       ) : null}
 
@@ -1092,7 +1106,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               {item.label}
             </Button>
           ))}
-          {archive.length ? (
+          {hasArchive ? (
             <Button
               type="button"
               size="sm"
@@ -1107,7 +1121,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         </div>
       ) : null}
 
-      {mode === "archive" && archive.length ? (
+      {mode === "archive" && hasArchive ? (
         <div className="ef-archive-tools" role="group" aria-label="归档筛选与排序">
           <label className="ef-tool-select">
             <span>领域</span>
@@ -1188,7 +1202,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       ) : null}
 
       {mode === "intake" && intake.length ? (
-        <div className="filter-row" role="group" aria-label="按解析状态分组">
+        <div ref={easeHeight} className="filter-row" role="group" aria-label="按解析状态分组">
           {INTAKE_STAGES.map((item) => (
             <Button
               key={item.value}
@@ -1295,7 +1309,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         </div>
       ) : null}
 
-      <div className={`ef-list-head ${batchMode ? "is-batch" : ""}`.trim()}>
+      <div key={`head-${mode}`} ref={easeHeight} className={`ef-list-head ${batchMode ? "is-batch" : ""}`.trim()}>
         {batchMode ? (
           <>
             <button
@@ -1457,7 +1471,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
 
       <div ref={listWrapRef} className="ef-list-wrap">
       {visible.length === 0 ? (
-        mode === "archive" && !search.trim() && archive.length === 0 ? (
+        mode === "archive" && !search.trim() && !hasArchive ? (
           <ArchiveEmptyGuide />
         ) : mode === "intake" && !search.trim() && intake.length === 0 && activeJobs.length === 0 ? (
           <IntakeClearedGuide />
@@ -1471,7 +1485,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 </Button>
               </>
             ) : mode === "archive" ? (
-              archive.length
+              hasArchive
                 ? "没有符合条件的论文"
                 : "还没有已读论文"
             ) : mode === "intake" ? (

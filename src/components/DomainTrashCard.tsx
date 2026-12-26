@@ -101,6 +101,7 @@ export function DomainTrashCard() {
                 ) : (
                   <>
                     <Button
+                      busy={busyId === row.id}
                       type="button"
                       size="sm"
                       variant="primary"
