@@ -108,7 +108,8 @@ async function markReadingStatus(page) {
   await select.selectOption({ label: "已读" });
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
-  await page.getByText("文库记录", { exact: true }).waitFor();
+  // 复读区出现（#59 去掉了「文库记录」小字，持久化由下面的重载检查证明）。
+  await page.getByRole("textbox", { name: "复读备注" }).waitFor();
   const rereadNote = "二刷验证消融实验";
   await page.getByRole("textbox", { name: "复读备注" }).fill(rereadNote);
   await page.getByRole("button", { name: "记录一次复读" }).click();
