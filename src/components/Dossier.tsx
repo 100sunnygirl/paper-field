@@ -473,6 +473,12 @@ function NoteEditor({
             </span>
             {/* 按住焦点再动作（onMouseDown preventDefault）：这三个按钮不触发失焦自动保存，
                 「放弃修改」才能真正丢掉未保存的内容，插入引用也不会被自动保存清掉。 */}
+            {/* 写到一半解析才完成时，这个按钮出现在空白一侧，不推动右边两个。 */}
+            {paper.parsedMarkdown.trim() ? (
+              <Button className="ef-edit-quote" type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={quoteFromFulltext} disabled={saving}>
+                引用解析全文
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
@@ -483,11 +489,6 @@ function NoteEditor({
             >
               放弃修改
             </Button>
-            {paper.parsedMarkdown.trim() ? (
-              <Button type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={quoteFromFulltext} disabled={saving}>
-                引用解析全文
-              </Button>
-            ) : null}
             <Button
               busy={saving}
               type="button"

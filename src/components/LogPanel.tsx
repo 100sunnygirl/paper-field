@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { easeWidth } from "../lib/steady";
 import { buildDiagnosticsReport, readAppVersion } from "../lib/diagnostics";
 import { exportStamp } from "../lib/export";
 import { clear, getEntries, getVersion, subscribe, type LogEntry, type LogLevel, type LogScope } from "../lib/logger";
@@ -157,7 +158,12 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
             </option>
           ))}
         </select>
-        <span className="ef-log-count">
+        {/* 按总数的位数留宽（末尾 1.75em 是「/」与「 条」）：筛选时搜索框不变宽。 */}
+        <span
+          ref={easeWidth}
+          className="ef-log-count"
+          style={{ minWidth: `calc(${String(all.length).length * 2}ch + 1.75em)` }}
+        >
           {entries.length}/{all.length} 条
         </span>
       </div>

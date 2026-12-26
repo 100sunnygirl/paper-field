@@ -504,12 +504,15 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
               <b>{item.title}</b>
               {item.detail ? <span className="ef-setup-detail">{item.detail}</span> : null}
             </span>
-            <span className="ef-setup-state">{item.done ? "已完成" : item.required ? "待完成" : "可选"}</span>
-            {item.done ? null : (
-              <Button type="button" size="sm" onClick={item.action.run}>
-                {item.action.label}
-              </Button>
-            )}
+            {/* 完成后按钮撤掉，状态字滑到行尾。 */}
+            <span ref={easeWidth} className="ef-setup-end">
+              <span className="ef-setup-state">{item.done ? "已完成" : item.required ? "待完成" : "可选"}</span>
+              {item.done ? null : (
+                <Button type="button" size="sm" onClick={item.action.run}>
+                  {item.action.label}
+                </Button>
+              )}
+            </span>
           </li>
         ))}
       </ul>

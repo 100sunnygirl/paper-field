@@ -35,7 +35,7 @@ import { useReadPulse } from "./useReadPulse";
 import { CheckSquare, PaperMatrix, PaperRow, titleStillFromFile } from "./PaperMatrix";
 import { ImportTarget } from "./ImportTarget";
 import { PaperSearch } from "./PaperSearch";
-import { easeHeight } from "../lib/steady";
+import { easeHeight, easeWidth } from "../lib/steady";
 import { Button, Ease, Icon } from "./ui";
 
 /** 搜索只改列表。进度和「本领域论文」沿用未过滤的领域论文，换领域后若搜索还在则补一次无搜索词的读取。 */
@@ -729,10 +729,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </p>
           ) : null}
           {/* 三段化：未读 / 在读 / 已读一眼可见积压结构；本周新增标出活跃度。 */}
-          <div className="ef-progress-segments" role="img" aria-label={`未读 ${domainUnread} 篇，在读 ${domainReading} 篇，已读 ${domainRead} 篇`}>
-            <span className="seg-unread mono">未读 {domainUnread}</span>
-            <span className="seg-reading mono">在读 {domainReading}</span>
-            <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 {domainRead}</span>
+          <div
+            key={domain?.id}
+            className="ef-progress-segments"
+            style={{ "--pf-count-ch": `${String(domainPapers.length).length}ch` } as CSSProperties}
+            role="img"
+            aria-label={`未读 ${domainUnread} 篇，在读 ${domainReading} 篇，已读 ${domainRead} 篇`}
+          >
+            <span ref={easeWidth} className="seg-unread mono">未读 <b>{domainUnread}</b></span>
+            <span ref={easeWidth} className="seg-reading mono">在读 <b>{domainReading}</b></span>
+            <span ref={easeWidth} className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 <b>{domainRead}</b></span>
           </div>
           <div className={`ef-progress${readPulse ? " is-read-pulse" : ""}`} aria-hidden="true">
             <i style={{ width: `${Math.round(fill * 100)}%` }} />

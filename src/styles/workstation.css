@@ -981,6 +981,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
+/* 每个数按本领域总篇数的位数留宽：标一篇已读不推动旁边。 */
+.ef-progress-segments span { flex: none; white-space: nowrap; }
+.ef-progress-segments b { display: inline-block; min-width: var(--pf-count-ch); font-weight: inherit; font-variant-numeric: tabular-nums; }
 .ef-progress-segments .seg-reading {
   color: var(--pf-muted);
 }
@@ -3237,6 +3240,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-setup-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--pf-space-2); flex-wrap: wrap; }
 .ef-setup-text b { font-weight: 600; color: var(--pf-ink); }
 .ef-setup-detail { color: var(--pf-muted); font-size: var(--pf-fs-caption); }
+.ef-setup-end { flex: none; display: inline-flex; align-items: center; gap: var(--pf-space-3); white-space: nowrap; }
 .ef-setup-state { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
 .ef-setup-item.is-done .ef-setup-state { color: var(--pf-success); font-weight: 600; }
 /* 备份卡：上次备份状态与预检清单。 */
@@ -5106,7 +5110,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border: 1px solid var(--pf-control-border);
   border-radius: var(--pf-radius);
 }
-.ef-log-count { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
+.ef-log-count { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .ef-log-toolbar {
   display: flex;
   align-items: center;
@@ -6146,6 +6150,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   .ef-context-toggle { grid-column: 2; grid-row: 1; margin-left: 0; }
   /* 「全文并读」落在第一行中间的空白里，解析完成时工具条不多长一行。 */
   .ef-split-btn { grid-column: 1; grid-row: 1; justify-self: end; }
+  /* 笔记编辑脚：「引用解析全文」另起一行，提示与右边两个按钮留在原处。 */
+  .ef-edit-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .ef-edit-quote { grid-row: 2; grid-column: 1 / -1; justify-self: end; }
   .ef-menu-wrap { grid-column: 3; grid-row: 1; }
   .ef-pdf-action { grid-column: 1 / 4; grid-row: 2; justify-content: center; }
   .ef-toolbar-spacer, .ef-focus-btn { display: none; }

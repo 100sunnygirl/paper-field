@@ -43,7 +43,7 @@ import { pad2, shortcut } from "../lib/util";
 import { useField } from "../store";
 import { NoticeList } from "./Notices";
 import { easeHeight, useSlidingChildren } from "../lib/steady";
-import { Button, Ease, Icon } from "./ui";
+import { Button, Ease, EaseInline, Icon } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
 const SEGMENT_LIMIT = 48;
@@ -928,90 +928,94 @@ function QueueList({
               ))}
             </select>
           ) : null}
-          {filtering ? (
-            <span className="ef-queue-match">
-              {matched.length} / {queue.length} 篇
-            </span>
-          ) : null}
+          <EaseInline>
+            {filtering ? (
+              <span className="ef-queue-match">
+                {matched.length} / {queue.length} 篇
+              </span>
+            ) : null}
+          </EaseInline>
         </div>
       ) : null}
-      {matched.length ? (
-        <ol ref={queueRef} className="ef-queue">
-          {shown.map((item, index) => {
-            const position = pendingIndexOf.index.get(`${item.batchId}:${item.paperId}`) ?? index;
-            const batchPending = pendingIndexOf.size.get(item.batchId) ?? 1;
-            const movable = batchPending > 1;
-            return (
-              <li key={item.paperId} className={`ef-queue-row${index === 0 && !item.waiting ? " is-next" : ""}`}>
-                <span className="ef-queue-index mono">{pad2(index + 1)}</span>
-                <button
-                  type="button"
-                  className="ef-queue-title"
-                  title="在阅读页打开这篇论文"
-                  onClick={() => void onJump(item.paperId, item.domainId)}
-                >
-                  {item.title}
-                </button>
-                <span className="ef-queue-meta">
-                  {index === 0 && !item.waiting ? "下一篇" : item.waiting ? "下一批" : "排队"}
-                  {item.kind === "mineru" ? " · 待解析" : " · 待补全"}
-                </span>
-                {movable ? (
-                  <span className="ef-queue-move">
-                    {/* 三个按钮在首尾行也占着位置（停用）：连着点上移 / 下移时，指针底下一直是同一个按钮。 */}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="text"
-                          aria-label={`置顶到下一篇：${item.title}`}
-                          title="置顶到下一篇（本批先解析它）"
-                          disabled={position === 0}
-                          onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
-                        >
-                          置顶
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="text"
-                          aria-label={`上移一位：${item.title}`}
-                          title="上移一位"
-                          disabled={position === 0}
-                          onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
-                        >
-                          <Icon name="up" />
-                        </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="text"
-                        aria-label={`下移一位：${item.title}`}
-                        title="下移一位"
-                        disabled={position >= batchPending - 1}
-                        onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
-                      >
-                        <Icon name="down" />
-                      </Button>
-                  </span>
-                ) : null}
-                {item.kind === "mineru" ? (
+      <Ease>
+        {matched.length ? (
+          <ol ref={queueRef} className="ef-queue">
+            {shown.map((item, index) => {
+              const position = pendingIndexOf.index.get(`${item.batchId}:${item.paperId}`) ?? index;
+              const batchPending = pendingIndexOf.size.get(item.batchId) ?? 1;
+              const movable = batchPending > 1;
+              return (
+                <li key={item.paperId} className={`ef-queue-row${index === 0 && !item.waiting ? " is-next" : ""}`}>
+                  <span className="ef-queue-index mono">{pad2(index + 1)}</span>
                   <button
                     type="button"
-                    className="ef-queue-remove"
-                    aria-label={`移出队列：${item.title}`}
-                    title="移出队列（不提交解析）"
-                    onClick={() => dequeueMineruPaper(item.batchId, item.paperId)}
+                    className="ef-queue-title"
+                    title="在阅读页打开这篇论文"
+                    onClick={() => void onJump(item.paperId, item.domainId)}
                   >
-                    <Icon name="close" />
+                    {item.title}
                   </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-      ) : (
-        <p className="ef-jobs-empty">没有符合条件的论文</p>
-      )}
+                  <span className="ef-queue-meta">
+                    {index === 0 && !item.waiting ? "下一篇" : item.waiting ? "下一批" : "排队"}
+                    {item.kind === "mineru" ? " · 待解析" : " · 待补全"}
+                  </span>
+                  {movable ? (
+                    <span className="ef-queue-move">
+                      {/* 三个按钮在首尾行也占着位置（停用）：连着点上移 / 下移时，指针底下一直是同一个按钮。 */}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="text"
+                            aria-label={`置顶到下一篇：${item.title}`}
+                            title="置顶到下一篇（本批先解析它）"
+                            disabled={position === 0}
+                            onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
+                          >
+                            置顶
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="text"
+                            aria-label={`上移一位：${item.title}`}
+                            title="上移一位"
+                            disabled={position === 0}
+                            onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
+                          >
+                            <Icon name="up" />
+                          </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="text"
+                          aria-label={`下移一位：${item.title}`}
+                          title="下移一位"
+                          disabled={position >= batchPending - 1}
+                          onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
+                        >
+                          <Icon name="down" />
+                        </Button>
+                    </span>
+                  ) : null}
+                  {item.kind === "mineru" ? (
+                    <button
+                      type="button"
+                      className="ef-queue-remove"
+                      aria-label={`移出队列：${item.title}`}
+                      title="移出队列（不提交解析）"
+                      onClick={() => dequeueMineruPaper(item.batchId, item.paperId)}
+                    >
+                      <Icon name="close" />
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="ef-jobs-empty">没有符合条件的论文</p>
+        )}
+      </Ease>
       {hidden > 0 || expanded || queue.length > 1 ? (
         <div className="ef-queue-foot">
           {hidden > 0 || expanded ? (
