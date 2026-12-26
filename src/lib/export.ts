@@ -1,3 +1,6 @@
+import { getCorrections } from "./parseCorrections";
+import { loadReadingSpots, type ReadingSpot } from "./readingSpot";
+import { readNextList } from "./readNext";
 import { SCHEMA_VERSION } from "./schema";
 import type { Domain, NoteKind, PaperDetail } from "./types";
 import { NOTE_LABELS, NOTE_DISPLAY_ORDER, noteSourceLabel } from "./types";
@@ -329,6 +332,15 @@ export interface PaperFieldJsonExport {
     /** 第 7 版起：开始在读的时间与复读记录（之前只在本机缓存）。 */
     readingSince: string | null;
     reReads: Array<{ at: string; note: string | null }>;
+    /** 第 8 版起：上次读到哪儿（小节 id、滚动位置、是否展开全文、记录时间）；没有记录时为 null。 */
+    readingSpot: { section: string; top: number; fulltextOpen: boolean; at: string } | null;
+    /** 第 8 版起：在「接下来读」队列里排第几（从 1 起）；不在队列里为 null。 */
+    readNextPosition: number | null;
+    /**
+     * 第 8 版起：对当前解析结果仍有效的人工校正（重新解析后作废的不导出）。
+     * 校正后的小节正文 `fixed` 属于全文内容，只在勾选「解析全文」时写出。
+     */
+    parseCorrections: Array<{ sectionId: string; sectionLabel: string; note: string; fixed?: string; at: string }>;
     authors: Array<{
       name: string;
       nameZh: string | null;
@@ -354,6 +366,16 @@ export interface PaperFieldJsonExport {
   }>;
 }
 
+function jsonReadingSpot(spot: ReadingSpot | undefined): PaperFieldJsonExport["papers"][number]["readingSpot"] {
+  if (!spot) return null;
+  return {
+    section: spot.section,
+    top: spot.top,
+    fulltextOpen: Boolean(spot.fulltextOpen),
+    at: new Date(spot.at).toISOString(),
+  };
+}
+
 /** 生成不经 Markdown 转义的无损结构化 JSON 文件（本机绝对路径仍只保留文库内 PDF 文件名）。 */
 export function buildJsonExport(
   sections: Array<{ domain: Domain; papers: PaperDetail[] }>,
@@ -363,6 +385,8 @@ export function buildJsonExport(
   const seenDomains = new Set<string>();
   const domains: PaperFieldJsonExport["domains"] = [];
   const papers: PaperFieldJsonExport["papers"] = [];
+  const spots = loadReadingSpots();
+  const readNext = readNextList();
 
   for (const section of sections) {
     if (!section.papers.length) continue;
@@ -420,6 +444,15 @@ export function buildJsonExport(
         readAt: paper.readAt ?? null,
         readingSince: paper.readingSince ?? null,
         reReads: (paper.reReads ?? []).map((r) => ({ at: r.at, note: r.note ?? null })),
+        readingSpot: jsonReadingSpot(spots[paper.id]),
+        readNextPosition: readNext.includes(paper.id) ? readNext.indexOf(paper.id) + 1 : null,
+        parseCorrections: (getCorrections(paper.id, paper.parsedMarkdown)?.corrections ?? []).map((c) => ({
+          sectionId: c.sectionId,
+          sectionLabel: c.sectionLabel,
+          note: c.note,
+          ...(include.parsedText ? { fixed: c.fixed } : {}),
+          at: new Date(c.at).toISOString(),
+        })),
         authors: paper.authors.map((author) => ({
           name: author.name,
           nameZh: author.nameZh ?? null,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   browserExportFilename,
   browserMultiExportFilename,
@@ -10,6 +10,9 @@ import {
   paperBibtex,
   type PaperFieldJsonExport,
 } from "./export";
+import { resetCorrections, saveCorrection } from "./parseCorrections";
+import { readNextAdd } from "./readNext";
+import { saveReadingSpot } from "./readingSpot";
 import { SCHEMA_VERSION } from "./schema";
 import type { Domain, PaperDetail } from "./types";
 
@@ -483,5 +486,82 @@ describe("JSON 导出带上第 7 版的阅读记录", () => {
     ]);
     expect(papers[1]!.readingSince).toBeNull();
     expect(papers[1]!.reReads).toEqual([]);
+  });
+});
+
+describe("JSON 导出带上第 8 版的阅读位置、接下来读和解析校正", () => {
+  const now = new Date(2026, 11, 26, 12, 0, 0);
+  const MD = "# 引言\n\n引言正文。\n\n## 方法\n\n方法正文（有误）。\n";
+
+  beforeEach(() => {
+    localStorage.clear();
+    resetCorrections();
+  });
+
+  it("有记录的论文写出位置、队列名次和校正；没有记录时为 null 与空数组", () => {
+    const reading = makePaper({ id: "p-reading", parsedMarkdown: MD });
+    const queued = makePaper({ id: "p-queued" });
+    const plain = makePaper({ id: "p-plain" });
+    const spotAt = Date.UTC(2026, 11, 20, 9);
+    saveReadingSpot("p-reading", { top: 812.5, section: "ft-sec-2", fulltextOpen: true, at: spotAt });
+    readNextAdd("p-queued");
+    readNextAdd("p-reading");
+    saveCorrection({
+      paperId: "p-reading",
+      markdown: MD,
+      sectionId: "ft-sec-2",
+      sectionLabel: "§2 方法",
+      note: "表 2 数字错位",
+      fixed: "方法正文（已校正）。",
+    });
+
+    const files = buildJsonExport([{ domain: makeDomain(), papers: [reading, queued, plain] }], now, {
+      notes: false,
+      abstract: false,
+      parsedText: true,
+    });
+    const [a, b, c] = (JSON.parse(files[0]!.content) as PaperFieldJsonExport).papers;
+    expect(a!.readingSpot).toEqual({
+      section: "ft-sec-2",
+      top: 812.5,
+      fulltextOpen: true,
+      at: "2026-12-20T09:00:00.000Z",
+    });
+    expect(a!.readNextPosition).toBe(2);
+    expect(a!.parseCorrections).toHaveLength(1);
+    expect(a!.parseCorrections[0]).toMatchObject({
+      sectionId: "ft-sec-2",
+      sectionLabel: "§2 方法",
+      note: "表 2 数字错位",
+      fixed: "方法正文（已校正）。",
+    });
+    expect(b!.readingSpot).toBeNull();
+    expect(b!.readNextPosition).toBe(1);
+    expect(c!.readingSpot).toBeNull();
+    expect(c!.readNextPosition).toBeNull();
+    expect(c!.parseCorrections).toEqual([]);
+  });
+
+  it("没勾「解析全文」时不写校正后的正文；重新解析后作废的校正不导出", () => {
+    saveCorrection({
+      paperId: "p-1",
+      markdown: MD,
+      sectionId: "ft-sec-2",
+      sectionLabel: "§2 方法",
+      note: "表 2 数字错位",
+      fixed: "校正后的正文不该出现",
+    });
+    const options = { notes: false, abstract: false, parsedText: false };
+    const paper = makePaper({ id: "p-1", parsedMarkdown: MD });
+    const current = buildJsonExport([{ domain: makeDomain(), papers: [paper] }], now, options);
+    const out = (JSON.parse(current[0]!.content) as PaperFieldJsonExport).papers[0]!;
+    expect(out.parseCorrections).toHaveLength(1);
+    expect(out.parseCorrections[0]!.note).toBe("表 2 数字错位");
+    expect(out.parseCorrections[0]!.fixed).toBeUndefined();
+    expect(current[0]!.content).not.toContain("校正后的正文不该出现");
+
+    const reparsed = makePaper({ id: "p-1", parsedMarkdown: `${MD}\n新解析多出的一段。` });
+    const stale = buildJsonExport([{ domain: makeDomain(), papers: [reparsed] }], now, options);
+    expect((JSON.parse(stale[0]!.content) as PaperFieldJsonExport).papers[0]!.parseCorrections).toEqual([]);
   });
 });
