@@ -1179,8 +1179,12 @@ export const repo = {
    * 手动添加时选的本地 PDF 同样复制进文库（库里存相对名，原路径记在 pdf_original_path），
    * 这样它也进备份、也参与去重。已在库中时报错，不重复建档。
    */
-  async adoptManualPdf(path: string): Promise<{ libraryPath: string; originalPath: string }> {
-    const known = new Set(await this.pdfPaths());
+  /** own：这篇论文自己现在的路径。文库里的副本丢了、要用原文件重新关联时，不算「已在库中」。 */
+  async adoptManualPdf(
+    path: string,
+    own: Array<string | null> = [],
+  ): Promise<{ libraryPath: string; originalPath: string }> {
+    const known = new Set((await this.pdfPaths()).filter((item) => !own.includes(item)));
     if (known.has(path)) throw new Error("这个 PDF 已在库中");
     const adopted = await adoptPdf(path);
     if (known.has(adopted.originalPath)) throw new Error("这个 PDF 已在库中");

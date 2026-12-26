@@ -54,7 +54,8 @@ import { loadNoteLayout, moveNoteKind as moveNoteKindInOrder, saveNoteLayout, ty
 import { loadReadingSpots, saveReadingSpot } from "../lib/readingSpot";
 import { clearReReads, listReReads, recordReRead } from "../lib/reReads";
 import { daysInto, readingSinceFor } from "../lib/readingSince";
-import { openLocalPdf } from "../lib/mineru";
+import { log } from "../lib/logger";
+import { openLocalPdf, pickPdfFiles } from "../lib/mineru";
 import {
   JOB_STATUS_LABELS,
   JOB_TYPE_LABELS,
@@ -252,11 +253,20 @@ function NoteEditor({
   const noteHeadings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  // 自动保存成功后块头显示「已保存」（不弹通知）；再次编辑时收起。
+  const [autosaved, setAutosaved] = useState(false);
+  // 点「引用解析全文」却没选中段落：提示写在编辑框下方。
+  const [needsPick, setNeedsPick] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (editing) textareaRef.current?.focus();
-    else setFailed(false);
+    if (editing) {
+      textareaRef.current?.focus();
+      setAutosaved(false);
+    } else {
+      setFailed(false);
+      setNeedsPick(false);
+    }
   }, [editing]);
 
   useEffect(() => {
@@ -295,7 +305,8 @@ function NoteEditor({
       return;
     }
     try {
-      await saveNote(paper.id, kind, current);
+      await saveNote(paper.id, kind, current, { quiet: true });
+      setAutosaved(true);
     } catch {
       // saveNote 已弹失败提示；草稿保留，编辑框仍在，行内给出可重试状态。
       setFailed(true);
@@ -310,9 +321,10 @@ function NoteEditor({
   /** 把解析全文里当前选中的段落作为引用插入光标处（无选中时给出指引）。 */
   function quoteFromFulltext() {
     if (!fulltextPick) {
-      setFlash({ tone: "warn", text: "先在解析全文中选中要引用的段落，再点「引用解析全文」。" });
+      setNeedsPick(true);
       return;
     }
+    setNeedsPick(false);
     const quote = buildExcerptMarkdown(fulltextPick.text, fulltextPick.heading);
     const position = textareaRef.current?.selectionStart ?? value.length;
     setNoteDraft(paper.id, kind, insertQuoteAtCursor(value, position, quote));
@@ -370,6 +382,7 @@ function NoteEditor({
         <h3>{label.zh}</h3>
         {/* Esc 收起后草稿仍在：块头常驻一枚提示，避免忘掉没写完的内容。 */}
         {hasDraft && !editing ? <span className="ef-note-draft-chip">草稿保留中</span> : null}
+        {autosaved && !hasDraft ? <span className="ef-note-saved">已保存</span> : null}
         {/* 来源标签只对写了内容的块有意义；空块不标「手动笔记」。 */}
         {value.trim() ? <span className={`ef-note-source is-${block.source}`}>{noteSourceLabel(block)}</span> : null}
         {editing ? null : hasDraft ? (
@@ -424,12 +437,14 @@ function NoteEditor({
             placeholder={NOTE_HINT_QUESTIONS[kind]}
           />
           <div className="ef-edit-actions">
-            <span className="ef-edit-hint">
+            <span className="ef-edit-hint" role={needsPick ? "alert" : undefined}>
               {saving
                 ? "保存中…"
                 : failed
                   ? "保存失败，输入已保留，可重试。"
-                  : "编辑中 · 尚未保存"}
+                  : needsPick && !fulltextPick
+                    ? "先在解析全文中选中要引用的段落，再点「引用解析全文」。"
+                    : "编辑中 · 尚未保存"}
             </span>
             {/* 按住焦点再动作（onMouseDown preventDefault）：这三个按钮不触发失焦自动保存，
                 「放弃修改」才能真正丢掉未保存的内容，插入引用也不会被自动保存清掉。 */}
@@ -950,7 +965,7 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
   const lookupOutcome = useField((s) => s.lookupOutcome);
   const savePaperPatch = useField((s) => s.savePaperPatch);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
-  const setFlash = useField((s) => s.setFlash);
+  const [error, setError] = useState<string | null>(null);
   const [arxivId, setArxivId] = useState(paper.arxivId ?? "");
   const [doi, setDoi] = useState(paper.doi ?? "");
   const [busy, setBusy] = useState(false);
@@ -971,14 +986,17 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
     if (arxiv) patch.arxivId = arxiv;
     if (doiNorm) patch.doi = doiNorm;
     if (!Object.keys(patch).length) {
-      setFlash({ tone: "warn", text: "先填 arXiv 编号或 DOI，再点「补充并重查」。" });
+      setError("先填 arXiv 编号或 DOI，再点「补充并重查」。");
       return;
     }
+    setError(null);
     setBusy(true);
     try {
-      await savePaperPatch(paper.id, patch);
+      await savePaperPatch(paper.id, patch, { inline: true });
       // 刷新链接跳过约一天的本地缓存，立即重查。
       await runRefreshLinks(paper.id);
+    } catch (err) {
+      setError(`没有保存：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -1012,6 +1030,11 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
           {busy ? "重查中…" : "补充并重查"}
         </Button>
       </div>
+      {error ? (
+        <p className="ef-error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1996,6 +2019,36 @@ export function ReadingStage({
   // 拖入本机 PDF 关联当前论文：桌面端走 Tauri 的拖放事件（dragDropEnabled 默认开启，
   // HTML5 drop 不触发）；拖拽悬停时舞台显示落点提示。
   const [pdfDragOver, setPdfDragOver] = useState(false);
+  // 本地 PDF 打不开：原因留在这篇论文上，直到重新关联或打开成功。
+  const attachPaperPdf = useField((s) => s.attachPaperPdf);
+  const [pdfProblem, setPdfProblem] = useState<{ paperId: string; reason: string } | null>(null);
+  const [relinking, setRelinking] = useState(false);
+
+  async function openPaperPdf(target: PaperDetail) {
+    try {
+      await openLocalPdf(target.pdfPath!);
+      setPdfProblem(null);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err ?? "");
+      log.error("ui", "打开本地 PDF 失败", reason);
+      setPdfProblem({ paperId: target.id, reason: reason || "无法打开 PDF" });
+    }
+  }
+
+  async function relinkPdf(target: PaperDetail) {
+    if (relinking) return;
+    setRelinking(true);
+    try {
+      const picked = await pickPdfFiles(false);
+      if (!picked?.[0]) return;
+      await attachPaperPdf(target.id, picked[0], { relink: true });
+      setPdfProblem(null);
+    } catch (err) {
+      setPdfProblem({ paperId: target.id, reason: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setRelinking(false);
+    }
+  }
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -2542,14 +2595,7 @@ export function ReadingStage({
             className="ef-pdf-action"
             variant="primary"
             title="用系统默认阅读器打开本地 PDF"
-            onClick={() => {
-              void openLocalPdf(paper.pdfPath!).catch((err: unknown) => {
-                setFlash({
-                  tone: "error",
-                  text: err instanceof Error ? err.message : "无法打开 PDF",
-                });
-              });
-            }}
+            onClick={() => void openPaperPdf(paper)}
           >
             <Icon name="file" />
             打开 PDF
@@ -2666,6 +2712,23 @@ export function ReadingStage({
         ) : null}
         <div className="ef-reading-grid">
           <article className="ef-document" id="document" key={paper.id}>
+            {pdfProblem?.paperId === paper.id ? (
+              <div className="ef-pdf-problem" role="alert">
+                <p>
+                  <strong>打不开这篇论文的 PDF。</strong>
+                  文件可能被移动或删除了，可重新选择它。
+                  <small>{pdfProblem.reason}</small>
+                </p>
+                {isTauri() ? (
+                  <Button type="button" size="sm" disabled={relinking} onClick={() => void relinkPdf(paper)}>
+                    {relinking ? "处理中…" : "重新关联"}
+                  </Button>
+                ) : null}
+                <Button type="button" size="sm" variant="text" onClick={() => setPdfProblem(null)}>
+                  关闭
+                </Button>
+              </div>
+            ) : null}
             {outOfList ? (
               <p className="ef-out-of-list" role="note">
                 不在当前列表中

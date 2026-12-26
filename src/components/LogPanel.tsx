@@ -84,7 +84,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
           files: [{ relativePath: name, content }],
         });
         if (!dir) return;
-        setFlash({ tone: "ok", text: `日志已保存到 ${dir}` });
+        setFlash({ tone: "ok", text: `日志已保存到 ${dir}`, durationMs: 10_000 });
         return;
       }
       if (typeof URL.createObjectURL !== "function") {

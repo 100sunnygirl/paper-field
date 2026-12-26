@@ -41,6 +41,7 @@ const host = {
   hasKey: () => false,
   refresh: async () => undefined,
   flash: () => undefined,
+  notice: () => undefined,
   prepare: async () => undefined,
   autoMeta: false,
 };

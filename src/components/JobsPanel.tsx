@@ -40,6 +40,7 @@ import {
 import type { LlmProviderView, PaperBrief } from "../lib/types";
 import { pad2, shortcut } from "../lib/util";
 import { useField } from "../store";
+import { NoticeList } from "./Notices";
 import { Button, Icon } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
@@ -223,6 +224,8 @@ function JobsPanelBody() {
       </dl>
 
       <div className="ef-jobs-scroll">
+        <NoticeList />
+
         {view.batch ? <BatchCard batch={view.batch} onJump={jump} /> : null}
         {view.waitingBatches.count ? (
           <p className="ef-jobs-note">
@@ -292,7 +295,7 @@ function JournalSection() {
           files: [{ relativePath: name, content }],
         });
         if (!dir) return;
-        setFlash({ tone: "ok", text: `批次记录已保存到 ${dir}` });
+        setFlash({ tone: "ok", text: `批次记录已保存到 ${dir}`, durationMs: 10_000 });
         return;
       }
       if (typeof URL.createObjectURL !== "function") {
@@ -382,7 +385,7 @@ function NotifyPrefsBar() {
       return;
     }
     if (permission === "unsupported") {
-      setFlash({ tone: "warn", text: "当前环境不支持系统通知（浏览器预览受限），完成提醒将只在面板内弹出。" });
+      setFlash({ tone: "warn", text: "当前环境不支持系统通知（浏览器预览受限），完成提醒将只在应用内显示。" });
       return;
     }
     setFlash({ tone: "warn", text: "系统通知权限被拒绝，无法在窗口失焦时提醒。可在浏览器设置里允许后重试。" });
