@@ -52,11 +52,30 @@ export async function checkAppUpdateInfo(): Promise<AppUpdateInfo> {
   }
 }
 
+/** 更新的进度：下载按字节算；total 为 0 表示服务器没给大小。 */
+export type UpdateProgress = { phase: "download"; done: number; total: number } | { phase: "install" };
+
+type DownloadEvent =
+  | { event: "Started"; data: { contentLength?: number } }
+  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Finished" };
+
 /** 下载并安装「检查更新」拿到的更新包，装完后重启。 */
-export async function installAppUpdate(info: AppUpdateInfo): Promise<string> {
-  const update = info.update as { downloadAndInstall: () => Promise<void> } | undefined;
+export async function installAppUpdate(
+  info: AppUpdateInfo,
+  onProgress?: (progress: UpdateProgress) => void,
+): Promise<string> {
+  const update = info.update as
+    | { downloadAndInstall: (onEvent?: (event: DownloadEvent) => void) => Promise<void> }
+    | undefined;
   if (!update) throw new Error("尚未检查到可安装的更新，请先点「检查更新」。");
-  await update.downloadAndInstall();
+  let done = 0;
+  let total = 0;
+  await update.downloadAndInstall((event) => {
+    if (event.event === "Started") total = event.data.contentLength ?? 0;
+    else if (event.event === "Progress") done += event.data.chunkLength;
+    onProgress?.(event.event === "Finished" ? { phase: "install" } : { phase: "download", done, total });
+  });
   const { relaunch } = await import("@tauri-apps/plugin-process");
   await relaunch();
   return `正在安装 ${info.version ?? "新版本"} 并重新打开。`;

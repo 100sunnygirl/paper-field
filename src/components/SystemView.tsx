@@ -45,7 +45,10 @@ import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
 import { stageMotion, useListMotion, useSection } from "./motion";
-import { Button, Dialog, Field, Icon } from "./ui";
+import { startTask } from "../tasks";
+import { TaskView, useRunningTask } from "./TaskProgress";
+import { useDelayedFlag } from "./useDelayedFlag";
+import { Button, Dialog, Field, Icon, SlowNote } from "./ui";
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -853,6 +856,9 @@ function BackupBlock({ focused }: { focused: boolean }) {
   const [pdfs, setPdfs] = useState<number | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupRecord | null>(() => readLastBackup());
   const run = useField((s) => s.backupRun);
+  const backupTask = useRunningTask("backup");
+  const restoreTask = useRunningTask("restore");
+  const runningTask = backupTask ?? restoreTask;
 
   useEffect(() => {
     let cancelled = false;
@@ -890,6 +896,12 @@ function BackupBlock({ focused }: { focused: boolean }) {
       <header className="ef-block-head">
         <h3>备份与恢复</h3>
       </header>
+      {/* 进度占用这两行的位置，下面的按钮不动。 */}
+      <div className="ef-backup-lines">
+        {runningTask ? (
+          <TaskView task={runningTask} />
+        ) : (
+          <>
       <p className={`ef-backup-status${stale || !lastBackup ? " is-warn" : ""}`} role="status">
         {lastBackup && lastBackupAt && !Number.isNaN(lastBackupAt.getTime()) ? (
           <>
@@ -904,18 +916,23 @@ function BackupBlock({ focused }: { focused: boolean }) {
       <p className="ef-backup-precheck">
         论文 <b>{stats.total}</b> 篇 · PDF <b>{pdfs === null ? "—" : pdfs}</b> 个
       </p>
+          </>
+        )}
+      </div>
       <div className="ef-ai-buttons">
         <Button
           type="button"
-          disabled={browserPreview || run.phase === "running"}
+          disabled={browserPreview}
+          busy={(run.phase === "running" || Boolean(restoreTask)) && "quiet"}
           title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
           onClick={() => void runBackup()}
         >
-          {run.phase === "running" ? "备份中…" : run.phase === "failed" ? "重试" : "备份"}
+          {run.phase === "failed" ? "重试" : "备份"}
         </Button>
         <Button
           type="button"
-          disabled={browserPreview || run.phase === "running"}
+          disabled={browserPreview}
+          busy={(run.phase === "running" || Boolean(restoreTask)) && "quiet"}
           title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
           onClick={() => setConfirming(true)}
         >
@@ -1378,18 +1395,18 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
                 <Button
                   type="button"
                   size="sm"
-                  disabled={testingId === row.id}
+                  busy={testingId === row.id}
                   onClick={() => void testRow(row)}
                 >
-                  {testingId === row.id ? "测试中…" : "测试连接"}
+                  测试连接
                 </Button>
                 <Button
                   type="button"
                   size="sm"
-                  disabled={fetchingId === row.id}
+                  busy={fetchingId === row.id}
                   onClick={() => void fetchModels(row)}
                 >
-                  {fetchingId === row.id ? "获取中…" : "获取模型列表"}
+                  获取模型列表
                 </Button>
                 {row.hasKey ? (
                   confirmClearKeyId === row.id ? (
@@ -1427,6 +1444,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
                   </Button>
                 )}
               </div>
+              <SlowNote active={testingId === row.id || fetchingId === row.id} />
               {testResults[row.id] ? (
                 <p ref={section} className={`ef-probe-line ${testResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
                   {testResults[row.id]!.text}
@@ -1799,6 +1817,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
   const [pendingParseCount, setPendingParseCount] = useState<number | null>(null);
   // 「一键自检」：逐个测试已启用的源（复用单源测试连接，含脏表单先落盘的语义）。
   const [selfTesting, setSelfTesting] = useState(false);
+  const [selfStep, setSelfStep] = useState<{ index: number; total: number; provider: MineruProviderKind } | null>(null);
   const [selfTestNote, setSelfTestNote] = useState<string | null>(null);
   // 测试成功后的「用一篇 PDF 试解析」引导：待解析篇数（读不到为 null）。
   const tryParseOnePaper = useField((s) => s.tryParseOnePaper);
@@ -2015,14 +2034,18 @@ function MineruSettings({ focused }: { focused: boolean }) {
         setSelfTestNote("尚未启用任何解析源：先在下方勾选本地 CLI / 配置 SSH / 填入官方 API Token。");
         return;
       }
-      for (const provider of targets) await testProvider(provider);
+      for (const [index, provider] of targets.entries()) {
+        setSelfStep({ index: index + 1, total: targets.length, provider });
+        await testProvider(provider);
+      }
       const skipped = 3 - targets.length;
       setSelfTestNote(
         skipped ? `已测试 ${targets.length} 个启用的源；未启用的 ${skipped} 个跳过。` : "三个源都已逐个测试。",
       );
     } finally {
       setSelfTesting(false);
-    }
+      setSelfStep(null);
+}
   }
 
   async function reprobe() {
@@ -2081,9 +2104,11 @@ function MineruSettings({ focused }: { focused: boolean }) {
   const failureSummary = saved.configured && !effective && healths.length ? summarizeHealths(saved.order, healths) : "";
   // 探测中 = 本页的「重新探测」或启动/保存触发的全局探测任一在进行（五态的「探测中」）。
   const probingAny = probing || storeProbing;
+  const probingShown = useDelayedFlag(probingAny);
+  const selfTestShown = useDelayedFlag(selfTesting);
   // 五态：未配置 / 尚未探测 / 探测中 / 可用 / 暂不可用（状态条同一口径）。
   const notProbedYet = saved.configured && !healths.length && !probingAny;
-  const statusTone = probingAny ? "is-busy" : effective ? "is-ok" : saved.configured ? (notProbedYet ? "" : "is-error") : "is-idle";
+  const statusTone = probingShown || selfTestShown ? "is-busy" : effective ? "is-ok" : saved.configured ? (notProbedYet || (probingAny && !healths.length) ? "" : "is-error") : "is-idle";
   const apiEnabled = saved.api.hasToken || Boolean(apiToken.trim());
   /** 最近探测时间的可读写法：今天只给时分，跨天带月日。 */
   const probedAtText = (() => {
@@ -2115,12 +2140,19 @@ function MineruSettings({ focused }: { focused: boolean }) {
 
       <div className={`ef-statusbar ${statusTone}`.trim()} aria-live="polite">
         <span className="ef-statusbar-dot" aria-hidden="true" />
-        {probingAny ? (
-          <span className="ef-statusbar-text">正在探测各解析源…</span>
+        {selfTestShown && selfStep ? (
+          <span className="ef-statusbar-text">
+            正在自检 {selfStep.index}/{selfStep.total}：<b>{providerLabel(selfStep.provider)}</b>
+          </span>
+        ) : probingShown ? (
+          <span className="ef-statusbar-text">正在探测各解析源</span>
         ) : effective ? (
           <span className="ef-statusbar-text">
             当前生效：<b>{providerLabel(effective)}</b>
           </span>
+        ) : probingAny && !healths.length ? (
+          // 第一次探测刚开始：还没有结果，不先说「未通过」。
+          <span className="ef-statusbar-text">{"\u00a0"}</span>
         ) : saved.configured ? (
           notProbedYet ? (
             <span className="ef-statusbar-text">尚未探测</span>
@@ -2131,12 +2163,12 @@ function MineruSettings({ focused }: { focused: boolean }) {
           <span className="ef-statusbar-text">尚未启用解析源</span>
         )}
         {probedAtText ? <span className="ef-probe-ms">上次探测 {probedAtText}</span> : null}
-        <Button type="button" size="sm" disabled={probingAny} onClick={() => void reprobe()}>
-          {probingAny ? "探测中…" : "重新探测全部"}
+        <Button type="button" size="sm" busy={probingAny} onClick={() => void reprobe()}>
+          重新探测全部
         </Button>
         {/* 一键自检：逐个测试启用的源并给修复建议——新人不用猜先测哪个。 */}
-        <Button type="button" size="sm" disabled={selfTesting || probingAny} onClick={() => void selfCheck()}>
-          {selfTesting ? "自检中…" : "一键自检"}
+        <Button type="button" size="sm" busy={selfTesting} disabled={probingAny} onClick={() => void selfCheck()}>
+          一键自检
         </Button>
       </div>
       {selfTestNote ? <p ref={section} className="ef-probe-line">{selfTestNote}</p> : null}
@@ -2238,12 +2270,13 @@ function MineruSettings({ focused }: { focused: boolean }) {
             <Button
               type="button"
               size="sm"
-              disabled={testing === "local"}
+              busy={testing === "local" && !selfStep}
               onClick={() => void testProvider("local")}
             >
-              {testing === "local" ? "测试中…" : "测试连接"}
+              测试连接
             </Button>
           </div>
+          <SlowNote active={testing === "local"} />
           {testResults.local ? (
             <p ref={section} className={`ef-probe-line ${testResults.local.tone === "ok" ? "is-ok" : "is-error"}`}>
               {testResults.local.text}
@@ -2310,12 +2343,13 @@ function MineruSettings({ focused }: { focused: boolean }) {
             <Button
               type="button"
               size="sm"
-              disabled={testing === "ssh"}
+              busy={testing === "ssh" && !selfStep}
               onClick={() => void testProvider("ssh")}
             >
-              {testing === "ssh" ? "测试中…" : "测试连接"}
+              测试连接
             </Button>
           </div>
+          <SlowNote active={testing === "ssh"} />
           {testResults.ssh ? (
             <p ref={section} className={`ef-probe-line ${testResults.ssh.tone === "ok" ? "is-ok" : "is-error"}`}>
               {testResults.ssh.text}
@@ -2370,10 +2404,10 @@ function MineruSettings({ focused }: { focused: boolean }) {
             <Button
               type="button"
               size="sm"
-              disabled={testing === "api"}
+              busy={testing === "api" && !selfStep}
               onClick={() => void testProvider("api")}
             >
-              {testing === "api" ? "测试中…" : "测试连接"}
+              测试连接
             </Button>
             {saved.api.hasToken ? (
               confirmClearToken ? (
@@ -2387,6 +2421,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
               )
             ) : null}
           </div>
+          <SlowNote active={testing === "api"} />
           {testResults.api ? (
             <p ref={section} className={`ef-probe-line ${testResults.api.tone === "ok" ? "is-ok" : "is-error"}`}>
               {testResults.api.text}
@@ -2459,6 +2494,7 @@ function UpdateBlock({ focused }: { focused: boolean }) {
   const [busy, setBusy] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installMessage, setInstallMessage] = useState<string | null>(null);
+  const updateTask = useRunningTask("update");
 
   const runningJobs = jobs.filter((job) => job.status === "queued" || job.status === "running").length;
   const draftCount = Object.keys(drafts).length;
@@ -2478,10 +2514,26 @@ function UpdateBlock({ focused }: { focused: boolean }) {
     if (!info) return;
     setInstalling(true);
     setInstallMessage(null);
+    // 离开设置页后进度接着显示在右下角。
+    const task = startTask({ kind: "update", title: `正在下载 ${info.version ?? "新版本"}`, unit: "bytes" });
     try {
-      setInstallMessage(await installAppUpdate(info));
+      const message = await installAppUpdate(info, (progress) =>
+        task.update(
+          progress.phase === "install"
+            ? { title: "正在安装，完成后会重新打开", done: 0, total: 0 }
+            : { done: progress.done, total: progress.total },
+        ),
+      );
+      await task.finish(null);
+      setInstallMessage(message);
     } catch (err) {
-      setInstallMessage(`安装更新失败：${errText(err)}。笔记数据不受影响。`);
+      const text = `安装更新失败：${errText(err)}。笔记数据不受影响。`;
+      const state = useField.getState();
+      const away = state.mode !== "system";
+      await task.finish(
+        away ? { tone: "error", text, action: { label: "查看", run: () => state.openSystemCard("update") } } : null,
+      );
+      setInstallMessage(text);
     } finally {
       setInstalling(false);
     }
@@ -2514,22 +2566,24 @@ function UpdateBlock({ focused }: { focused: boolean }) {
             </div>
           ) : null}
           <div className="ef-ai-buttons">
-            <Button type="button" variant="primary" disabled={installing} onClick={() => void install()}>
-              {installing ? "正在下载安装…" : "立即下载并重启"}
+            <Button type="button" variant="primary" busy={installing && "quiet"} onClick={() => void install()}>
+              立即下载并重启
             </Button>
-            <Button type="button" disabled={installing} onClick={() => setInfo(null)}>
+            <Button type="button" busy={installing && "quiet"} onClick={() => setInfo(null)}>
               稍后再说
             </Button>
           </div>
         </div>
       ) : (
         <div className="ef-block-foot">
-          <Button type="button" disabled={busy} onClick={() => void check()}>
-            {busy ? "正在检查…" : "检查更新"}
+          <Button type="button" busy={busy || (updateTask ? "quiet" : false)} onClick={() => void check()}>
+            检查更新
           </Button>
           {info ? <span ref={section} className="ef-foot-msg">{info.message}</span> : null}
+          <SlowNote active={busy} />
         </div>
       )}
+      {updateTask ? <TaskView task={updateTask} /> : null}
       {installMessage ? <p className="ef-update-install-msg">{installMessage}</p> : null}
     </article>
   );

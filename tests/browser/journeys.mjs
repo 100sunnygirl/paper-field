@@ -168,7 +168,7 @@ async function readingHolds(page, capture) {
   await page.getByRole("button", { name: "写总结" }).click();
   await page.getByRole("textbox", { name: "总结内容" }).waitFor();
   await page.getByRole("button", { name: "保存笔记" }).click();
-  await page.getByRole("status").filter({ hasText: "笔记已保存。" }).waitFor();
+  await page.locator("#note-summary").getByText("已保存", { exact: true }).waitFor();
   await page.locator("#note-summary").getByRole("button", { name: "写总结" }).waitFor();
   if (await page.locator("#note-summary").getByText("手动笔记").count()) {
     throw new Error("unchanged empty note was labeled 手动笔记");

@@ -10,6 +10,7 @@ mod db;
 mod desktop_e2e;
 mod instance;
 mod io_util;
+mod job_progress;
 mod library;
 mod llm;
 mod lookup;
@@ -179,13 +180,20 @@ async fn export_files(
     };
     let root = root.to_string_lossy().to_string();
     let target = root.clone();
-    tauri::async_runtime::spawn_blocking(move || export_files_at(target, files))
-        .await
-        .map_err(|e| e.to_string())??;
+    let mut reporter = job_progress::Reporter::begin(&app, "export");
+    tauri::async_runtime::spawn_blocking(move || {
+        export_files_at(target, files, &mut |done, total| reporter.step(done, total))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(Some(root))
 }
 
-fn export_files_at(root: String, files: Vec<ExportFile>) -> Result<(), String> {
+fn export_files_at(
+    root: String,
+    files: Vec<ExportFile>,
+    step: &mut dyn FnMut(usize, usize),
+) -> Result<(), String> {
     // 先整体校验再写：不让一半文件落盘后才发现某个名字不合法。
     if let Some(bad) = files
         .iter()
@@ -199,8 +207,10 @@ fn export_files_at(root: String, files: Vec<ExportFile>) -> Result<(), String> {
     let root = PathBuf::from(root);
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let root = root.canonicalize().map_err(|e| e.to_string())?;
-    for file in files {
+    let total = files.len();
+    for (index, file) in files.iter().enumerate() {
         export_one(&root, &file.relative_path, file.content.as_bytes())?;
+        step(index + 1, total);
     }
     Ok(())
 }
@@ -398,6 +408,7 @@ pub fn run() {
             backup::rollback_premigrate_database,
             backup::restore_premigrate_backup,
             backup::create_library_backup,
+            backup::cancel_library_backup,
             restore::restore_library_backup,
             restore::restore_status,
             restore::restore_confirm_pending,
@@ -447,6 +458,7 @@ mod tester_export_repro {
         let r = export_files_at(
             root.to_string_lossy().into(),
             vec![f(&format!("{}/sub/a.md", outside.display()))],
+            &mut |_, _| (),
         );
         assert!(r.is_err(), "absolute path should be rejected");
         assert!(
@@ -459,14 +471,23 @@ mod tester_export_repro {
     fn e2_dotdot_rejected() {
         let base = tmp("e2");
         let root = base.join("root");
-        assert!(export_files_at(root.to_string_lossy().into(), vec![f("../evil/a.md")]).is_err());
+        assert!(export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("../evil/a.md")],
+            &mut |_, _| ()
+        )
+        .is_err());
         assert!(!base.join("evil").exists());
     }
     #[test]
     fn e3_double_dot_in_filename_allowed() {
         let root = tmp("e3");
-        export_files_at(root.to_string_lossy().into(), vec![f("a..b.md")])
-            .expect("a..b.md is a legal filename");
+        export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("a..b.md")],
+            &mut |_, _| (),
+        )
+        .expect("a..b.md is a legal filename");
         assert!(root.join("a..b.md").exists());
     }
     #[cfg(unix)]
@@ -478,7 +499,11 @@ mod tester_export_repro {
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
-        let r = export_files_at(root.to_string_lossy().into(), vec![f("link/a.md")]);
+        let r = export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("link/a.md")],
+            &mut |_, _| (),
+        );
         assert!(
             r.is_err() && !outside.join("a.md").exists(),
             "BUG: wrote through symlink to {}",
@@ -488,13 +513,19 @@ mod tester_export_repro {
     #[test]
     fn e6_reexport_never_overwrites() {
         let root = tmp("e6");
-        export_files_at(root.to_string_lossy().into(), vec![f("a.md")]).unwrap();
+        export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("a.md")],
+            &mut |_, _| (),
+        )
+        .unwrap();
         let r = export_files_at(
             root.to_string_lossy().into(),
             vec![ExportFile {
                 relative_path: "a.md".into(),
                 content: "new".into(),
             }],
+            &mut |_, _| (),
         );
         assert!(r.unwrap_err().contains("未覆盖"));
         assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "x");
@@ -503,15 +534,23 @@ mod tester_export_repro {
     fn e8_non_markdown_rejected_before_any_write() {
         let root = tmp("e8");
         for bad in ["evil.command", "x/run.sh", "a.md.exe", "noext", "x/.md/a"] {
-            let r = export_files_at(root.to_string_lossy().into(), vec![f("ok/a.md"), f(bad)]);
+            let r = export_files_at(
+                root.to_string_lossy().into(),
+                vec![f("ok/a.md"), f(bad)],
+                &mut |_, _| (),
+            );
             assert!(r.is_err(), "{bad}");
         }
         assert!(
             !root.join("ok").exists(),
             "nothing written when one name is invalid"
         );
-        export_files_at(root.to_string_lossy().into(), vec![f("x/README.MD")])
-            .expect("case-insensitive .md");
+        export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("x/README.MD")],
+            &mut |_, _| (),
+        )
+        .expect("case-insensitive .md");
     }
     #[test]
     fn e9_bibtex_and_json_exports_are_written() {
@@ -519,6 +558,7 @@ mod tester_export_repro {
         export_files_at(
             root.to_string_lossy().into(),
             vec![f("paper-field-bibtex.bib"), f("paper-field-export.json")],
+            &mut |_, _| (),
         )
         .expect("BibTeX and JSON exports are plain-text data files");
         assert_eq!(
@@ -538,13 +578,23 @@ mod tester_export_repro {
         fs::create_dir_all(&root).unwrap();
         fs::write(base.join("target.txt"), "orig").unwrap();
         std::os::unix::fs::symlink(base.join("target.txt"), root.join("a.md")).unwrap();
-        assert!(export_files_at(root.to_string_lossy().into(), vec![f("a.md")]).is_err());
+        assert!(export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("a.md")],
+            &mut |_, _| ()
+        )
+        .is_err());
         assert_eq!(fs::read_to_string(base.join("target.txt")).unwrap(), "orig");
     }
     #[test]
     fn e5_nested_ok() {
         let root = tmp("e5");
-        export_files_at(root.to_string_lossy().into(), vec![f("x/y/z.md")]).unwrap();
+        export_files_at(
+            root.to_string_lossy().into(),
+            vec![f("x/y/z.md")],
+            &mut |_, _| (),
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(root.join("x/y/z.md")).unwrap(), "x");
     }
 }

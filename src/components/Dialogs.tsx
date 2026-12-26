@@ -26,9 +26,14 @@ import {
 import { formatDate, isTauri } from "../lib/util";
 import { redactSecrets } from "../lib/redact";
 import { useField, type ExportFormat, type ImportMode } from "../store";
+import { cancelTask } from "../tasks";
 import { ImportTarget } from "./ImportTarget";
 import { useListMotion, useRoomResize, useSection } from "./motion";
-import { Button, Dialog, Field, Icon } from "./ui";
+import { SaveMark } from "./SaveMark";
+import { LineSkeleton } from "./Skeleton";
+import { TaskProgress, useTasks } from "./TaskProgress";
+import { useDelayedFlag } from "./useDelayedFlag";
+import { Button, Dialog, Field, Icon, LoadError } from "./ui";
 import {
   buildMergedMarkdownExport,
   browserMultiExportFilename,
@@ -46,13 +51,6 @@ const IMPORT_MODES: Array<{ value: ImportMode; label: string; hint: string }> = 
 const IMPORT_MODE_KEY = "paper-field.import-mode";
 
 /** 秒级时长的小时：秒 →「45 秒」，分 →「1 分 23 秒」。 */
-function formatSpanShort(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return minutes ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`;
-}
-
 /** 记住上次选择的导入模式（本机 localStorage）；认不出的旧值回落默认。 */
 function readImportMode(): ImportMode {
   try {
@@ -115,10 +113,9 @@ export function PaperDialog() {
   >([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number; current: string; at: number } | null>(null);
   // 导入开始时刻：进度行据此显示「已用时间」与按均值的「预计剩余」（nowTick 仅驱动秒级重渲染）。
   const [importStartedAt, setImportStartedAt] = useState<number | null>(null);
-  const [, setNowTick] = useState(0);
   const [manualOpen, setManualOpen] = useState(false);
   const [attachBusy, setAttachBusy] = useState(false);
   // 导入模式（只入库 / 入库并解析 / 解析后补全），记住上次选择。
@@ -138,12 +135,8 @@ export function PaperDialog() {
     setAttachBusy(false);
   }, [open]);
 
-  // 导入进行中每秒走一格表：即使单文件耗时很长，「已用时间」也在动（结束即停）。
-  useEffect(() => {
-    if (!busy || !importStartedAt) return;
-    const timer = setInterval(() => setNowTick((tick) => tick + 1), 1000);
-    return () => clearInterval(timer);
-  }, [busy, importStartedAt]);
+  const busyShown = useDelayedFlag(busy);
+  const importTask = useTasks().find((task) => task.kind === "import" && !task.result);
 
   // 对话框目标领域变化时：没被单独改过的行跟着换目标（跨领域收集时先全部指到 A 再逐个改）。
   useEffect(() => {
@@ -369,20 +362,35 @@ export function PaperDialog() {
       onClose={closeDialog}
       footer={
         <>
+          {/* 进度放在底栏左侧：清单不被推下去。关掉对话框后导入继续，进度接着显示在右下角。 */}
+          {busyShown ? (
+            <TaskProgress
+              title="正在导入"
+              detail={importTask?.detail ?? progress?.current}
+              done={progress?.done ?? 0}
+              total={progress?.total ?? fresh.length}
+              startedAt={importStartedAt ?? importTask?.startedAt ?? 0}
+              doneAt={progress?.at ?? 0}
+              cancelLabel={importTask?.cancelLabel}
+              cancelling={importTask?.cancelling}
+              onCancel={importTask ? () => cancelTask(importTask.id) : undefined}
+            />
+          ) : null}
           <Button type="button" onClick={closeDialog}>
-            取消
+            {busy ? "收起" : "取消"}
           </Button>
           {fresh.length > 0 ? (
             <Button
               variant="primary"
               type="button"
-              disabled={busy}
+              busy={busy && "quiet"}
               onClick={() => {
                 setError(null);
                 setBusy(true);
+                setProgress(null);
                 setImportStartedAt(Date.now());
                 const onProgress = (done: number, total: number, current: string) =>
-                  setProgress({ done, total, current });
+                  setProgress({ done, total, current, at: Date.now() });
                 // 单一目标领域：走原有 importPdfs 链路；逐文件多领域：走 importPdfsPerFile。
                 // 两种链路都带上导入模式（只入库 / 入库并解析 / 解析后补全）。
                 const run = multiDomain
@@ -396,19 +404,15 @@ export function PaperDialog() {
                   .catch((err: unknown) => {
                     setError(err instanceof Error ? err.message : String(err));
                   })
-                  .finally(() => {
-                    setBusy(false);
-                    setProgress(null);
-                  });
+                  // 最后的数字留到进度行收起，不在收尾时闪回没有数量的样子。
+                  .finally(() => setBusy(false));
               }}
             >
-              {busy
-                ? "导入中…"
-                : multiDomain
-                  ? `导入 ${fresh.length} 篇 · 分入 ${freshDomains.length} 个领域`
-                  : targetDomain
-                    ? `导入 ${fresh.length} 篇到「${targetDomain.name}」`
-                    : `导入 ${fresh.length}`}
+              {multiDomain
+                ? `导入 ${fresh.length} 篇 · 分入 ${freshDomains.length} 个领域`
+                : targetDomain
+                  ? `导入 ${fresh.length} 篇到「${targetDomain.name}」`
+                  : `导入 ${fresh.length}`}
             </Button>
           ) : null}
         </>
@@ -446,24 +450,6 @@ export function PaperDialog() {
         </div>
       ) : null}
       {!isTauri() ? <ManualPaperForm primary onCreated={() => undefined} /> : null}
-      {busy ? (
-        <>
-          {/* 装饰性扫动条：仅加载期间存在，3px 高，伴随文字状态不替代。 */}
-          <div className="pf-sweep" aria-hidden="true" />
-          {progress ? (
-            <p aria-live="polite">
-              正在导入 {progress.done}/{progress.total} · {progress.current}
-              {importStartedAt ? ` · 已用 ${formatSpanShort(Date.now() - importStartedAt)}` : ""}
-              {/* 预计剩余按已完成各篇的均值估算；第一篇没跑完时不猜（诚实显示）。 */}
-              {importStartedAt && progress.done > 0 && progress.done < progress.total
-                ? ` · 预计剩余 ${formatSpanShort(((Date.now() - importStartedAt) / progress.done) * (progress.total - progress.done))}`
-                : ""}
-            </p>
-          ) : (
-            <p aria-live="polite">正在导入…</p>
-          )}
-        </>
-      ) : null}
       {items.length ? (
         <>
           <div className="ef-import-review-bar">
@@ -621,7 +607,10 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
   const [lookupBusy, setLookupBusy] = useState(false);
   const [found, setFound] = useState<{ title: string; year: number | null } | null>(null);
   const [lookupMissed, setLookupMissed] = useState(false);
-  const lastLookupKey = useRef<string | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const lookupShown = useDelayedFlag(lookupBusy);
+  const lookupSeq = useRef(0);
+const lastLookupKey = useRef<string | null>(null);
 
   async function pickPdf() {
     setError(null);
@@ -637,9 +626,14 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
   /** 粘贴内容变化即识别并拆字段（只覆盖仍为空的字段，不冲掉手填内容）。 */
   function applyPasted(text: string) {
     setPasted(text);
+    // 换了内容：上一条的查询结果不再算数。
+    lookupSeq.current += 1;
+    lastLookupKey.current = null;
+    setLookupBusy(false);
     setFound(null);
     setLookupMissed(false);
-    const ref = parsePastedRef(text);
+    setLookupError(null);
+const ref = parsePastedRef(text);
     setParsed(ref);
     if (!ref) return;
     if (ref.arxivId && !arxivId.trim()) setArxivId(ref.arxivId);
@@ -652,10 +646,12 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
     const key = [parsed?.arxivId ?? "", parsed?.doi ?? "", parsed?.title ?? ""].join("|");
     if (!parsed || (!parsed.arxivId && !parsed.doi) || key === lastLookupKey.current) return;
     lastLookupKey.current = key;
+    const seq = ++lookupSeq.current;
     setLookupBusy(true);
     setFound(null);
     setLookupMissed(false);
-    try {
+    setLookupError(null);
+try {
       // 只用标识符查（不拿半截标题当键）；浏览器预览查不到，同样给出诚实提示。
       const result = await lookupPaper({
         title: "",
@@ -664,10 +660,14 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
         year: null,
         authors: [],
       });
-      if (result.meta?.title) setFound({ title: result.meta.title, year: result.meta.year ?? null });
+      if (seq !== lookupSeq.current) return;
+      if (result.error) {
+        lastLookupKey.current = null;
+        setLookupError(result.error);
+      } else if (result.meta?.title) setFound({ title: result.meta.title, year: result.meta.year ?? null });
       else setLookupMissed(true);
     } finally {
-      setLookupBusy(false);
+      if (seq === lookupSeq.current) setLookupBusy(false);
     }
   }
 
@@ -697,31 +697,49 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
       ) : pasted.trim() ? (
         <p ref={section} className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
       ) : null}
-      {lookupBusy ? <p ref={section} className="ef-paste-recognized">正在查询文献库…</p> : null}
-      {found ? (
-        <p ref={section} className="ef-paste-recognized is-hit">
-          已找到：{found.title}
-          {found.year ? `（${found.year}）` : ""}
-          {found.title !== title ? (
-            <>
-              {" "}
-              <Button
-                type="button"
-                size="sm"
-                variant="text"
-                onClick={() => {
-                  setTitle(found.title);
-                  setPasted("");
-                  setParsed(null);
-                }}
-              >
-                用这个标题
-              </Button>
-            </>
+      {/* 查询状态与结果都在这个容器里就地换字：只有容器第一次出现时展开，之后下面的字段不跳动。 */}
+      {lookupError || found || lookupMissed || parsed?.arxivId || parsed?.doi ? (
+        <div ref={section} className="ef-lookup-line">
+          {lookupError ? (
+            <LoadError text={`文献库查询失败：${lookupError}`} onRetry={() => void lookupOnBlur()} />
+          ) : found ? (
+            <p className="ef-paste-recognized is-hit">
+              已找到：{found.title}
+              {found.year ? `（${found.year}）` : ""}
+              {found.title !== title ? (
+                <>
+                  {" "}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="text"
+                    onClick={() => {
+                      setTitle(found.title);
+                      setPasted("");
+                      setParsed(null);
+                    }}
+                  >
+                    用这个标题
+                  </Button>
+                </>
+              ) : null}
+            </p>
+          ) : lookupMissed ? (
+            <p className="ef-paste-recognized">文献库没有查到</p>
+          ) : parsed?.arxivId || parsed?.doi ? (
+            // 这一行从识别出编号起就占着位置：查询状态与结果都写在这里，下面的字段不跳动。
+            <p className="ef-paste-recognized" role="status">
+              {lookupShown ? (
+                <>
+                  <i className="ef-pulse" aria-hidden="true" />
+                  正在查询文献库
+                </>
+              ) : (
+                "\u00a0"
+              )}
+            </p>
           ) : null}
-        </p>
-      ) : lookupMissed ? (
-        <p ref={section} className="ef-paste-recognized">文献库没有查到</p>
+        </div>
       ) : null}
       <Field label="标题（必填）" group>
         <input
@@ -756,7 +774,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
         <Button
           variant={primary ? "primary" : "secondary"}
           type="button"
-          disabled={busy}
+          busy={busy}
           onClick={() => {
             if (!title.trim()) {
               setError("标题必填。");
@@ -777,7 +795,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
               });
           }}
         >
-          {busy ? "创建中…" : "创建论文"}
+          创建论文
         </Button>
       </div>
       {error ? <p ref={section} className="ef-error">{error}</p> : null}
@@ -812,6 +830,19 @@ export function DomainDialog() {
   const [migrateMode, setMigrateMode] = useState(false);
   const [migrateTarget, setMigrateTarget] = useState("");
   const open = dialog === "domain" || dialog === "edit-domain";
+  const [busy, setBusy] = useState(false);
+  /** 删除类失败由 store 的通知说明；新建 / 修改失败写在表单里。 */
+  async function runBusy(work: () => Promise<unknown>, inline = true) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+    } catch (err) {
+      if (inline) setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const resetForm = useEffectEvent(() => {
     if (editing && current) {
@@ -872,13 +903,14 @@ export function DomainDialog() {
               <Button
                 type="button"
                 variant="primary"
+                busy={busy}
                 disabled={!migrateTarget}
-                onClick={() => void migrateDomainThenDelete(migrateTarget)}
+                onClick={() => void runBusy(() => migrateDomainThenDelete(migrateTarget), false)}
               >
                 迁移并删除领域
               </Button>
             ) : (
-              <Button type="button" className="ef-btn-danger-solid" onClick={() => void deleteDomain()}>
+              <Button type="button" className="ef-btn-danger-solid" busy={busy} onClick={() => void runBusy(deleteDomain, false)}>
                 确认删除领域
               </Button>
             )}
@@ -896,13 +928,13 @@ export function DomainDialog() {
             <Button
               variant="primary"
               type="button"
+              busy={busy}
               onClick={() => {
                 setError(null);
-                const run = editing
-                  ? updateDomain({ name, code, summary, keyQuestion, accent })
-                  : createDomain({ name, code, summary, keyQuestion, accent });
-                void run.catch((err: unknown) =>
-                  setError(err instanceof Error ? err.message : String(err)),
+                void runBusy(() =>
+                  editing
+                    ? updateDomain({ name, code, summary, keyQuestion, accent })
+                    : createDomain({ name, code, summary, keyQuestion, accent }),
                 );
               }}
             >
@@ -1247,7 +1279,7 @@ export function DomainPickerDialog() {
     [next[index], next[target]] = [next[target], next[index]];
     setOrder(next);
     // 每次调整即时写回 sort_order：中途关掉对话框顺序也已生效。
-    void applyDomainOrder(next);
+    void applyDomainOrder(next).catch(() => setOrder(useField.getState().domains.map((domain) => domain.id)));
   }
 
   function onFilterKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -1335,6 +1367,11 @@ export function DomainPickerDialog() {
             留在当前领域
           </Button>
         </div>
+      ) : null}
+      {ordering ? (
+        <p className="ef-order-save">
+          <SaveMark id="order" />
+        </p>
       ) : null}
       {ordering ? (
         <div className="ef-domain-options ef-domain-ordering" aria-label="领域排序列表">
@@ -1448,16 +1485,16 @@ export function DomainPickerDialog() {
                   }}
                   placeholder="新领域名称，Enter 直接移入"
                   aria-label="新领域名称"
-                  disabled={createBusy}
+                  readOnly={createBusy}
                 />
                 <Button
                   type="button"
                   size="sm"
                   variant="primary"
-                  disabled={createBusy}
+                  busy={createBusy}
                   onClick={() => void submitCreate()}
                 >
-                  {createBusy ? "移动中…" : "创建并移入"}
+                  创建并移入
                 </Button>
               </div>
               {createError ? <p ref={section} className="ef-error">{createError}</p> : null}
@@ -1510,7 +1547,7 @@ export function DeletePaperDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" className="ef-btn-danger-solid" disabled={busy} onClick={() => void confirm()}>
+          <Button type="button" className="ef-btn-danger-solid" busy={busy} onClick={() => void confirm()}>
             确认删除
           </Button>
         </>
@@ -1554,7 +1591,7 @@ export function DeleteCheckedPapersDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" className="ef-btn-danger-solid" disabled={busy} onClick={() => void confirm()}>
+          <Button type="button" className="ef-btn-danger-solid" busy={busy} onClick={() => void confirm()}>
             确认删除
           </Button>
         </>
@@ -1645,7 +1682,7 @@ export function TagCheckedPapersDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="primary" disabled={busy} onClick={() => void add()}>
+          <Button type="button" variant="primary" busy={busy} onClick={() => void add()}>
             添加标签
           </Button>
         </>
@@ -1666,7 +1703,7 @@ export function TagCheckedPapersDialog() {
           }}
           placeholder="benchmark, 综述"
           aria-label="要添加的标签"
-          disabled={busy}
+          readOnly={busy}
         />
       </div>
       {existing.length ? (
@@ -1722,13 +1759,17 @@ export function CompareNotesDialog() {
   const selectPaper = useField((s) => s.selectPaper);
   const [papers, setPapers] = useState<PaperDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const open = dialog === "compare-notes" && ids.length > 0;
+  const slow = useDelayedFlag(open && !papers && !error && !failed);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setPapers(null);
     setError(null);
+    setFailed(false);
     Promise.all(ids.map((id) => repo.getPaper(id)))
       .then((rows) => {
         if (cancelled) return;
@@ -1737,13 +1778,13 @@ export function CompareNotesDialog() {
         else setPapers(found);
       })
       .catch(() => {
-        if (!cancelled) setError("读取笔记失败，请稍后重试。");
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
     };
     // ids 来自冻结的勾选集，打开期间不会变；以引用为依赖足够。
-  }, [open, ids]);
+  }, [open, ids, attempt]);
 
   /** 点标题回到论文本身；点笔记格再滚到对应笔记块（与 openPaperFulltext 同一双 rAF 手法）。 */
   async function jumpTo(paper: PaperDetail, kind: NoteKind | null) {
@@ -1762,8 +1803,10 @@ export function CompareNotesDialog() {
     <Dialog open={open} title={`五块笔记对照表 · ${ids.length} 篇`} className="is-wide" onClose={closeDialog}>
       {error ? (
         <p ref={section} className="ef-error">{error}</p>
+      ) : failed ? (
+        <LoadError text="读取笔记失败，请稍后重试。" onRetry={() => setAttempt((n) => n + 1)} />
       ) : !papers ? (
-        <p aria-live="polite">正在读取选中的论文与笔记…</p>
+        <LineSkeleton rows={Math.min(ids.length + 1, 6)} shown={slow} />
       ) : (
         <div className="ef-compare-wrap">
           <table className="ef-compare-table">
@@ -1872,8 +1915,8 @@ export function ExportCheckedDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="primary" disabled={busy} onClick={() => void run()}>
-            {busy ? "导出中…" : "导出"}
+          <Button type="button" variant="primary" busy={busy && "quiet"} onClick={() => void run()}>
+            导出
           </Button>
         </>
       }
@@ -1943,7 +1986,9 @@ export function ConfirmRetryFailedDialog() {
   const [targets, setTargets] = useState<Array<PaperDetail & { failed: boolean }> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const open = dialog === "confirm-retry";
+  const slow = useDelayedFlag(open && !targets && !loadError);
 
   useEffect(() => {
     if (!open) return;
@@ -1967,7 +2012,7 @@ export function ConfirmRetryFailedDialog() {
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, attempt]);
 
   const failedCount = targets?.filter((row) => row.failed).length ?? 0;
   const pendingCount = (targets?.length ?? 0) - failedCount;
@@ -1993,16 +2038,16 @@ export function ConfirmRetryFailedDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="primary" disabled={busy || !targets?.length} onClick={() => void run()}>
-            {busy ? "正在重试…" : `重试这 ${targets?.length ?? 0} 篇`}
+          <Button type="button" variant="primary" busy={busy} disabled={!targets?.length} onClick={() => void run()}>
+            {`重试这 ${targets?.length ?? 0} 篇`}
           </Button>
         </>
       }
     >
       {loadError ? (
-        <p ref={section} className="ef-error">{loadError}</p>
+        <LoadError ref={section} text={loadError} onRetry={() => setAttempt((n) => n + 1)} />
       ) : !targets ? (
-        <p aria-live="polite">正在统计受影响的论文…</p>
+        <LineSkeleton rows={4} shown={slow} />
       ) : targets.length === 0 ? (
         <p>没有解析失败或尚未提交解析的论文。</p>
       ) : (
@@ -2110,7 +2155,7 @@ export function ConfirmNotesDialog() {
           <Button type="button" onClick={closeDialog}>
             保留我的笔记
           </Button>
-          <Button variant="primary" type="button" disabled={busy} onClick={() => void overwrite()}>
+          <Button variant="primary" type="button" busy={busy} onClick={() => void overwrite()}>
             按勾选覆盖（{checked.size} 块）
           </Button>
         </>
@@ -2214,10 +2259,10 @@ export function ConfirmReparseDialog() {
           <Button type="button" onClick={closeDialog}>
             取消
           </Button>
-          <Button type="button" variant="text" disabled={exporting} onClick={() => void exportCurrent()}>
-            {exporting ? "导出中…" : "先导出全文"}
+          <Button type="button" variant="text" busy={exporting} onClick={() => void exportCurrent()}>
+            先导出全文
           </Button>
-          <Button variant="primary" type="button" disabled={busy} onClick={() => void confirm()}>
+          <Button variant="primary" type="button" busy={busy} onClick={() => void confirm()}>
             确认重新解析
           </Button>
         </>
@@ -2306,7 +2351,9 @@ export function RestoreDiffDialog() {
   const confirmRestore = useField((s) => s.confirmRestore);
   const cancelRestore = useField((s) => s.cancelRestore);
   const open = dialog === "restore-diff" && preview.phase !== "idle";
-  const diff: PartitionedTitles | null = preview.phase === "idle" ? null : preview.diff;
+  const [confirming, setConfirming] = useState(false);
+  const working = useDelayedFlag(confirming);
+const diff: PartitionedTitles | null = preview.phase === "idle" ? null : preview.diff;
   const columns = diff
     ? ([
         ["仅当前文库", diff.onlyCurrent],
@@ -2323,10 +2370,24 @@ export function RestoreDiffDialog() {
       onClose={() => void cancelRestore()}
       footer={
         <>
-          <Button type="button" onClick={() => void cancelRestore()}>
+          {working ? (
+            <p className="ef-dialog-status" role="status">
+              {preview.phase === "staged" ? "正在重新打开 Paper Field" : "正在准备恢复"}
+            </p>
+          ) : null}
+          <Button type="button" busy={confirming && "quiet"} onClick={() => void cancelRestore()}>
             取消
           </Button>
-          <Button type="button" variant="primary" disabled={preview.phase !== "previewed"} onClick={() => void confirmRestore()}>
+          <Button
+            type="button"
+            variant="primary"
+            busy={confirming}
+            disabled={preview.phase !== "previewed"}
+            onClick={() => {
+              setConfirming(true);
+              void confirmRestore().finally(() => setConfirming(false));
+            }}
+          >
             恢复并重启
           </Button>
         </>
@@ -2520,8 +2581,8 @@ export function EditPaperDialog() {
           <Button type="button" onClick={() => (vetoClose() ? undefined : closeDialog())}>
             完成
           </Button>
-          <Button variant="primary" type="button" disabled={savingAll} onClick={() => void saveAllAndClose()}>
-            {savingAll ? "保存中…" : "保存全部并关闭"}
+          <Button variant="primary" type="button" busy={savingAll} onClick={() => void saveAllAndClose()}>
+            保存全部并关闭
           </Button>
         </>
       }
@@ -2658,6 +2719,7 @@ function MetaEditor({
 
   /** 保存著录修改：true = 已保存（或本就无修改）；false = 校验失败 / 落库失败（原因写在保存按钮旁）。 */
   async function save(): Promise<boolean> {
+    if (saving) return false;
     if (dirtyRef.current.size === 0) return true;
     if (yearInvalid) {
       // 定位到未通过的字段：焦点移到年份输入，行内错误已在下方展示。
@@ -2740,9 +2802,9 @@ function MetaEditor({
       </Field>
       {isTauri() && onAttachPdf ? (
         <div className="ef-pdf-attach">
-          <Button type="button" size="sm" disabled={attaching} onClick={() => void pickAndAttachPdf()}>
+          <Button type="button" size="sm" busy={attaching} onClick={() => void pickAndAttachPdf()}>
             <Icon name="file" />
-            {attaching ? "处理中…" : paper.pdfPath ? "替换 PDF 文件…" : "关联 PDF 文件…"}
+            {paper.pdfPath ? "替换 PDF 文件…" : "关联 PDF 文件…"}
           </Button>
         </div>
       ) : null}
@@ -2762,7 +2824,8 @@ function MetaEditor({
       <Button
         variant="primary"
         type="button"
-        disabled={yearInvalid || saving}
+        busy={saving}
+        disabled={yearInvalid}
         onClick={() => void save()}
       >
         保存论文信息

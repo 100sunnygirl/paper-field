@@ -25,10 +25,12 @@ import { Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
 import { Toasts } from "./components/Toasts";
 import { StageGlide } from "./components/motion";
+import { Announcer } from "./components/Announcer";
 import { MigrationNotices } from "./components/MigrationNotices";
 import { PremigrateList } from "./components/PremigrateList";
 import { RestoreNotice } from "./components/RestoreNotice";
 import { Button } from "./components/ui";
+import { useDelayedFlag } from "./components/useDelayedFlag";
 import { revealAppDataDir } from "./lib/premigrate";
 import { useField } from "./store";
 
@@ -120,6 +122,8 @@ export default function App() {
   const setJobsOpen = useField((s) => s.setJobsOpen);
   const jobsPinned = useField((s) => s.jobsPinned);
   const jobsOpen = useField((s) => s.jobsOpen);
+  // 很快就打开时只露一下字标，不闪进度条。
+  const slowStart = useDelayedFlag(!ready);
   const [focus, setFocus] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -271,12 +275,12 @@ export default function App() {
 
   if (!ready) {
     return (
-      <div className="loading-cal" role="status">
+      <div className="loading-cal" role="status" aria-busy="true">
         <div className="loading-brand" aria-hidden="true">
           <span className="ef-mark" />
           <strong>PAPER FIELD</strong>
         </div>
-        <div className="bar" aria-label="正在打开阅读工作台">
+        <div className={`bar${slowStart ? "" : " is-waiting"}`} aria-label="正在打开阅读工作台">
           <i />
         </div>
       </div>
@@ -351,6 +355,7 @@ export default function App() {
       <NoticeCards />
       {/* 短通知：顶栏下方居中，各自自动消失（错误类停留更久）、可手动关闭；
           放在浏览器顶层（popover），对话框打开、外壳后退时都不受影响。 */}
+      <Announcer />
       <Toasts />
     </div>
   );

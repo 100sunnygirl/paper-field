@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
 import { dialogEntrance } from "../lib/motion";
 import { menuDownLeft } from "./motion";
+import { LOADING_LONG_MS } from "../lib/wait";
+import { announce, DialogAnnouncer } from "./Announcer";
+import { useDelayedFlag } from "./useDelayedFlag";
 
 export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "link";
 export type ButtonSize = "md" | "sm";
@@ -75,24 +78,73 @@ export function Icon({ name, className = "" }: { name: IconName; className?: str
   );
 }
 
+/**
+ * busy = 这个按钮触发的操作正在进行：文字与宽度不变，300ms 后在左内边距（或图标位置）
+ * 显示忙碌点；再按无效，但仍可聚焦（aria-disabled 而不是 disabled，焦点不丢）。
+ * busy="quiet"：同样按不动，但不显示忙碌点——进度已经显示在旁边，或系统的选择框正开着。
+ */
 export function Button({
   variant = "secondary",
   size = "md",
   className = "",
+  busy = false,
+  disabled,
+  onClick,
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  busy?: boolean | "quiet";
 }) {
-  const cls = ["ef-btn", `ef-btn-${variant}`, size === "sm" ? "ef-btn-sm" : "", className]
+  const ref = useRef<HTMLButtonElement>(null);
+  const showBusy = useDelayedFlag(busy === true);
+  useEffect(() => {
+    if (!showBusy) return;
+    const label = ref.current?.getAttribute("aria-label") ?? ref.current?.textContent ?? "";
+    announce(`正在处理：${label.trim()}`);
+    return () => announce("");
+  }, [showBusy]);
+  const cls = [
+    "ef-btn",
+    `ef-btn-${variant}`,
+    size === "sm" ? "ef-btn-sm" : "",
+    showBusy ? "is-busy" : "",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
   return (
-    <button className={cls} {...props}>
+    <button
+      ref={ref}
+      className={cls}
+      {...props}
+      disabled={disabled && !busy}
+      aria-busy={busy ? true : undefined}
+      aria-disabled={busy ? true : props["aria-disabled"]}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClick?.(event);
+      }}
+    >
+      {showBusy ? <i className="ef-pulse" aria-hidden="true" /> : null}
       {children}
     </button>
   );
+}
+
+/** 连接类等待超过约 10 秒：说明比平时久，并告诉用户可以离开。 */
+export function SlowNote({ active, text = "比平时久。可以先去做别的，完成后结果会显示在这里。" }: { active: boolean; text?: string }) {
+  const slow = useDelayedFlag(active, LOADING_LONG_MS);
+  return slow ? (
+    <p className="ef-probe-line" role="status">
+      {text}
+    </p>
+  ) : null;
 }
 
 export function ButtonLink({
@@ -236,9 +288,22 @@ export function Dialog({
         </header>
         <div className="ef-dialog-body">{children}</div>
         {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        <DialogAnnouncer />
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** 读取失败留在内容原位：原因 + 重试。 */
+export function LoadError({ text, onRetry, ref }: { text: string; onRetry: () => void; ref?: Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} className="ef-load-error" role="alert">
+      <span>{text}</span>
+      <Button type="button" size="sm" onClick={onRetry}>
+        重试
+      </Button>
+    </div>
   );
 }
 

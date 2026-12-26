@@ -467,20 +467,18 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
     );
   });
 
-  it("导入后刷新库失败走整批 error（导入失败：…，数据未改动）并向上抛出", async () => {
+  it("导入成功、只是随后重读失败：不说「导入失败 / 数据未改动」，给「重新读取」", async () => {
     primeImport();
     vi.mocked(repo.listDomains).mockRejectedValue(new Error("数据库被锁定"));
 
-    await expect(
-      act(async () => {
-        await useField.getState().importPdfs(["/papers/a.pdf"]);
-      }),
-    ).rejects.toThrow("数据库被锁定");
+    await act(async () => {
+      await expect(useField.getState().importPdfs(["/papers/a.pdf"])).resolves.toMatchObject({ created: 1 });
+    });
 
-    expect(useField.getState().flash).toMatchObject({ tone: "error", text: "导入失败：数据库被锁定，数据未改动。" });
     expect(getEntries()).toContainEqual(
-      expect.objectContaining({ level: "error", scope: "ui", message: "导入失败：数据库被锁定，数据未改动。" }),
+      expect.objectContaining({ level: "warn", scope: "ui", message: "改动已保存，但界面没有更新：数据库被锁定。" }),
     );
+    expect(getEntries().some((entry) => entry.message.includes("数据未改动"))).toBe(false);
   });
 });
 
