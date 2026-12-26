@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { loadPreviewFirst } from "../lib/aiPrefs";
 import { splitAuthorList } from "../lib/authorList";
 import { DOMAIN_ACCENTS } from "../lib/domainExtras";
@@ -27,6 +27,7 @@ import { formatDate, isTauri } from "../lib/util";
 import { redactSecrets } from "../lib/redact";
 import { useField, type ExportFormat, type ImportMode } from "../store";
 import { ImportTarget } from "./ImportTarget";
+import { useListMotion, useRoomResize, useSection } from "./motion";
 import { Button, Dialog, Field, Icon } from "./ui";
 import {
   buildMergedMarkdownExport,
@@ -79,6 +80,9 @@ const DOMAIN_TEMPLATES: Array<{ id: string; name: string; summary: string }> = [
 ];
 
 export function PaperDialog() {
+  const listRef = useRef<HTMLUListElement>(null);
+  useListMotion(listRef);
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const importPdfs = useField((s) => s.importPdfs);
@@ -288,13 +292,12 @@ export function PaperDialog() {
       });
   }
 
-  function renderItem(item: (typeof items)[number], index: number) {
+  function renderItem(item: (typeof items)[number]) {
     const candidate = item.scan?.candidate ?? null;
     return (
       <li
         key={item.path}
-        className={`pf-stagger${item.excluded && !item.duplicate ? " is-excluded" : ""}`}
-        style={{ "--pf-i": index } as CSSProperties}
+        className={item.excluded && !item.duplicate ? "is-excluded" : undefined}
       >
         <label className="ef-import-check">
           <input
@@ -438,7 +441,9 @@ export function PaperDialog() {
         <p>浏览器预览不能读取本机 PDF</p>
       )}
       {isTauri() && manualOpen ? (
-        <ManualPaperForm primary={fresh.length === 0} onCreated={() => setManualOpen(false)} />
+        <div ref={section}>
+          <ManualPaperForm primary={fresh.length === 0} onCreated={() => setManualOpen(false)} />
+        </div>
       ) : null}
       {!isTauri() ? <ManualPaperForm primary onCreated={() => undefined} /> : null}
       {busy ? (
@@ -534,7 +539,7 @@ export function PaperDialog() {
               </span>
             </div>
           ) : null}
-          <ul className="ef-import-list">
+          <ul ref={listRef} className="ef-import-list">
             {multiDir
               ? groupEntries.map(([dir, groupItems]) => (
                   <Fragment key={dir}>
@@ -563,16 +568,16 @@ export function PaperDialog() {
                         </select>
                       </label>
                     </li>
-                    {groupItems.map((item) => renderItem(item, items.indexOf(item)))}
+                    {groupItems.map(renderItem)}
                   </Fragment>
                 ))
-              : items.map((item, index) => renderItem(item, index))}
+              : items.map(renderItem)}
           </ul>
           {/* 提交前预检：官方 API 在启用链里时，把页数与额度算在明处（可算的部分）。 */}
           {fresh.length ? <ImportPreflight files={fresh.length} settings={mineru} /> : null}
         </>
       ) : null}
-      {error ? <p className="ef-error">{error}</p> : null}
+      {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );
 }
@@ -602,6 +607,7 @@ function ImportPreflight({ files, settings }: { files: number; settings: MineruS
 }
 
 function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void; primary?: boolean }) {
+  const section = useSection();
   const createManualPaper = useField((s) => s.createManualPaper);
   const [title, setTitle] = useState("");
   const [arxivId, setArxivId] = useState("");
@@ -668,7 +674,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
   const titleMissing = Boolean(busy === false && error && !title.trim());
 
   return (
-    <div className="ef-manual-paper pf-enter">
+    <div className="ef-manual-paper">
       <Field label="链接 / 标识符 / BibTeX">
         <textarea
           value={pasted}
@@ -680,7 +686,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
         />
       </Field>
       {parsed ? (
-        <p className="ef-paste-recognized" id="ef-paste-recognized">
+        <p ref={section} className="ef-paste-recognized" id="ef-paste-recognized">
           已识别：
           {parsed.kind === "bibtex"
             ? `BibTeX${parsed.title ? `「${parsed.title}」` : ""}${parsed.venue ? ` · ${parsed.venue}` : ""}`
@@ -689,11 +695,11 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
               : `DOI ${parsed.doi}`}
         </p>
       ) : pasted.trim() ? (
-        <p className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
+        <p ref={section} className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
       ) : null}
-      {lookupBusy ? <p className="ef-paste-recognized">正在查询文献库…</p> : null}
+      {lookupBusy ? <p ref={section} className="ef-paste-recognized">正在查询文献库…</p> : null}
       {found ? (
-        <p className="ef-paste-recognized is-hit">
+        <p ref={section} className="ef-paste-recognized is-hit">
           已找到：{found.title}
           {found.year ? `（${found.year}）` : ""}
           {found.title !== title ? (
@@ -715,7 +721,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
           ) : null}
         </p>
       ) : lookupMissed ? (
-        <p className="ef-paste-recognized">文献库没有查到</p>
+        <p ref={section} className="ef-paste-recognized">文献库没有查到</p>
       ) : null}
       <Field label="标题（必填）" group>
         <input
@@ -774,12 +780,13 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
           {busy ? "创建中…" : "创建论文"}
         </Button>
       </div>
-      {error ? <p className="ef-error">{error}</p> : null}
+      {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </div>
   );
 }
 
 export function DomainDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const createDomain = useField((s) => s.createDomain);
@@ -798,6 +805,8 @@ export function DomainDialog() {
   const [accent, setAccent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useRoomResize(bodyRef, String(confirmDelete), ":scope > *");
   // 删除确认升级：损失清单（论文/笔记数）+ 先导出 + 迁移后删除三选一。
   const [deletionStats, setDeletionStats] = useState<{ papers: number; notes: number; read: number } | null>(null);
   const [migrateMode, setMigrateMode] = useState(false);
@@ -903,6 +912,7 @@ export function DomainDialog() {
         )
       }
     >
+      <div ref={bodyRef}>
       {confirmDelete ? (
         <div className="ef-domain-delete-review">
           {deletionStats ? (
@@ -1017,7 +1027,8 @@ export function DomainDialog() {
           </div>
         </>
       )}
-      {error ? <p className="ef-error">{error}</p> : null}
+      </div>
+      {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );
 }
@@ -1092,6 +1103,7 @@ function saveMoveFollow(follow: boolean): void {
 }
 
 export function DomainPickerDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const domains = useField((s) => s.domains);
@@ -1448,7 +1460,7 @@ export function DomainPickerDialog() {
                   {createBusy ? "移动中…" : "创建并移入"}
                 </Button>
               </div>
-              {createError ? <p className="ef-error">{createError}</p> : null}
+              {createError ? <p ref={section} className="ef-error">{createError}</p> : null}
             </>
           ) : (
             <button
@@ -1557,6 +1569,7 @@ export function DeleteCheckedPapersDialog() {
 
 /** 批量标签：为勾选集统一添加标签，或从整批移除已有标签（候选标签按覆盖篇数排序）。 */
 export function TagCheckedPapersDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const checkedPaperIds = useField((s) => s.dialogPaperIds);
@@ -1682,7 +1695,7 @@ export function TagCheckedPapersDialog() {
       ) : (
         <p className="ef-tag-batch-hint">还没有标签</p>
       )}
-      {error ? <p className="ef-error">{error}</p> : null}
+      {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );
 }
@@ -1700,6 +1713,7 @@ function compareExcerpt(text: string): string {
  * 单元格可点击：回到该论文的阅读页并滚到对应笔记块（跨论文比较不用来回切换）。
  */
 export function CompareNotesDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   // 打开时冻结的勾选集：加载期间后台刷新改动勾选不影响本表。
@@ -1747,7 +1761,7 @@ export function CompareNotesDialog() {
   return (
     <Dialog open={open} title={`五块笔记对照表 · ${ids.length} 篇`} className="is-wide" onClose={closeDialog}>
       {error ? (
-        <p className="ef-error">{error}</p>
+        <p ref={section} className="ef-error">{error}</p>
       ) : !papers ? (
         <p aria-live="polite">正在读取选中的论文与笔记…</p>
       ) : (
@@ -1922,6 +1936,7 @@ export function ExportCheckedDialog() {
  * 不受当前筛选影响。
  */
 export function ConfirmRetryFailedDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const retryMineruPapers = useField((s) => s.retryMineruPapers);
@@ -1985,7 +2000,7 @@ export function ConfirmRetryFailedDialog() {
       }
     >
       {loadError ? (
-        <p className="ef-error">{loadError}</p>
+        <p ref={section} className="ef-error">{loadError}</p>
       ) : !targets ? (
         <p aria-live="polite">正在统计受影响的论文…</p>
       ) : targets.length === 0 ? (
@@ -2586,6 +2601,7 @@ function MetaEditor({
     tags?: string[];
   }) => Promise<void> | void;
 }) {
+  const section = useSection();
   const [draft, setDraft] = useState(() => metaDraftOf(paper));
   const [saving, setSaving] = useState(false);
   const dirtyRef = useRef(new Set<MetaDraftKey>());
@@ -2706,7 +2722,7 @@ function MetaEditor({
         />
       </Field>
       {yearInvalid ? (
-        <p className="ef-error ef-field-error">
+        <p ref={section} className="ef-error ef-field-error">
           年份需为数字，例如 2024。当前输入不会被保存。
         </p>
       ) : null}
@@ -2730,7 +2746,7 @@ function MetaEditor({
           </Button>
         </div>
       ) : null}
-      {attachError ? <p className="ef-error ef-field-error">{attachError}</p> : null}
+      {attachError ? <p ref={section} className="ef-error ef-field-error">{attachError}</p> : null}
       <Field label="公开 PDF 链接">
         <input value={draft.pdfUrl} onChange={(e) => edit("pdfUrl", e.target.value)} />
       </Field>
@@ -2752,7 +2768,7 @@ function MetaEditor({
         保存论文信息
       </Button>
       {saveError ? (
-        <p className="ef-error ef-field-error" role="alert">
+        <p ref={section} className="ef-error ef-field-error" role="alert">
           没有保存：{saveError}。输入已保留，可直接重试。
         </p>
       ) : null}
@@ -2772,6 +2788,7 @@ function CrewEditor({
   saveRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   onSave: (authors: Author[]) => Promise<void> | void;
 }) {
+  const section = useSection();
   const [draft, setDraft] = useState(authors);
   const [editing, setEditing] = useState(false);
   const authorsDirtyRef = useRef(false);
@@ -2799,6 +2816,8 @@ function CrewEditor({
 
   // ---- 粘贴整段名单自动拆分（来自 PDF 的作者串）----
   const [pasteOpen, setPasteOpen] = useState(false);
+  const pasteRef = useRef<HTMLDivElement>(null);
+  useRoomResize(pasteRef, String(pasteOpen), ":scope > *");
   const [pasteText, setPasteText] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
 
@@ -2880,7 +2899,7 @@ function CrewEditor({
 
   return (
     <div>
-      <div className="ef-crew-paste">
+      <div ref={pasteRef} className="ef-crew-paste">
         {pasteOpen ? (
           <div className="ef-crew-paste-area">
             <textarea
@@ -2909,7 +2928,7 @@ function CrewEditor({
                 取消
               </Button>
             </div>
-            {pasteError ? <p className="ef-error">{pasteError}</p> : null}
+            {pasteError ? <p ref={section} className="ef-error">{pasteError}</p> : null}
           </div>
         ) : (
           <Button
@@ -3041,7 +3060,7 @@ function CrewEditor({
         </Button>
       </div>
       {saveError ? (
-        <p className="ef-error ef-field-error" role="alert">
+        <p ref={section} className="ef-error ef-field-error" role="alert">
           没有保存：{saveError}。输入已保留，可直接重试。
         </p>
       ) : null}

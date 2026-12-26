@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "../lib/util";
+import { bannerMotion } from "./motion";
 
 export type DirMigrationNotice = {
   kind: string;
@@ -28,7 +29,7 @@ export function MigrationNotices({ initial }: { initial?: DirMigrationNotice[] }
   if (!notices?.length) return null;
 
   return (
-    <div className="migration-notices">
+    <div ref={bannerMotion} className="migration-notices">
       {notices.map((notice) => (
         <p key={`${notice.kind}:${notice.oldPath}`} role="status">
           {migrationNoticeText(notice)}

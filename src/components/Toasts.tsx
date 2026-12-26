@@ -18,6 +18,9 @@ import {
   subscribe,
   type ToastItem,
 } from "../toasts";
+import { useListMotion } from "./motion";
+
+const STACK_MOTION = { stack: "top" } as const;
 
 /** 读屏级别前缀：视觉隐藏，让 polite 的 status 也能念出级别。 */
 const TONE_PREFIX: Record<ToastItem["tone"], string> = { ok: "成功", warn: "提醒", error: "错误" };
@@ -155,6 +158,7 @@ export function Toasts() {
   const items = getToasts();
   const hostRef = useRef<HTMLDivElement>(null);
   useTopLayer(hostRef);
+  useListMotion(hostRef, STACK_MOTION);
   // 模态对话框的焦点圈挡住了键盘：带按钮的通知停表，等对话框关了再计时。
   const modalOpen = useModalOpen(items.some((item) => item.action));
   return (

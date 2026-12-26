@@ -3,7 +3,7 @@
 // 2) 按级别自动消退的毫秒级边界（4199/4200、7999/8000）与 dismiss:auto；
 // 3) 手动关闭只移除目标条；
 // 4) 无障碍语义：error=alert、ok/warn=status（隐式 aria-live）、sr-only 级别前缀、关闭按钮可访问名；
-// 5) 浮于对话框之上：DOM 顺序（backdrop 之后）+ CSS 层叠口径（--pf-z-toast > skip-link > backdrop/dock）；
+// 5) 浮于对话框之上：通知容器进浏览器顶层（popover），对话框在外壳之外 + CSS 层叠口径（--pf-z-toast > skip-link > backdrop/dock）；
 // 6) 既有 flash 调用方零迁移：setFlash 桥接后照样弹 toast、同文案去重、null 清空；
 // 7) 任务节点通知触达：runMineruBatch 批次完成的 host.flash 经 setFlash→notify 落到 DOM。
 import { act } from "react";
@@ -212,9 +212,12 @@ describe("无障碍语义", () => {
 });
 
 describe("浮于对话框之上", () => {
-  it("打开对话框后通知仍在其 backdrop 之后渲染（DOM 顺序）且层叠值更高（CSS 口径）", async () => {
+  it("打开对话框后通知仍在浏览器顶层、对话框在外壳之外，且层叠值更高（CSS 口径）", async () => {
+    const showPopover = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "showPopover", { value: showPopover, configurable: true });
     render(<App />);
     await waitFor(() => expect(useField.getState().ready).toBe(true));
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
     act(() => {
       notify("error", "对话框之上的通知");
     });
@@ -228,8 +231,10 @@ describe("浮于对话框之上", () => {
     });
     const backdrop = (await screen.findByRole("dialog")).closest(".ef-backdrop")!;
     expect(backdrop).not.toBeNull();
-    // stack 在 backdrop 之后：同一父级下后者源顺序居后 + 更高 z-index → 视觉在上。
-    expect(stack.compareDocumentPosition(backdrop)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    // 对话框挂在 body 上，外壳后退时不跟着缩小；通知在浏览器顶层，永远在对话框之上。
+    expect(shell.contains(backdrop)).toBe(false);
+    expect(showPopover.mock.contexts).toContain(stack);
+    expect(stack.getAttribute("popover")).toBe("manual");
     // CSS 口径：120 > skip-link 100 > backdrop 30 / dock 30，且 stack 是 fixed 定位。
     const z = (pattern: RegExp) => Number(css.match(pattern)![1]);
     const toastZ = z(/--pf-z-toast:\s*(\d+)/);
