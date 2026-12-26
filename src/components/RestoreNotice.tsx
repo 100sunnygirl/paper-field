@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import type { RestoreStatus } from "../lib/engine";
 import { isTauri } from "../lib/util";
+import { bannerMotion } from "./motion";
 
 async function call(cmd: string): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -87,7 +88,7 @@ export function RestoreNotice({ initial }: { initial?: RestoreStatus }) {
   }
 
   return (
-    <div role="alert" className="restore-notice" data-kind={status.kind}
+    <div ref={bannerMotion} role="alert" className="restore-notice" data-kind={status.kind}
       style={{ padding: "12px 16px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
       <span>{text}</span>
       {status.kind === "restored" && status.summary?.settingsNotice ? <span>{status.summary.settingsNotice}</span> : null}

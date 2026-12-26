@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useField } from "../store";
+import { useSection } from "./motion";
 import { Button, Dialog, Field } from "./ui";
 
 type MergePreview = {
@@ -15,6 +16,7 @@ type MergePreview = {
  * 提交前预览两边论文数与同名条目（同名论文不会自动去重，只提示由你确认）。
  */
 export function MergeDomainDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const domains = useField((s) => s.domains);
@@ -125,7 +127,7 @@ export function MergeDomainDialog() {
         </Field>
       </div>
       {fromId && intoId && fromId === intoId ? (
-        <p className="ef-error">来源与目标不能是同一个领域。</p>
+        <p ref={section} className="ef-error">来源与目标不能是同一个领域。</p>
       ) : null}
       {preview ? (
         <div className="ef-merge-preview">
@@ -154,7 +156,7 @@ export function MergeDomainDialog() {
       ) : fromId && intoId && fromId !== intoId ? (
         <p className="ef-field-hint">正在生成合并预览…</p>
       ) : null}
-      {error ? <p className="ef-error">{error}</p> : null}
+      {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );
 }

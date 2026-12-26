@@ -1,4 +1,5 @@
 import { useField } from "../store";
+import { bannerMotion } from "./motion";
 import { Button } from "./ui";
 
 /**
@@ -9,7 +10,7 @@ export function PersistBanner({ reason }: { reason: string | null }) {
   const openSystemCard = useField((s) => s.openSystemCard);
   if (!reason) return null;
   return (
-    <div role="alert" className="persist-banner">
+    <div ref={bannerMotion} role="alert" className="persist-banner">
       <span>
         <strong>改动没有存到本机。</strong>
         关闭页面前请先导出数据，或释放存储空间后继续编辑，下次改动会自动重试。

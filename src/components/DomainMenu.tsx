@@ -4,6 +4,7 @@ import type { DomainCensus } from "../lib/types";
 import { domainAccentVar } from "../lib/domainExtras";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
+import { menuDownLeft } from "./motion";
 import { Icon } from "./ui";
 
 /**
@@ -71,7 +72,7 @@ export function DomainMenu() {
         </span>
       </button>
       {open ? (
-        <div className="ef-domain-menu" role="menu" aria-label="领域快捷切换">
+        <div ref={menuDownLeft} className="ef-domain-menu" role="menu" aria-label="领域快捷切换">
           {domains.map((item, index) => {
             const stat = census?.[item.id] ?? null;
             const read = stat?.read ?? 0;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { repo } from "../lib/repo";
 import { useField } from "../store";
+import { menuDownLeft } from "./motion";
 import { Button, Icon } from "./ui";
 
 /**
@@ -68,7 +69,7 @@ export function ImportTarget() {
         <Icon name={open ? "up" : "down"} />
       </button>
       {open ? (
-        <div className="ef-import-target-menu" role="group" aria-label="选择导入目标领域">
+        <div ref={menuDownLeft} className="ef-import-target-menu" role="group" aria-label="选择导入目标领域">
           {domains.length === 0 ? <p className="ef-import-target-empty">还没有领域</p> : null}
           {domains.map((domain) => (
             <button

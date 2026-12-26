@@ -85,8 +85,9 @@ function openWith(paper: PaperDetail) {
   });
 }
 
-function backdropOf(container: HTMLElement): HTMLElement {
-  const el = container.querySelector<HTMLElement>(".ef-backdrop");
+// 对话框挂在 body 上（应用外壳之外），不在 render 的 container 里。
+function backdropOf(): HTMLElement {
+  const el = document.querySelector<HTMLElement>(".ef-backdrop");
   expect(el).not.toBeNull();
   return el!;
 }
@@ -140,31 +141,31 @@ describe("EditPaperDialog · 年份校验（F9：NaN 不落库）", () => {
 describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
   it("dirty 时点击 backdrop 不关闭并就地提示；第二次点击放行", async () => {
     openWith(fakeDetail());
-    const { container } = render(<EditPaperDialog />);
+    render(<EditPaperDialog />);
     // 制造 dirty：修改英文标题
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "Changed Title" } });
 
-    fireEvent.mouseDown(backdropOf(container));
+    fireEvent.mouseDown(backdropOf());
     expect(useField.getState().dialog).toBe("edit-paper");
-    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     // 提示写在对话框里（短通知会被对话框的焦点圈挡住）。
     expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存。可保存后关闭，或再按一次 Esc 放弃修改。");
     expect(useField.getState().flash).toBeNull();
 
-    fireEvent.mouseDown(backdropOf(container));
+    fireEvent.mouseDown(backdropOf());
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
   });
 
   it("非 dirty 时点击 backdrop 直接关闭", async () => {
     openWith(fakeDetail());
-    const { container } = render(<EditPaperDialog />);
-    fireEvent.mouseDown(backdropOf(container));
+    render(<EditPaperDialog />);
+    fireEvent.mouseDown(backdropOf());
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
   });
 
   it("dirty 时 Esc 不关闭、不穿透 App 级关闭；第二次 Esc 放行", async () => {
     openWith(fakeDetail());
-    const { container } = render(<EditPaperDialog />);
+    render(<EditPaperDialog />);
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "Changed Title" } });
 
     // 模拟 App.tsx:61-66 的 window 级无条件 closeDialog：若否决分支丢失
@@ -179,7 +180,7 @@ describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
 
     expect(appLevelClose).not.toHaveBeenCalled();
     expect(useField.getState().dialog).toBe("edit-paper");
-    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -372,7 +373,7 @@ describe("EditPaperDialog · 按打开快照保存（M7）", () => {
   it("刷新保留已改标题和脏标记，未改的摘要跟随库", async () => {
     const detail = fakeDetail({ abstract: "" });
     openWith(detail);
-    const { container } = render(<EditPaperDialog />);
+    render(<EditPaperDialog />);
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "Dirty Title" } });
 
     act(() => {
@@ -385,7 +386,7 @@ describe("EditPaperDialog · 按打开快照保存（M7）", () => {
     expect(screen.getByLabelText("摘要")).toHaveValue("library abstract");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(useField.getState().dialog).toBe("edit-paper");
-    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
   });
 });
