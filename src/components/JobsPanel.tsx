@@ -40,6 +40,7 @@ import {
 import type { LlmProviderView, PaperBrief } from "../lib/types";
 import { pad2, shortcut } from "../lib/util";
 import { useField } from "../store";
+import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
 import { Button, Icon } from "./ui";
@@ -48,6 +49,7 @@ import { Button, Icon } from "./ui";
 const SEGMENT_LIMIT = 48;
 /** 排队列表默认展示条数，其余折叠为「还有 N 篇」。 */
 const QUEUE_PREVIEW = 6;
+const CARD_MOTION = { items: ".ef-jobcard" };
 
 const SEGMENT_LABELS: Record<SegmentState, string> = {
   ok: "已完成",
@@ -159,10 +161,13 @@ function JobsPanelBody() {
   }
 
   const { counts } = view;
+  const motionRef = useMotionRef(panelRef, jobsPanelMotion);
+  const cardsRef = useRef<HTMLElement>(null);
+  useListMotion(cardsRef, CARD_MOTION);
 
   return (
     <section
-      ref={panelRef}
+      ref={motionRef}
       id="jobs-panel"
       className={`ef-jobs${jobsPinned ? " is-pinned" : ""}`}
       role="dialog"
@@ -234,17 +239,16 @@ function JobsPanelBody() {
           </p>
         ) : null}
 
-        <section className="ef-jobs-section" aria-label="进行中的作业">
+        <section ref={cardsRef} className="ef-jobs-section" aria-label="进行中的作业">
           <h3 className="ef-jobs-sub">
             进行中
             <span className="ef-count mono">{view.active.length}</span>
           </h3>
           {view.active.length ? (
-            view.active.map((job, index) => (
+            view.active.map((job) => (
               <JobCard
                 key={job.id}
                 job={job}
-                index={index}
                 llmChain={llmChain}
                 onJump={jump}
                 highlighted={job.id === highlightJobId}
@@ -439,6 +443,8 @@ function BatchCard({
   const pauseBatchAfterCurrent = useField((s) => s.pauseBatchAfterCurrent);
   const resumeHaltedBatch = useField((s) => s.resumeHaltedBatch);
   const [confirmStop, setConfirmStop] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useRoomResize(actionsRef, String(confirmStop), ":scope > *");
   /** 确认停止时读当前篇的远端任务信息（docRef / 解析源），说明「停止 ≠ 止损」。 */
   const [remote, setRemote] = useState<{ provider: string | null; docRef: string | null } | null>(null);
   const activity = useSyncExternalStore(subscribeActivity, getActivity);
@@ -615,7 +621,7 @@ function BatchCard({
       ) : null}
 
       {running && hasWork ? (
-        <div className="ef-batchcard-actions">
+        <div ref={actionsRef} className="ef-batchcard-actions">
           {confirmStop ? (
             <>
               <span>
@@ -690,13 +696,11 @@ function BatchCard({
 
 function JobCard({
   job,
-  index,
   llmChain,
   onJump,
   highlighted,
 }: {
   job: ActiveJobView;
-  index: number;
   llmChain: LlmProviderView[];
   onJump: (paperId: string, domainId: string | null) => Promise<void>;
   /** 入库页作业行点击后的互跳高亮（数秒自动清除）。 */
@@ -725,8 +729,7 @@ function JobCard({
   return (
     <article
       ref={cardRef}
-      className={`ef-jobcard is-${job.status}${highlighted ? " is-highlight" : ""} pf-stagger`}
-      style={{ "--pf-i": index } as CSSProperties}
+      className={`ef-jobcard is-${job.status}${highlighted ? " is-highlight" : ""}`}
       aria-label={`${job.typeLabel}：${job.title}`}
     >
       <div className="ef-jobcard-top">
@@ -842,6 +845,10 @@ function QueueList({
   const [kind, setKind] = useState<"all" | "mineru" | "meta">("all");
   const [domain, setDomain] = useState("all");
   const [confirmClear, setConfirmClear] = useState(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  useListMotion(listRef);
+  useRoomResize(footRef, String(confirmClear), ":scope > *");
 
   const q = query.trim().toLowerCase();
   const filtering = Boolean(q) || kind !== "all" || domain !== "all";
@@ -926,7 +933,7 @@ function QueueList({
         </div>
       ) : null}
       {matched.length ? (
-        <ol className="ef-queue">
+        <ol ref={listRef} className="ef-queue">
           {shown.map((item, index) => {
             const position = pendingIndexOf.index.get(`${item.batchId}:${item.paperId}`) ?? index;
             const batchPending = pendingIndexOf.size.get(item.batchId) ?? 1;
@@ -1005,7 +1012,7 @@ function QueueList({
         <p className="ef-jobs-empty">没有符合条件的论文</p>
       )}
       {hidden > 0 || expanded || queue.length > 1 ? (
-        <div className="ef-queue-foot">
+        <div ref={footRef} className="ef-queue-foot">
           {hidden > 0 || expanded ? (
             <Button type="button" size="sm" variant="text" className="ef-queue-more" onClick={toggleExpanded}>
               {expanded ? "收起" : `还有 ${hidden} 篇`}
@@ -1109,6 +1116,8 @@ function HistoryList({
   const retryFailedMetaJobs = useField((s) => s.retryFailedMetaJobs);
   const openPaperFulltext = useField((s) => s.openPaperFulltext);
   const openDialog = useField((s) => s.openDialog);
+  const listRef = useRef<HTMLOListElement>(null);
+  useListMotion(listRef);
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [query, setQuery] = useState("");
   /** 「清除已完成」隐藏的作业 id（本次会话有效，重启后恢复全部）。 */
@@ -1191,7 +1200,7 @@ function HistoryList({
       ) : null}
       {history.length ? (
         matched.length ? (
-          <ol className="ef-history">
+          <ol ref={listRef} className="ef-history">
             {matched.map((item) => (
               <li key={item.id} className={`ef-hist-row is-${item.status}`}>
                 <span className="ef-hist-mark" aria-hidden="true">

@@ -137,9 +137,8 @@
   --pf-direct: 160ms var(--pf-ease-direct);
   --pf-motion: 140ms var(--pf-ease-direct);
   --pf-t-enter: 200ms var(--pf-ease-out);
-  --pf-t-settle: 300ms var(--pf-ease-direct);
   --pf-t-unfold: 320ms var(--pf-ease-snap);
-  --pf-t-row: 380ms var(--pf-ease-out);
+  --pf-t-settle: 300ms var(--pf-ease-direct);
   --pf-t-draw: 620ms var(--pf-ease-out);
   --pf-t-loop: 1800ms var(--pf-ease-loop);
   --pf-t-sweep: 1100ms var(--pf-ease-loop);
@@ -147,9 +146,60 @@
   --pf-t-crawl: 900ms linear;
   /* 模式切换：第一帧即可读，只做不超过 150ms 的轻微透明过渡。 */
   --pf-t-mode: 150ms var(--pf-ease-out);
-  /* Press geometry: :active sinks 1px; list stagger (items capped at 12). */
+  /* Press geometry: :active sinks 1px. */
   --pf-nudge: 1px;
-  --pf-stagger: 28ms;
+
+  /* ---- 入场与退场 ----
+     由 src/lib/motion.ts 读取（Web Animations），不是给 animation 简写用的复合 token。
+     名称、默认值与调参范围登记在 src/lib/motionTokens.ts，两处必须一致（有测试）。
+     *-speed 是该类全部时长的倍数。开发版状态栏正中的 Motion 面板改的就是这些值。 */
+  /* 从触发点展开的浮层：起点沿展开方向压缩 squash、横向 cross，回弹写在曲线的 y1 上。 */
+  --pf-menu-squash: 0.86;
+  --pf-menu-cross: 0.96;
+  --pf-menu-offset: 6px;
+  --pf-menu-bounce: 1.45;
+  --pf-menu-duration: 360ms;
+  --pf-menu-fade: 170ms;
+  --pf-menu-speed: 1;
+  /* 居中的对话框：弹簧，duration 是默认阻尼比下的落定时间。 */
+  --pf-panel-scale: 0.94;
+  --pf-panel-damping: 0.68;
+  --pf-panel-offset: 8px;
+  --pf-panel-duration: 180ms;
+  --pf-panel-fade: 80ms;
+  --pf-panel-speed: 1;
+  /* 对话框背后的页面。 */
+  --pf-recede-scale: 0.95;
+  --pf-recede-blur: 4px;
+  --pf-recede-duration: 360ms;
+  --pf-toolbar-lag: 30ms;
+  --pf-toolbar-slide: 10px;
+  --pf-toolbar-duration: 280ms;
+  --pf-toolbar-speed: 1;
+  --pf-tip-duration: 140ms;
+  --pf-tip-offset: 4px;
+  --pf-tip-fade: 100ms;
+  --pf-tip-speed: 1;
+  /* 就地展开：stagger 是内容比高度晚多少开始。 */
+  --pf-section-duration: 280ms;
+  --pf-section-offset: 6px;
+  --pf-section-stagger: 40ms;
+  --pf-section-speed: 1;
+  /* 列表：逐条错峰，最多 8 条，其余一起。 */
+  --pf-list-duration: 280ms;
+  --pf-list-offset: 8px;
+  --pf-list-stagger: 30ms;
+  --pf-list-speed: 1;
+  /* 通知与横幅：弹簧，刚度 600。 */
+  --pf-toast-offset: 12px;
+  --pf-toast-damping: 30;
+  --pf-toast-speed: 1;
+  --pf-view-duration: 240ms;
+  --pf-view-offset: 8px;
+  --pf-view-fade: 160ms;
+  --pf-view-speed: 1;
+  /* 复合 token：展开开关的箭头、块内边距与内容同一条曲线。 */
+  --pf-t-section: calc(var(--pf-section-duration) * var(--pf-section-speed)) cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Floating-layer stacking ladder: toasts sit above everything — dialog
      backdrop (30), dock (30) and the skip link (100). */
@@ -475,7 +525,7 @@ kbd, code, pre {
 .persist-banner small { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); overflow-wrap: anywhere; }
 .persist-banner .ef-btn { flex: none; }
 /* 横幅占着顶栏下方时，短通知往下让一格，不把横幅盖住。 */
-.ef-shell:has(> .restore-notice, > .persist-banner, > .migration-notices) > .ef-toast-stack {
+.ef-shell:has(> .restore-notice:not(.pf-leaving), > .persist-banner:not(.pf-leaving), > .migration-notices:not(.pf-leaving)) > .ef-toast-stack {
   top: calc(var(--pf-dock-height) + 112px);
 }
 .ef-shell.is-focus .ef-read { grid-area: read; }
@@ -1237,7 +1287,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-row-group-head b { color: var(--pf-ink); font-weight: 600; }
 .ef-row-group-code { color: var(--pf-muted); }
 .ef-row-group-count { margin-left: auto; color: var(--pf-muted); }
-.ef-row-group-caret { display: inline-flex; transition: transform var(--pf-direct); }
+.ef-row-group-caret { display: inline-flex; transition: transform var(--pf-t-section); }
 .ef-row-group-caret .ef-ico { width: 16px; height: 16px; }
 .ef-row-group-caret.is-collapsed { transform: rotate(-90deg); }
 /* 五块笔记对照表（勾选归档论文后打开）：横向可滚的表格，首列为论文名。
@@ -1695,9 +1745,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-deferred summary::before {
   content: "▸";
-  transition: transform var(--pf-direct);
+  transition: transform var(--pf-t-section);
 }
-.ef-deferred[open] summary::before { transform: rotate(90deg); }
+.ef-deferred[open]:not([data-closing]) summary::before { transform: rotate(90deg); }
 .ef-deferred summary:hover { color: var(--pf-ink); }
 .ef-deferred ul {
   margin: 0;
@@ -1994,7 +2044,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: var(--pf-space-2);
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-1);
-  animation: pf-unfold var(--pf-t-unfold) backwards;
   z-index: 12;
   border-radius: 6px;
 }
@@ -2236,7 +2285,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-left: calc(-1 * var(--pf-space-8));
   margin-right: 0;
 }
-.ef-note-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
+.ef-note-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-t-section); }
 .ef-note-fold:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-note-fold[aria-expanded="false"] .ef-ico { transform: rotate(-90deg); }
 .ef-note-collapsed-hint {
@@ -2611,15 +2660,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-metadata-details summary .ef-ico {
   width: 12px;
   height: 12px;
-  transition: transform var(--pf-direct);
+  transition: transform var(--pf-t-section);
 }
-.ef-metadata-details[open] summary .ef-ico { transform: rotate(90deg); }
+.ef-metadata-details[open]:not([data-closing]) summary .ef-ico { transform: rotate(90deg); }
 .ef-metadata-details summary::-webkit-details-marker { display: none; }
 .ef-author-details {
   padding: var(--pf-space-2) 0 0 var(--pf-space-4);
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
-  animation: pf-fade var(--pf-motion);
 }
 .ef-author-details p { margin: 0 0 var(--pf-space-2); }
 .ef-author-details strong { color: var(--pf-ink); font-weight: 600; }
@@ -2735,9 +2783,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: background-color var(--pf-motion), color var(--pf-motion);
   margin-right: calc(-1 * var(--pf-space-1));
 }
-.ef-context-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
+.ef-context-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-t-section); }
 .ef-context-fold:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-context-fold[aria-expanded="false"] .ef-ico { transform: rotate(-90deg); }
+.ef-context-block { transition: padding-block var(--pf-t-section); }
+.ef-context-block-head { transition: margin-bottom var(--pf-t-section); }
 .ef-context-block.is-folded {
   padding-block: var(--pf-space-4);
 }
@@ -3375,7 +3425,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   cursor: pointer;
 }
 .ef-advanced-toggle:hover { color: var(--pf-ink); }
-.ef-advanced-toggle .ef-ico { width: 12px; height: 12px; transition: transform var(--pf-direct); }
+.ef-advanced-toggle .ef-ico { width: 12px; height: 12px; transition: transform var(--pf-t-section); }
 .ef-advanced.is-open .ef-advanced-toggle .ef-ico { transform: rotate(90deg); }
 .ef-advanced-body { padding-top: var(--pf-space-2); }
 .ef-provider-card {
@@ -3453,8 +3503,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex-wrap: wrap;
   margin-top: var(--pf-space-6);
 }
-/* aria-live 结果文本：仅淡入（mount 时一次），不改文本时序。 */
-.ef-foot-msg { font-size: var(--pf-fs-ui); margin: 0; animation: pf-fade var(--pf-motion); }
+.ef-foot-msg { font-size: var(--pf-fs-ui); margin: 0; }
 .ef-foot-msg.is-ok { color: var(--pf-success); }
 .ef-foot-msg.is-error { color: var(--pf-danger); }
 .page-block p.ef-foot-msg { margin: var(--pf-space-3) 0 0; }
@@ -3468,11 +3517,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow-wrap: anywhere;
 }
 .page-block .ef-probe-line { font-size: var(--pf-fs-caption); margin: var(--pf-space-2) 0 0; color: var(--pf-muted); line-height: var(--pf-lh-ui); }
-/* ok↔error 切换同名动画不重放，探测轮询期间不闪烁。 */
 .page-block .ef-probe-line.is-ok,
-.ef-probe-line.is-ok { color: var(--pf-success); animation: pf-fade var(--pf-motion); }
+.ef-probe-line.is-ok { color: var(--pf-success); }
 .page-block .ef-probe-line.is-error,
-.ef-probe-line.is-error { color: var(--pf-danger); animation: pf-fade var(--pf-motion); }
+.ef-probe-line.is-error { color: var(--pf-danger); }
 .page-block .ef-probe-summary { margin: calc(-1 * var(--pf-space-1)) 0 var(--pf-space-3); }
 .ef-probe-ms {
   color: var(--pf-muted);
@@ -3812,7 +3860,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-surface);
   color: var(--pf-ink);
   box-shadow: var(--pf-elev-2);
-  animation: pf-unfold-up var(--pf-t-unfold) backwards;
   border-radius: 8px;
 }
 .ef-drafts:focus,
@@ -3957,9 +4004,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: grid;
   place-items: center;
   padding: var(--pf-space-6);
-  animation: pf-fade var(--pf-t-enter);
 }
-/* 对话框自上而下展开（clip-path，fill 只 backwards，结束后投影不受裁剪）。 */
 .ef-dialog {
   width: min(500px, 100%);
   max-height: min(85vh, 760px);
@@ -3969,7 +4014,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   /* Dialogs sit at the top of the elevation ladder: elev-2, 1px ink edge kept. */
   box-shadow: var(--pf-elev-2);
-  animation: pf-unfold var(--pf-t-unfold) backwards;
   border-radius: 8px;
 }
 /* 中间隔着定位层，底色和圆角要一路传到滚动层（吸顶的标题行也用它）。 */
@@ -4421,7 +4465,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-dialog.context-drawer {
   width: min(420px, 100%);
   max-height: 85vh;
-  animation: pf-slide var(--pf-t-enter);
 }
 .ef-dialog.context-drawer .ef-dialog-body { padding: 0; }
 .ef-dialog.context-drawer .ef-context {
@@ -4798,7 +4841,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   max-width: 100%;
   overflow-wrap: anywhere;
   pointer-events: auto;
-  animation: pf-toast-in var(--pf-t-unfold) backwards;
 }
 .ef-toast.error { --tone: var(--pf-tint-danger); }
 .ef-toast.ok { --tone: var(--pf-tint-success); }
@@ -4884,7 +4926,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-color: var(--pf-ink);
   border-left-color: var(--tone);
   box-shadow: var(--pf-elev-2);
-  animation: pf-unfold-up var(--pf-t-unfold) backwards;
 }
 .ef-notice header { display: flex; align-items: center; gap: var(--pf-space-2); }
 .ef-notice header strong {
@@ -5085,7 +5126,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 面板本身只承接程序化焦点（打开时读屏播报标题），不画焦点环。 */
 .ef-jobs:focus,
 .ef-jobs:focus-visible { outline: none; box-shadow: var(--pf-elev-2); }
-.ef-shell .ef-jobs { animation: pf-unfold-up var(--pf-t-unfold) backwards; }
 .ef-jobs-head {
   display: flex;
   align-items: center;
@@ -5762,27 +5802,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-journal-export { align-self: flex-start; min-height: 24px; font-size: var(--pf-fs-caption); }
 
 /* ---- Keyframes ---- */
-/* Entrance keyframes: opacity + ≤8px shift only, mount-played, exit is instant. */
-@keyframes pf-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
 @keyframes pf-rise {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes pf-slide {
-  from { opacity: 0; transform: translateX(8px); }
-  to { opacity: 1; transform: translateX(0); }
-}
 @keyframes pf-pop {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
-}
-/* pf-drawer-left is a content entrance: opacity + ≤8px shift, mount-played. */
-@keyframes pf-drawer-left {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
 }
 /* 进度填充：从左画出（消费方自锁 transform-origin: left）。 */
 @keyframes pf-grow-x {
@@ -5793,26 +5819,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 @keyframes pf-fill-in {
   from { clip-path: inset(0 100% 0 0); }
   to { clip-path: inset(0); }
-}
-/* 硬边展开（对话框 / 菜单 / 下拉）：自上而下展开 + 6px 回落。fill 只 backwards。 */
-@keyframes pf-unfold {
-  from { clip-path: inset(0 0 100% 0); transform: translateY(-6px); }
-  to { clip-path: inset(0); transform: none; }
-}
-/* 列表 / 区块入场：自左硬边刷入 + 8px 回位，逐条错峰。fill 只 backwards。 */
-@keyframes pf-row-in {
-  from { clip-path: inset(0 100% 0 0); transform: translateX(-8px); }
-  to { clip-path: inset(0); transform: none; }
-}
-/* 通知入场：自右硬边刷入 + 12px 回位。 */
-@keyframes pf-toast-in {
-  from { clip-path: inset(0 0 100% 0); transform: translateY(-6px); }
-  to { clip-path: inset(0); transform: none; }
-}
-/* 自下而上硬边展开（作业面板从状态条上拉）：pf-unfold 的镜像。fill 只 backwards。 */
-@keyframes pf-unfold-up {
-  from { clip-path: inset(100% 0 0 0); transform: translateY(6px); }
-  to { clip-path: inset(0); transform: none; }
 }
 /* 处理中色块的斜纹爬行：平移恰好一个水平纹距，循环首尾无缝。 */
 @keyframes pf-crawl {
@@ -5853,26 +5859,26 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   animation: pf-mode-fade var(--pf-t-mode) both;
 }
 
+/* 退场中的节点（src/lib/motion.ts 放回来播完就移除）：不可点，也不重播自己的动画。 */
+.pf-leaving { pointer-events: none; }
+.pf-leaving,
+.pf-leaving * {
+  animation: none !important;
+  transition: none !important;
+}
+.pf-leaving .ef-toast-life { display: none; }
+.ef-notices[hidden]:has(> .pf-leaving) { display: flex; }
+/* 对话框背后的页面缩小时，四周露出的是工作台自己的底色。 */
+html[data-receded] body { background: var(--pf-canvas); }
+
 /* ---- Reusable motion utilities (foundation-owned) ----
+   Entrances and exits of floating layers, lists and expandable sections live in
+   src/lib/motion.ts; only content that mounts with its page uses these.
    Deliberately scoped to the .ef-shell / .ef-backdrop umbrellas: the
-   prefers-reduced-motion fallback covers exactly those subtrees, so elements
-   outside the umbrellas render without motion by construction. Do not unscope.
-   Canonical attachments for the keyframes above (consumers own the rules).
-   CAVEAT: --pf-t-enter / --pf-motion already carry their easing, so appending
-   a separate var(--pf-ease-*) yields TWO timing functions — the animation
-   shorthand becomes invalid at computed-value time and silently resolves to
-   animation-name: none (verified in headless Chrome). Compound tokens only:
-   nav overlay    → animation: pf-drawer-left var(--pf-t-enter); */
+   prefers-reduced-motion fallback covers exactly those subtrees. Do not unscope. */
 .ef-shell .pf-enter,
 .ef-backdrop .pf-enter {
   animation: pf-rise var(--pf-t-enter) both;
-}
-.ef-shell .pf-stagger,
-.ef-backdrop .pf-stagger {
-  animation: pf-row-in var(--pf-t-row) backwards;
-  /* --pf-i is injected inline per item (index from the map); capped at 12 so
-     a full-column remount stays ≤ ~720ms in total. */
-  animation-delay: calc(min(var(--pf-i, 0), 12) * var(--pf-stagger));
 }
 /* Sweep loading indicator: 3px track, ≤40% signal-yellow block, the single
    rhythm of .loading-cal's calSweep. Decorative only: it accompanies a text
@@ -5970,8 +5976,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   }
   .ef-shell.is-list-open .ef-nav {
     display: flex;
-    /* Top-layer overlay: drawer entrance, ≤8px shift, mount-played. */
-    animation: pf-drawer-left var(--pf-t-enter);
   }
   .ef-read { grid-area: read; }
   .ef-list-back { display: inline-flex; margin-left: calc(-1 * var(--pf-space-3)); }
@@ -6038,7 +6042,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   }
   /* 窄屏：工具栏有两行（含「打开 PDF」），短通知放到它下面；横幅折行更高，再让一些。 */
   .ef-toast-stack { inset: calc(var(--pf-dock-height) + 104px) 0 auto; }
-  .ef-shell:has(> .restore-notice, > .persist-banner, > .migration-notices) > .ef-toast-stack {
+  .ef-shell:has(> .restore-notice:not(.pf-leaving), > .persist-banner:not(.pf-leaving), > .migration-notices:not(.pf-leaving)) > .ef-toast-stack {
     top: calc(var(--pf-dock-height) + 152px);
   }
   /* 通知卡片贴着底部模式轨之上，左右各留 12px，只露最新一张。 */
@@ -6128,7 +6132,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   right: 0;
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-2);
-  animation: pf-unfold var(--pf-t-unfold) backwards;
   color: var(--pf-ink);
   z-index: 10;
   border-radius: 6px;
@@ -6217,7 +6220,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 24px;
   padding: var(--pf-space-1);
   color: var(--pf-secondary);
-  transition: transform var(--pf-direct), background-color var(--pf-motion), color var(--pf-motion);
+  transition: transform var(--pf-t-section), background-color var(--pf-motion), color var(--pf-motion);
   margin-left: calc(-1 * var(--pf-space-8));
   margin-right: calc(-1 * var(--pf-space-1));
   order: -1;
@@ -6226,8 +6229,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-fulltext summary:hover .ef-ico {
   color: var(--pf-ink);
 }
-.ef-fulltext[open] summary .ef-ico { transform: rotate(90deg); }
-.ef-fulltext .ef-note-text { margin-top: var(--pf-space-2); animation: pf-fade var(--pf-t-enter); }
+.ef-fulltext[open]:not([data-closing]) summary .ef-ico { transform: rotate(90deg); }
+.ef-fulltext .ef-note-text { margin-top: var(--pf-space-2); }
 .ef-fulltext .ef-empty-note { margin: var(--pf-space-2) 0 0; }
 
 /* ---- 重新解析的两版对照（折叠区与并读面板共用，挂在检索行上方）---- */
@@ -6369,14 +6372,21 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   position: fixed;
   z-index: 20;
   transform: translate(-50%, calc(-100% - 10px));
+}
+/* 底和按钮分两层：入场时底先铺开，按钮随后跟上。 */
+.ef-excerpt-surface {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pf-surface);
+  box-shadow: var(--pf-elev-1);
+  border-radius: var(--pf-radius);
+}
+.ef-excerpt-items {
   display: flex;
   align-items: center;
   gap: var(--pf-space-1);
   padding: var(--pf-space-1);
-  background: var(--pf-surface);
-  box-shadow: var(--pf-elev-1);
-  border-radius: var(--pf-radius);
-  animation: pf-unfold var(--pf-t-unfold) backwards;
 }
 .ef-excerpt-bar button {
   border: 0;
@@ -6479,7 +6489,6 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   max-width: min(92%, 480px);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  animation: pf-pop var(--pf-t-enter) backwards;
 }
 .ef-read-spot span {
   min-width: 0;
@@ -6951,7 +6960,7 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
 }
 .ef-scroll-mark.is-landmark[data-current] { background: color-mix(in srgb, var(--pf-ink) 55%, transparent); }
 .ef-scroll-bar[data-hover] > .is-landmark,
-.ef-scroll-bar[data-drag] > .is-landmark { opacity: 1; transition-delay: calc(var(--pf-i, 0) * var(--pf-stagger)); }
+.ef-scroll-bar[data-drag] > .is-landmark { opacity: 1; transition-delay: calc(var(--pf-i, 0) * var(--pf-list-stagger)); }
 /* 小节刻度伸出条外：指着的时候把可点区放宽到盖住它们。 */
 .is-y[data-landmarks][data-hover] { width: 40px; }
 

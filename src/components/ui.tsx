@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
+import { dialogEntrance } from "../lib/motion";
+import { menuDownLeft } from "./motion";
 import { ScrollArea } from "./ScrollArea";
 
 export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "link";
@@ -204,8 +207,10 @@ export function Dialog({
   }, [open]);
 
   if (!open) return null;
-  return (
+  // 挂在 body 上、应用外壳之外：外壳后退（缩小 + 模糊）时对话框自己不受影响。
+  return createPortal(
     <div
+      ref={dialogEntrance}
       className="ef-backdrop"
       role="presentation"
       onMouseDown={(e) => guardClose(e)}
@@ -235,7 +240,8 @@ export function Dialog({
           {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
         </ScrollArea>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -331,7 +337,7 @@ function SourceBadgeDetails({ label, detail }: { label: string; detail: SourceBa
         {label}
       </button>
       {open ? (
-        <span className="ef-source-pop" role="dialog" aria-label={`${detail.fieldLabel}来源详情`}>
+        <span ref={menuDownLeft} className="ef-source-pop" role="dialog" aria-label={`${detail.fieldLabel}来源详情`}>
           <b>{detail.fieldLabel}</b>
           <span>来源：{label}</span>
           <span>

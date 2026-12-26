@@ -15,6 +15,7 @@ import { useField } from "../store";
 import { useUnreadNotices } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
+import { panelUpRight, useMotionRef } from "./motion";
 import { useReadPulse } from "./useReadPulse";
 
 const MODE_ICONS: Record<AppMode, "grid" | "archive" | "inbox" | "settings"> = {
@@ -251,9 +252,10 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const motionRef = useMotionRef(rootRef, panelUpRight);
   return (
     <div
-      ref={rootRef}
+      ref={motionRef}
       id="drafts-panel"
       className="ef-drafts"
       role="dialog"

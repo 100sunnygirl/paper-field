@@ -36,3 +36,6 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+// 动效调参面板只在开发版加载；正式构建里这一支是死代码，连同它的样式一起被去掉。
+if (import.meta.env.DEV) void import("./dev/MotionPanel").then((panel) => panel.mountMotionPanel());

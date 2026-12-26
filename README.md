@@ -72,6 +72,8 @@ npm install
 npm run dev
 ```
 
+Development builds (`npm run dev` and `npm run tauri dev`) show a **Motion** button in the middle of the status bar. It opens a panel for tuning how menus, dialogs, sections, lists and notifications come in. **Copy** gives you the values as CSS custom properties: paste them into `:root` in `src/styles/workstation.css` and update the matching defaults in `src/lib/motionTokens.ts` (a test keeps the two in step). The panel is not part of production builds.
+
 ## Continuous integration
 
 See [CI coverage and rollout notes](.github/CI.md) for the frontend checks, native Windows/macOS Rust matrix, stable CI Gate, and remaining desktop E2E/install coverage. The existing Desktop packaging and release workflow is unchanged.

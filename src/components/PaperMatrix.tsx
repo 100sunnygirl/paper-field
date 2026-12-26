@@ -1,6 +1,7 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { MINERU_STATUS_LABELS, READING_STATUS_LABELS, type FieldSource, type PaperListItem } from "../lib/types";
 import { hasDraft as paperHasDraft, useField } from "../store";
+import { useListMotion } from "./motion";
 import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 
@@ -40,7 +41,6 @@ export function titleStillFromFile(sources: Partial<Record<string, FieldSource>>
 
 export function PaperRow({
   paper,
-  index,
   selected,
   onSelect,
   batch = false,
@@ -49,7 +49,6 @@ export function PaperRow({
   extra,
 }: {
   paper: PaperListItem;
-  index: number;
   selected: boolean;
   onSelect: () => void;
   /** 批量选择模式：点击行改为勾选/取消，选中态让位给勾选态。 */
@@ -66,7 +65,6 @@ export function PaperRow({
   const openDialog = useField((s) => s.openDialog);
   const className = [
     "ef-row",
-    "pf-stagger",
     !batch && selected ? "is-selected" : "",
     batch && checked ? "is-checked" : "",
   ]
@@ -76,9 +74,7 @@ export function PaperRow({
     <button
       type="button"
       className={className}
-      /* --pf-i drives .pf-stagger's per-row delay; capped at 12 inside the
-         utility so a full-column remount stays ≤ ~450ms total. */
-      style={{ "--pf-i": index } as CSSProperties}
+      data-item={paper.id}
       onClick={batch ? onToggleCheck : onSelect}
       role={batch ? "checkbox" : undefined}
       aria-checked={batch ? checked : undefined}
@@ -112,7 +108,7 @@ export function PaperRow({
   const titlePending = titleStillFromFile(paper.fieldSources);
   if (batch || (!extra && !titlePending)) return row;
   return (
-    <div className="ef-row-shell">
+    <div className="ef-row-shell" data-item={paper.id}>
       {row}
       {titlePending ? (
         <div className="ef-row-extra">
@@ -143,13 +139,14 @@ export function PaperMatrix({
   rowExtra?: (paper: PaperListItem) => ReactNode;
   compact?: boolean;
 }) {
+  const listRef = useRef<HTMLElement>(null);
+  useListMotion(listRef);
   return (
-    <ScrollArea className="ef-paper-list" rootClassName="ef-fill" role="listbox" aria-label="论文列表">
-      {papers.map((paper, index) => (
+    <ScrollArea ref={listRef} className="ef-paper-list" rootClassName="ef-fill" role="listbox" aria-label="论文列表">
+      {papers.map((paper) => (
         <PaperRow
           key={paper.id}
           paper={paper}
-          index={index}
           selected={paper.id === selectedId}
           onSelect={() => onSelect(paper.id)}
           batch={batch}

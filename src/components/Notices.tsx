@@ -15,11 +15,13 @@ import {
   type NoticeAction,
 } from "../notices";
 import { useField } from "../store";
+import { useListMotion } from "./motion";
 import { useModalOpen, useTopLayer } from "./Toasts";
 import { Button, Icon } from "./ui";
 
 /** 屏幕上最多同时显示几张（窄屏只露最新一张），其余在作业面板的列表里。 */
 const CARD_LIMIT = 3;
+const STACK_MOTION = { stack: "bottom" } as const;
 const NARROW = "(max-width: 700px)";
 
 function subscribeNarrow(listener: () => void): () => void {
@@ -117,6 +119,7 @@ export function NoticeCards() {
   /** 焦点进卡片之前在哪：关掉后还回去。 */
   const returnTo = useRef<HTMLElement | null>(null);
   useTopLayer(hostRef);
+  useListMotion(hostRef, STACK_MOTION);
 
   // 播报区常驻，只换文字；每条到达时念一次。启动时已经在屏幕上的不重念。
   const [announce, setAnnounce] = useState("");
@@ -206,6 +209,8 @@ export function NoticeList() {
   useEffect(() => {
     markNoticesSeen();
   }, []);
+  const listRef = useRef<HTMLOListElement>(null);
+  useListMotion(listRef);
   if (!notices.length) return null;
   const unread = unreadNotices(notices);
   const clearable = notices.some((item) => item.read || !item.needsDecision);
@@ -215,7 +220,7 @@ export function NoticeList() {
         通知
         <span className="ef-count mono">{pad2(notices.length)}</span>
       </h3>
-      <ol className="ef-notice-list">
+      <ol ref={listRef} className="ef-notice-list">
         {notices.map((notice) => (
           <li key={notice.id} className={`ef-notice is-${notice.tone}${notice.read ? " is-read" : ""}`}>
             <header>

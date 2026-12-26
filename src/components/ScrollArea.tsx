@@ -4,6 +4,7 @@ import { attachScrollTracks, syncWideBlocks, type TrackAxis } from "../lib/scrol
 /**
  * 共用滚动区：里层照常滚动（className、role、ref 等都落在它上面），外层只负责定位细滚动条。
  * 占位、定位、投影这类「盒子」样式写给 rootClassName，内边距与 max-height 写给 className。
+ * 浮层的入场退场（./motion）挂在 rootRef 上，整个盒子一起动；列表动效要的是里层，用 ref。
  */
 export function ScrollArea({
   as: View = "div",
@@ -12,6 +13,8 @@ export function ScrollArea({
   rootClassName = "",
   className = "",
   ref,
+  rootRef,
+  hidden,
   children,
   ...rest
 }: {
@@ -21,15 +24,17 @@ export function ScrollArea({
   lane?: "list" | "menu";
   rootClassName?: string;
   ref?: Ref<HTMLElement>;
+  rootRef?: Ref<HTMLDivElement>;
 } & HTMLAttributes<HTMLElement>) {
-  const rootRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLElement>(null);
   useImperativeHandle(ref, () => viewRef.current!, []);
+  useImperativeHandle(rootRef, () => boxRef.current!, []);
 
-  useLayoutEffect(() => attachScrollTracks(rootRef.current!, viewRef.current!, { axis }), [axis]);
+  useLayoutEffect(() => attachScrollTracks(boxRef.current!, viewRef.current!, { axis }), [axis]);
 
   return (
-    <div ref={rootRef} className={`ef-scroll ${rootClassName}`.trim()} data-lane={lane} hidden={rest.hidden}>
+    <div ref={boxRef} className={`ef-scroll ${rootClassName}`.trim()} data-lane={lane} hidden={hidden}>
       <View ref={viewRef} className={`ef-scroll-view ${className}`.trim()} {...rest}>
         {children}
       </View>

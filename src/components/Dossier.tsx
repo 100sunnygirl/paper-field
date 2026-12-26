@@ -73,9 +73,24 @@ import { hasUsableProvider, LLM_PRESETS } from "../lib/settings";
 import type { LlmSettings } from "../lib/types";
 import { arxivAbsUrl, arxivPdfUrl, doiUrl, normalizeArxivId, normalizeDoi, openExternal, safeHttpUrl } from "../lib/urls";
 import { formatDate, isTauri } from "../lib/util";
+import { detailsMotion, menuEntrance } from "../lib/motion";
 import { diffStage, type StageField } from "../lib/readingHolds";
 import { fulltextLandmarks, fulltextMatchMarks } from "../lib/fulltextTrack";
 import { scrollTrackFor } from "../lib/scrollTrack";
+import {
+  StageGlide,
+  chipMotion,
+  pagerMotion,
+  paperMotion,
+  splitMotion,
+  stageMotion,
+  tipMotion,
+  toolbarMotion,
+  useOverlayToggle,
+  useRoomResize,
+  useSection,
+  veilMotion,
+} from "./motion";
 import { useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
@@ -365,8 +380,17 @@ function NoteEditor({
     }
   }
 
+  const sectionRef = useRef<HTMLElement>(null);
+  // 正文 ↔ 编辑器 ↔ 折叠：块高平滑过渡，下面的笔记一起移动；焦点仍然立刻进编辑器。
+  useRoomResize(
+    sectionRef,
+    editing ? "edit" : collapsed ? "folded" : value.trim() ? "text" : "empty",
+    ":scope > :not(.ef-note-head)",
+  );
+
   return (
     <section
+      ref={sectionRef}
       className={["ef-note", editing ? "is-editing" : "", value.trim() ? "" : "is-empty"].filter(Boolean).join(" ")}
       id={`note-${kind}`}
       data-saved-change={changed ? "true" : undefined}
@@ -659,6 +683,7 @@ function FulltextDoc({
     setEditingCorrection(null);
     setFlash({ tone: "ok", text: "已删除这条校正，恢复显示原始解析结果。" });
   }
+  const section = useSection();
   const rootRef = useRef<HTMLDivElement>(null);
   const headings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
   const [bar, setBar] = useState<{ pick: FulltextSelection; top: number; left: number } | null>(null);
@@ -769,7 +794,7 @@ function FulltextDoc({
     <>
       <ReparseCompareNote paper={paper} />
       {shownWarnings.length ? (
-        <div className="ef-quality-note" role="note" aria-label="解析质量提示">
+        <div ref={section} className="ef-quality-note" role="note" aria-label="解析质量提示">
           {shownWarnings.map((warning) => (
             <p key={warning.kind}>{warning.message}</p>
           ))}
@@ -836,7 +861,7 @@ function FulltextDoc({
       />
       {/* 校正层状态条：有几条校正、如何回到原文。 */}
       {correctionRecord?.corrections.length ? (
-        <p className="ef-corrections-bar" role="note" aria-label="人工校正层">
+        <p ref={section} className="ef-corrections-bar" role="note" aria-label="人工校正层">
           人工校正 {correctionRecord.corrections.length} 处（
           {correctionRecord.corrections.map((item) => item.sectionLabel).join("、")}）
           <Button
@@ -855,7 +880,7 @@ function FulltextDoc({
       ) : null}
       {/* 校正编辑器：从下方小节菜单进入，针对一个小节记录「哪里错 + 正确内容」。 */}
       {editingCorrection ? (
-        <div className="ef-correction-editor" role="form" aria-label="编辑人工校正">
+        <div ref={section} className="ef-correction-editor" role="form" aria-label="编辑人工校正">
           {(() => {
             const heading = headings.find((item) => item.id === editingCorrection.sectionId);
             return <b>{heading ? `校正 §${heading.number} ${heading.text}` : "校正该小节"}</b>;
@@ -890,24 +915,28 @@ function FulltextDoc({
       ) : null}
       {bar ? (
         <div
+          ref={toolbarMotion}
           className="ef-excerpt-bar"
           role="toolbar"
           aria-label="摘录到笔记"
           style={{ top: bar.top, left: bar.left }}
         >
-          {NOTE_DISPLAY_ORDER.map((kind) => (
-            <button key={kind} type="button" onClick={() => excerptTo(kind)}>
-              摘到{NOTE_LABELS[kind].zh}
+          <i className="ef-excerpt-surface" aria-hidden="true" />
+          <div className="ef-excerpt-items">
+            {NOTE_DISPLAY_ORDER.map((kind) => (
+              <button key={kind} type="button" onClick={() => excerptTo(kind)}>
+                摘到{NOTE_LABELS[kind].zh}
+              </button>
+            ))}
+            <button type="button" className="ef-excerpt-copy" onClick={() => void copyCitation()}>
+              复制引用
             </button>
-          ))}
-          <button type="button" className="ef-excerpt-copy" onClick={() => void copyCitation()}>
-            复制引用
-          </button>
-          {bar.pick.heading ? (
-            <button type="button" onClick={() => startCorrection(bar.pick.heading!)}>
-              标记解析有误…
-            </button>
-          ) : null}
+            {bar.pick.heading ? (
+              <button type="button" onClick={() => startCorrection(bar.pick.heading!)}>
+                标记解析有误…
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </>
@@ -932,6 +961,7 @@ function ContextBlock({
   children: ReactNode;
 }) {
   const folded = useSyncExternalStore(subscribeContextFold, getContextFold).folded[id] ?? false;
+  const section = useSection();
   return (
     <section className={`ef-context-block${folded ? " is-folded" : ""}${className ? ` ${className}` : ""}`.trim()}>
       <div className="ef-context-block-head">
@@ -950,7 +980,7 @@ function ContextBlock({
           <Icon name="down" />
         </button>
       </div>
-      {folded ? null : children}
+      {folded ? null : <div ref={section}>{children}</div>}
     </section>
   );
 }
@@ -965,11 +995,12 @@ function BiblioCacheRow({ paper }: { paper: PaperDetail }) {
   const lookupHint = useField((s) => s.lookupHint);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
   const mine = lookupOutcome?.paperId === paper.id;
+  const section = useSection();
   return (
     <div className="ef-biblio-cache">
       {mine ? <p>上次查询 {new Date(lookupOutcome!.at).toLocaleTimeString()}</p> : null}
       {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
-        <p className="ef-biblio-cache-why">
+        <p ref={section} className="ef-biblio-cache-why">
           {lookupHint.notices.map((notice) => notice.message).join(" ")}
         </p>
       ) : null}
@@ -984,11 +1015,19 @@ function BiblioCacheRow({ paper }: { paper: PaperDetail }) {
  * 查询落空时的内联补救：补充或更正 arXiv / DOI 后立即跳过缓存重查一次。
  * 输入预填现有标识符（更正错误 id 与补新 id 是同一条恢复路径）。
  */
-function LookupRetryForm({ paper }: { paper: PaperDetail }) {
+function LookupRetryForm({
+  paper,
+  rootSection,
+}: {
+  paper: PaperDetail;
+  /** 由外层决定要不要展开：随资料栏一起出现时直接就位。 */
+  rootSection: (el: HTMLElement | null) => void | (() => void);
+}) {
   const lookupOutcome = useField((s) => s.lookupOutcome);
   const savePaperPatch = useField((s) => s.savePaperPatch);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
   const [error, setError] = useState<string | null>(null);
+  const section = useSection();
   const [arxivId, setArxivId] = useState(paper.arxivId ?? "");
   const [doi, setDoi] = useState(paper.doi ?? "");
   const [busy, setBusy] = useState(false);
@@ -1026,7 +1065,7 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
   }
 
   return (
-    <div className="ef-lookup-retry">
+    <div ref={rootSection} className="ef-lookup-retry">
       <p>文献库没有查到这篇论文</p>
       <div className="ef-lookup-retry-fields">
         <label>
@@ -1054,7 +1093,7 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
         </Button>
       </div>
       {error ? (
-        <p className="ef-error" role="alert">
+        <p ref={section} className="ef-error" role="alert">
           {error}
         </p>
       ) : null}
@@ -1103,7 +1142,7 @@ function AiGateButton({
         {children}
       </button>
       {showTip ? (
-        <span className="ef-source-pop ef-ai-gate-pop" role="tooltip">
+        <span ref={tipMotion} className="ef-source-pop ef-ai-gate-pop" role="tooltip">
           <span>{reason}</span>
           {showConfigure ? (
             <Button type="button" size="sm" variant="link" onClick={() => void useField.getState().setMode("system")}>
@@ -1240,6 +1279,7 @@ function AiChainPlan({ settings }: { settings: LlmSettings }) {
 function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDetail; disabled: boolean; previewFirst: boolean }) {
   const runDraftNotes = useField((s) => s.runDraftNotes);
   const configured = hasUsableProvider(useField((s) => s.settings));
+  const section = useSection();
   const [open, setOpen] = useState(false);
   const gated = !configured || disabled;
   const gateReason = !configured
@@ -1290,7 +1330,7 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
         </AiGateButton>
       </div>
       {open ? (
-        <div className="ef-draft-controls">
+        <div ref={section} className="ef-draft-controls">
           <p>
             本次输入：摘要 {scope.abstractChars} 字
             {paper.parsedMarkdown.trim()
@@ -1425,6 +1465,7 @@ function ContextPanel({
   const setJobsOpen = useField((s) => s.setJobsOpen);
   // 「先预览再写入」：补全论文信息的干跑开关（本机记忆）。
   const [previewFirst, setPreviewFirst] = useState(loadPreviewFirst);
+  const section = useSection();
   const active = jobs.filter(
     (job) => job.paperId === paper.id && (job.status === "running" || job.status === "queued"),
   );
@@ -1655,7 +1696,7 @@ function ContextPanel({
               <option value="request">需申请</option>
             </select>
           </label>
-          <details className="ef-metadata-details">
+          <details ref={detailsMotion} className="ef-metadata-details">
             <summary>
               <Icon name="right" />
               作者、机构与 DOI
@@ -1953,7 +1994,7 @@ function ContextPanel({
               先预览再写入
             </label>
             {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
-              <div className="ef-lookup-hint">
+              <div ref={section} className="ef-lookup-hint">
                 {lookupHint.notices.map((notice) => (
                   <p key={`${notice.source}-${notice.code}`}>{notice.message}</p>
                 ))}
@@ -1962,11 +2003,11 @@ function ContextPanel({
                 </button>
               </div>
             ) : null}
-            {lookupOutcome?.paperId === paper.id && !lookupOutcome.found ? <LookupRetryForm paper={paper} /> : null}
+            {lookupOutcome?.paperId === paper.id && !lookupOutcome.found ? <LookupRetryForm paper={paper} rootSection={section} /> : null}
             <DraftNotesControls paper={paper} disabled={Boolean(active.length)} previewFirst={previewFirst} />
           </div>
           {active.map((job) => (
-            <div key={job.id} className="ef-job-row">
+            <div ref={section} key={job.id} className="ef-job-row">
               <span>
                 {job.status === "running" ? <i className="ef-pulse" aria-hidden="true" /> : null}
                 {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
@@ -1977,19 +2018,21 @@ function ContextPanel({
             </div>
           ))}
           {hasUsableProvider(settings) ? null : (
-            <>
+            <div ref={section}>
               <AiOnboardingCard />
               <Button type="button" variant="link" onClick={() => void setMode("system")}>
                 更多服务
                 <Icon name="right" />
               </Button>
-            </>
+            </div>
           )}
         </ContextBlock>
       </ScrollArea>
     </aside>
   );
 }
+
+const ACTION_MENU_MOTION = menuEntrance("down", "right");
 
 export function ReadingStage({
   focus,
@@ -2022,6 +2065,9 @@ export function ReadingStage({
   const archive = useField((s) => s.archive);
   const intake = useField((s) => s.intake);
   const [menuOpen, setMenuOpen] = useState(false);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
+  useOverlayToggle(actionMenuRef, menuOpen, ACTION_MENU_MOTION);
+  const section = useSection();
   const [activeSection, setActiveSection] = useState("abstract");
   // 空领域第一步引导：粘贴 arXiv / DOI 快速建档的输入与状态。
   const createQuickEntry = useField((s) => s.createQuickEntry);
@@ -2395,7 +2441,7 @@ export function ReadingStage({
     const searching = mode === "field" && search.trim().length > 0;
     const emptyDomain = mode === "field" && !searching;
     return (
-      <section className="ef-read" id="stage" aria-labelledby="read-empty">
+      <section ref={stageMotion} className="ef-read" id="stage" aria-labelledby="read-empty">
         <div className="ef-toolbar">
           <Button
             type="button"
@@ -2439,7 +2485,7 @@ export function ReadingStage({
                     {quickBusy ? "建档中…" : "快速建档"}
                   </Button>
                 </div>
-                {quickError ? <p className="ef-error">{quickError}</p> : null}
+                {quickError ? <p ref={section} className="ef-error">{quickError}</p> : null}
               </div>
             ) : (
               <Empty title={searching ? "没有符合条件的论文" : "选择一篇论文"} />
@@ -2500,6 +2546,7 @@ export function ReadingStage({
 
   return (
     <section
+      ref={stageMotion}
       className={["ef-read has-context", fulltextSplit && paper.parsedMarkdown.trim() ? "is-fulltext-split" : ""]
         .filter(Boolean)
         .join(" ")}
@@ -2514,7 +2561,7 @@ export function ReadingStage({
     >
       {/* 拖入 PDF 的落点提示（桌面端 Tauri 拖放悬停时显示）。 */}
       {pdfDragOver ? (
-        <div className="ef-pdf-dropzone" role="status">
+        <div ref={veilMotion} className="ef-pdf-dropzone" role="status">
           <Icon name="file" />
           <span>松开把 PDF 关联到这篇论文</span>
         </div>
@@ -2660,7 +2707,7 @@ export function ReadingStage({
           >
             <Icon name="more" />
           </Button>
-          <div className="ef-action-menu" id="action-menu" hidden={!menuOpen}>
+          <div ref={actionMenuRef} className="ef-action-menu" id="action-menu" hidden={!menuOpen}>
             <button
               type="button"
               onClick={() => {
@@ -2708,7 +2755,7 @@ export function ReadingStage({
       >
         {/* 全文并读面板：置顶半高分区（自带小节目录），与摘要/笔记同一舞台、互不遮挡。 */}
         {fulltextSplit && paper.parsedMarkdown.trim() ? (
-          <section className="ef-fulltext-panel" aria-label="解析全文并读面板">
+          <section ref={splitMotion} className="ef-fulltext-panel" aria-label="解析全文并读面板">
             <header className="ef-fulltext-panel-head">
               <h2 className="ef-fulltext-panel-title">解析全文</h2>
               <small>{fulltextStatus}</small>
@@ -2743,9 +2790,9 @@ export function ReadingStage({
           </section>
         ) : null}
         <ScrollArea className="ef-reading-grid">
-          <article className="ef-document" id="document" key={paper.id}>
+          <article ref={paperMotion} className="ef-document" id="document" key={paper.id}>
             {pdfProblem?.paperId === paper.id ? (
-              <div className="ef-pdf-problem" role="alert">
+              <div ref={section} className="ef-pdf-problem" role="alert">
                 <p>
                   <strong>打不开这篇论文的 PDF。</strong>
                   文件可能被移动或删除了，可重新选择它。
@@ -2762,7 +2809,7 @@ export function ReadingStage({
               </div>
             ) : null}
             {outOfList ? (
-              <p className="ef-out-of-list" role="note">
+              <p ref={section} className="ef-out-of-list" role="note">
                 不在当前列表中
               </p>
             ) : null}
@@ -2867,14 +2914,16 @@ export function ReadingStage({
             ))}
             {/* 并读模式下全文在上方面板里，折叠区不重复渲染（锚点由面板提供）。 */}
             {!fulltextSplit ? (
-              <details className="ef-fulltext" id="fulltext">
+              <details ref={detailsMotion} className="ef-fulltext" id="fulltext">
                 <summary className="ef-section-label">
                   <span>解析全文</span>
                   <small>{fulltextStatus}</small>
                   <Icon name="right" />
                 </summary>
                 {paper.parsedMarkdown.trim() ? (
-                  <FulltextDoc paper={paper} onPick={setFulltextPick} />
+                  <div>
+                    <FulltextDoc paper={paper} onPick={setFulltextPick} />
+                  </div>
                 ) : (
                   <p className="ef-empty-note">尚未解析出全文</p>
                 )}
@@ -2885,7 +2934,7 @@ export function ReadingStage({
       </ScrollArea>
       {/* 恢复阅读现场后短暂出现的浮标：告知回到上次位置，并可一键回到顶部。 */}
       {spotChip ? (
-        <div className="ef-read-spot" role="status">
+        <div ref={chipMotion} className="ef-read-spot" role="status">
           <span>已回到上次阅读位置 · {spotSectionLabel(activeSection, fulltextHeadings)}</span>
           <button type="button" onClick={backToTop}>
             回到顶部
@@ -2898,7 +2947,7 @@ export function ReadingStage({
       {/* 专注模式收起列表与资料栏后，正文区只靠 ↑↓ 翻页：底部保留一条极简翻页条，
           上一篇 / 标已读 / 下一篇 + 位置读数，给出可视出口。 */}
       {focus ? (
-        <nav className="ef-focus-pager" aria-label="专注模式翻页">
+        <nav ref={pagerMotion} className="ef-focus-pager" aria-label="专注模式翻页">
           <Button
             type="button"
             variant="text"
@@ -2938,6 +2987,7 @@ export function ReadingStage({
         </nav>
       ) : null}
       {context}
+      <StageGlide layout={String(fulltextSplit)} />
       <Dialog
         open={contextOpen}
         title="论文资料与目录"

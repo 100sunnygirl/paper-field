@@ -347,6 +347,51 @@ async function scrollAreas(page, capture) {
   });
 }
 
+/** 入场退场是 Web Animations，jsdom 里不播：连续开合后不能留下残影、半透明或错位。 */
+async function interruptedMotion(page) {
+  await openWorkstation(page);
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
+  const hammer = async (selector, times) => {
+    for (let i = 0; i < times; i += 1) {
+      await page.evaluate((s) => document.querySelector(s).click(), selector);
+      await page.waitForTimeout([30, 70, 15, 110, 45][i % 5]);
+    }
+  };
+  await hammer(".ef-domain-picker", 8);
+  await hammer(".ef-more-btn", 8);
+  await hammer("#jobs-toggle", 8);
+  await hammer(".ef-note-fold", 8);
+  await hammer(".ef-context-fold", 8);
+  for (let i = 0; i < 5; i += 1) {
+    await page.evaluate(() => document.querySelector(".ef-add-paper").click());
+    await page.waitForTimeout(40 + i * 25);
+    await page.keyboard.press("Escape");
+  }
+  await page.waitForTimeout(900);
+  const left = await page.evaluate(() => ({
+    ghosts: document.querySelectorAll(".pf-leaving").length,
+    inert: document.querySelectorAll("[inert]").length,
+    dialogs: document.querySelectorAll(".ef-dialog").length,
+    shell: document.querySelector(".ef-shell").style.cssText,
+    running: document
+      .getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations === 1 && a.playState === "running").length,
+  }));
+  if (left.ghosts || left.inert || left.dialogs || left.shell || left.running) {
+    throw new Error(`连续开合后有残留：${JSON.stringify(left)}`);
+  }
+
+  // 编辑框一边展开一边滚到顶部：滚动不能被还没长出来的高度截短。
+  await page.getByRole("button", { name: "编辑总结" }).click();
+  await page.waitForTimeout(1200);
+  const gap = await page.evaluate(
+    () =>
+      document.querySelector(".ef-note.is-editing").getBoundingClientRect().top -
+      document.querySelector("#read-scroll").getBoundingClientRect().top,
+  );
+  if (gap > 40) throw new Error(`编辑中的笔记没有滚到顶部，差 ${Math.round(gap)}px`);
+}
+
 export const journeys = [
   {
     name: "reading-shell",
@@ -403,5 +448,12 @@ export const journeys = [
     proves: "列表能滚到底、不丢宽度、跟随 ↑↓ 选中，宽表横向滚动，轨道上的命中与小节可指可点",
     sources: ["src/components/ScrollArea.tsx", "src/lib/scrollTrack.ts", "src/lib/fulltextTrack.ts"],
     run: scrollAreas,
+  },
+  {
+    name: "interrupted-motion",
+    entry: "快速连续开合领域菜单、更多操作、作业面板、笔记、资料栏小节与对话框 → 编辑总结",
+    proves: "打断入场或退场后没有残影、停在半路的动画或缩小的页面，编辑中的笔记滚到顶部",
+    sources: ["src/lib/motion.ts", "src/components/motion.tsx", "src/components/ui.tsx"],
+    run: interruptedMotion,
   },
 ];

@@ -3,6 +3,7 @@ import { repo } from "../lib/repo";
 import { READING_STATUS_LABELS, type PaperListItem } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
+import { menuDownCenter, useSection } from "./motion";
 import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 
@@ -41,6 +42,7 @@ export function PaperSearch() {
   // 范围显式化：默认「全部领域」（保持输入即出跨领域下拉的既有行为）。
   const [scope, setScope] = useState<"domain" | "all">(loadSearchScope);
   const query = search.trim();
+  const section = useSection();
 
   function chooseScope(next: "domain" | "all") {
     setScope(next);
@@ -112,7 +114,7 @@ export function PaperSearch() {
       </label>
       {/* 范围显式化：当前领域只过滤下方列表；全部领域额外在下拉里跨领域检索。 */}
       {query ? (
-        <div className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
+        <div ref={section} className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
           <button
             type="button"
             aria-pressed={scope === "domain"}
@@ -132,7 +134,7 @@ export function PaperSearch() {
         </div>
       ) : null}
       {scopeOpen && query ? (
-        <ScrollArea className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="跨领域搜索结果">
+        <ScrollArea rootRef={menuDownCenter} className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="跨领域搜索结果">
           <div className="ef-search-scope-head">
             <span>
               全部领域共匹配 {scopeSearching ? "…" : (scopeResults?.length ?? 0)} 篇

@@ -229,7 +229,7 @@ export class ScrollTrack {
     window.clearTimeout(this.hideTimer);
     this.bar.remove();
     this.card?.remove();
-    delete this.root.dataset[this.axis];
+    // data-x / data-y 留着：浮层退场时节点还在页面上，让出的那条不能突然收回去。
   }
 
   /** 有东西可能变了：下一帧重算。 */

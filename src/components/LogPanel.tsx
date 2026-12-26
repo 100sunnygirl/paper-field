@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { buildDiagnosticsReport, readAppVersion } from "../lib/diagnostics";
 import { exportStamp } from "../lib/export";
 import { clear, getEntries, getVersion, subscribe, type LogEntry, type LogLevel, type LogScope } from "../lib/logger";
@@ -134,8 +134,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
   return (
     <article
       id="settings-logs"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 2 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>运行日志</h3>
