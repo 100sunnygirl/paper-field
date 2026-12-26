@@ -3,7 +3,7 @@
   "madeBy": "3b9ef92",
   "note": "initial release, no user_version, no pdf/mineru columns",
   "userVersion": 0,
-  "targetVersion": 7,
+  "targetVersion": 8,
   "snapshot": [
     {
       "table": "domains",
@@ -239,6 +239,21 @@
     {
       "table": "paper_rereads",
       "sql": "SELECT id, paper_id, read_at, note, sort_order FROM paper_rereads ORDER BY id",
+      "rows": []
+    },
+    {
+      "table": "paper_reading_spots",
+      "sql": "SELECT paper_id, top, section, fulltext_open, at FROM paper_reading_spots ORDER BY paper_id",
+      "rows": []
+    },
+    {
+      "table": "read_next",
+      "sql": "SELECT paper_id, sort_order FROM read_next ORDER BY sort_order",
+      "rows": []
+    },
+    {
+      "table": "parse_corrections",
+      "sql": "SELECT paper_id, section_id, section_label, fulltext_chars, note, fixed, at\n            FROM parse_corrections ORDER BY paper_id, section_id",
       "rows": []
     }
   ],
@@ -781,6 +796,35 @@
           "params": []
         }
       ]
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS paper_reading_spots (\n        paper_id TEXT PRIMARY KEY,\n        top REAL NOT NULL,\n        section TEXT NOT NULL,\n        fulltext_open INTEGER NOT NULL DEFAULT 0,\n        at INTEGER NOT NULL\n      )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS read_next (\n        paper_id TEXT PRIMARY KEY,\n        sort_order INTEGER NOT NULL\n      )",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS parse_corrections (\n        paper_id TEXT NOT NULL,\n        section_id TEXT NOT NULL,\n        section_label TEXT NOT NULL,\n        fulltext_chars INTEGER NOT NULL,\n        note TEXT NOT NULL DEFAULT '',\n        fixed TEXT NOT NULL DEFAULT '',\n        at INTEGER NOT NULL,\n        PRIMARY KEY (paper_id, section_id)\n      )",
+          "params": []
+        },
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_paper_cascade",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_paper_cascade\n    AFTER DELETE ON papers\n    BEGIN\n      DELETE FROM llm_jobs WHERE paper_id = OLD.id;\n      DELETE FROM paper_parse WHERE paper_id = OLD.id;\n      DELETE FROM notes WHERE paper_id = OLD.id;\n      DELETE FROM paper_authors WHERE paper_id = OLD.id;\n      DELETE FROM paper_rereads WHERE paper_id = OLD.id;\n      DELETE FROM paper_reading_spots WHERE paper_id = OLD.id;\n      DELETE FROM read_next WHERE paper_id = OLD.id;\n      DELETE FROM parse_corrections WHERE paper_id = OLD.id;\n    END",
+          "params": []
+        },
+        {
+          "sql": "PRAGMA user_version = 8",
+          "params": []
+        }
+      ]
     }
   ],
   "after": [
@@ -953,6 +997,11 @@
       "rows": []
     },
     {
+      "table": "paper_reading_spots",
+      "sql": "SELECT \"at\", \"fulltext_open\", \"paper_id\", \"section\", \"top\" FROM paper_reading_spots ORDER BY paper_id",
+      "rows": []
+    },
+    {
       "table": "paper_rereads",
       "sql": "SELECT \"id\", \"note\", \"paper_id\", \"read_at\", \"sort_order\" FROM paper_rereads ORDER BY id",
       "rows": []
@@ -1087,8 +1136,18 @@
       ]
     },
     {
+      "table": "parse_corrections",
+      "sql": "SELECT \"at\", \"fixed\", \"fulltext_chars\", \"note\", \"paper_id\", \"section_id\", \"section_label\" FROM parse_corrections ORDER BY paper_id, section_id",
+      "rows": []
+    },
+    {
       "table": "pf_author_stage",
       "sql": "SELECT \"affiliation\", \"corresponding\", \"lab\", \"name\", \"new_id\", \"ord\", \"paper_id\" FROM pf_author_stage ORDER BY paper_id, ord",
+      "rows": []
+    },
+    {
+      "table": "read_next",
+      "sql": "SELECT \"paper_id\", \"sort_order\" FROM read_next ORDER BY sort_order",
       "rows": []
     }
   ]
