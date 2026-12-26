@@ -813,8 +813,8 @@ function FulltextDoc({
       />
       {/* 校正层状态条：有几条校正、如何回到原文。 */}
       {correctionRecord?.corrections.length ? (
-        <p className="ef-corrections-bar" role="note" aria-label="本地校正层">
-          本机校正 {correctionRecord.corrections.length} 处（
+        <p className="ef-corrections-bar" role="note" aria-label="人工校正层">
+          人工校正 {correctionRecord.corrections.length} 处（
           {correctionRecord.corrections.map((item) => item.sectionLabel).join("、")}）
           <Button
             type="button"
@@ -823,7 +823,7 @@ function FulltextDoc({
             onClick={() => {
               clearCorrections(paper.id);
               setCorrectionRecord(null);
-              setFlash({ tone: "ok", text: "已放弃全部本地校正，恢复原始解析结果。" });
+              setFlash({ tone: "ok", text: "已放弃全部人工校正，恢复原始解析结果。" });
             }}
           >
             放弃全部校正
@@ -832,7 +832,7 @@ function FulltextDoc({
       ) : null}
       {/* 校正编辑器：从下方小节菜单进入，针对一个小节记录「哪里错 + 正确内容」。 */}
       {editingCorrection ? (
-        <div className="ef-correction-editor" role="form" aria-label="编辑本地校正">
+        <div className="ef-correction-editor" role="form" aria-label="编辑人工校正">
           {(() => {
             const heading = headings.find((item) => item.id === editingCorrection.sectionId);
             return <b>{heading ? `校正 §${heading.number} ${heading.text}` : "校正该小节"}</b>;

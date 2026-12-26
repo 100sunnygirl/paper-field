@@ -176,14 +176,14 @@ describe("ReadingStage · 解析结果的人工校正层", () => {
     const stub = stubSelectionInsideStage("方法正文第一段。");
     fireSelectionChange();
     fireEvent.click(screen.getByRole("button", { name: "标记解析有误…" }));
-    const editor = screen.getByRole("form", { name: "编辑本地校正" });
+    const editor = screen.getByRole("form", { name: "编辑人工校正" });
     fireEvent.change(within(editor).getByLabelText("校正说明"), { target: { value: "公式编号错位" } });
     fireEvent.change(within(editor).getByLabelText("校正后的内容"), { target: { value: "方法正文第一段（已校正）。" } });
     fireEvent.click(within(editor).getByRole("button", { name: "保存校正" }));
     expect(useField.getState().flash?.text).toContain("存在文库里、随备份走");
     // 展示层已替换
     expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段（已校正）。");
-    expect(screen.getByRole("note", { name: "本地校正层" }).textContent).toContain("本机校正 1 处");
+    expect(screen.getByRole("note", { name: "人工校正层" }).textContent).toContain("人工校正 1 处");
     stub.restore();
   });
 
@@ -201,7 +201,7 @@ describe("ReadingStage · 解析结果的人工校正层", () => {
     expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("校正后的方法段。");
     fireEvent.click(screen.getByRole("button", { name: /放弃全部校正/ }));
     expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段。");
-    expect(screen.queryByRole("note", { name: "本地校正层" })).toBeNull();
+    expect(screen.queryByRole("note", { name: "人工校正层" })).toBeNull();
     expect(useField.getState().flash?.text).toContain("恢复原始解析结果");
   });
 });
