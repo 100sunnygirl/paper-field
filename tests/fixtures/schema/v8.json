@@ -272,7 +272,7 @@
       "rows": [
         {
           "paper_id": "p-read",
-          "top": 0,
+          "top": 640.25,
           "section": "",
           "fulltext_open": 0,
           "at": 1787000000000
@@ -515,7 +515,7 @@
           "fulltext_open": 0,
           "paper_id": "p-read",
           "section": "",
-          "top": 0
+          "top": 640.25
         },
         {
           "at": 1788000000000,

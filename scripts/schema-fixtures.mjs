@@ -143,7 +143,8 @@ function writeSample(db) {
   if (hasTable(db, "paper_reading_spots")) {
     const spot = "INSERT INTO paper_reading_spots (paper_id, top, section, fulltext_open, at) VALUES (?, ?, ?, ?, ?)";
     run(spot, "p-reading", 1834.5, "sec-3", 1, 1788000000000);
-    run(spot, "p-read", 0, "", 0, 1787000000000);
+    // REAL columns: keep fractional values, a whole 0.0 reads back as 0 in JSON and as 0.0 in sqlx.
+    run(spot, "p-read", 640.25, "", 0, 1787000000000);
   }
   if (hasTable(db, "read_next")) {
     run("INSERT INTO read_next (paper_id, sort_order) VALUES (?, ?)", "p-unread", 0);
