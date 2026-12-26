@@ -3,6 +3,7 @@ import type { BiblioSaveInput } from "../lib/biblio";
 import type { MineruSaveInput } from "../lib/mineru";
 import type { LlmSettings } from "../lib/types";
 import { useField } from "../store";
+import { useSection } from "./motion";
 import { Button } from "./ui";
 
 function errText(err: unknown): string {
@@ -32,6 +33,7 @@ const STATUS_LABELS: Record<RowStatus, string> = {
  * 动作（传空串），与卡片内的清除按钮同一条路径。
  */
 export function SecretsOverview({ focused = false }: { focused?: boolean }) {
+  const section = useSection();
   const settings = useField((s) => s.settings);
   const mineru = useField((s) => s.mineru);
   const biblio = useField((s) => s.biblio);
@@ -161,7 +163,7 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
   return (
     <article
       id="settings-secrets"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
+      className={`page-block${focused ? " is-focused" : ""}`}
       aria-label="密钥与令牌"
     >
       <header className="ef-block-head">
@@ -224,7 +226,7 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
         ) : (
           <span className="ef-secrets-empty">没有已保存的密钥</span>
         )}
-        {message ? <span className={`ef-foot-msg is-${message.tone}`}>{message.text}</span> : null}
+        {message ? <span ref={section} className={`ef-foot-msg is-${message.tone}`}>{message.text}</span> : null}
       </footer>
     </article>
   );

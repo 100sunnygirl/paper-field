@@ -35,9 +35,13 @@ import { useReadPulse } from "./useReadPulse";
 import { CheckSquare, PaperMatrix, PaperRow, titleStillFromFile } from "./PaperMatrix";
 import { ImportTarget } from "./ImportTarget";
 import { PaperSearch } from "./PaperSearch";
+import { detailsMotion } from "../lib/motion";
+import { stageMotion, useListMotion, useRoomResize, useSection } from "./motion";
 import { Bone, PaperListSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
 import { Button, Icon, LoadError } from "./ui";
+
+const JOB_ROWS = { items: ".ef-job-row" };
 
 /** 搜索只改列表。进度和「本领域论文」沿用未过滤的领域论文，换领域后若搜索还在则补一次无搜索词的读取。 */
 let domainCensus: { domainId: string; items: PaperListItem[] } | null = null;
@@ -422,6 +426,15 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const [censusEpoch, setCensusEpoch] = useState(0);
   // 列表挂载后应用一次「回到上次位置」：ref 兜住滚动容器，双 rAF 等列表行渲染完成。
   const listWrapRef = useRef<HTMLDivElement | null>(null);
+  const section = useSection();
+  const headRef = useRef<HTMLDivElement>(null);
+  const jobsRef = useRef<HTMLDivElement>(null);
+  const groupsRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLOListElement>(null);
+  useRoomResize(headRef, String(batchMode), ":scope > *", 20);
+  useListMotion(jobsRef, JOB_ROWS);
+  useListMotion(groupsRef);
+  useListMotion(nextRef);
 
   useEffect(() => {
     if (!restoreListTop) return;
@@ -507,19 +520,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       : [];
   const todayImportedCount = mode === "intake" ? countTodayImported(intake) : 0;
   const visible = mode === "archive" ? archiveItems : mode === "intake" ? intakeItems : list;
-  // 按领域分组：只列归档里实际出现的领域（组头带已读数），行号在组间连续。
+  // 按领域分组：只列归档里实际出现的领域（组头带已读数）。
   const archiveDomains = domains.filter((d) => archive.some((p) => p.domainId === d.id));
   const archiveYears = [...new Set(archive.map((p) => p.year).filter((y): y is number => y != null))].sort(
     (a, b) => b - a,
   );
-  let groupOffset = 0;
   const archiveGroups =
     mode === "archive" && archiveView.groupByDomain
       ? archiveDomains.map((domain) => {
           const papers = archiveItems.filter((p) => p.domainId === domain.id);
-          const group = { domain, papers, offset: groupOffset };
-          groupOffset += papers.length;
-          return group;
+          return { domain, papers };
         })
       : [];
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
@@ -733,7 +743,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   }, [batchMode, setBatchMode]);
 
   return (
-    <aside className="ef-nav" aria-label="领域与论文列表">
+    <aside ref={stageMotion} className="ef-nav" aria-label="领域与论文列表">
       {mode === "field" ? (
         <div
           className="ef-nav-head"
@@ -761,13 +771,14 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             <i style={{ width: `${Math.round(fill * 100)}%` }} />
           </div>
           {domainNewThisWeek > 0 ? (
-            <p className="ef-week-new" aria-label={`本周新增 ${domainNewThisWeek} 篇`}>
+            <p ref={section} className="ef-week-new" aria-label={`本周新增 ${domainNewThisWeek} 篇`}>
               <i aria-hidden="true" />
               本周新增 {domainNewThisWeek} 篇
             </p>
           ) : null}
           {lastRead ? (
             <button
+              ref={section}
               type="button"
               className="ef-last-read"
               title={`继续阅读：${lastRead.titleZh || lastRead.title}`}
@@ -813,7 +824,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           {/* 从入库页发起的导入默认落进当前选中领域却不可见：常驻「将导入到」可就地更换或新建。 */}
           <ImportTarget />
           {importFailures.length ? (
-            <div className="ef-import-retry">
+            <div ref={section} className="ef-import-retry">
               <div className="ef-import-retry-head">
                 <span className="status-error">导入待重试 · {importFailures.length} 篇</span>
                 <Button type="button" size="sm" onClick={() => void retryImportFailures()}>
@@ -845,7 +856,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           !intakeGuideDismissed &&
           localStorage.getItem("paper-field.has-imported") === "1" &&
           intake.length ? (
-            <div className="ef-intake-guide" aria-label="首次导入引导">
+            <div ref={section} className="ef-intake-guide" aria-label="首次导入引导">
               <div className="ef-guide-actions">
                 <Button
                   type="button"
@@ -930,7 +941,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 {failuresOpen ? "收起失败原因" : `查看失败原因（${failedParseCount}）`}
               </Button>
               {failuresOpen ? (
-                <div className="ef-failure-clusters">
+                <div ref={section} className="ef-failure-clusters">
                   {failureClusters.map(([key, papers]) => {
                     const category = classifyParseError(papers[0]?.mineruError);
                     return (
@@ -970,7 +981,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </div>
           ) : null}
           {titlePending.length ? (
-            <div className="ef-import-retry is-title-review">
+            <div ref={section} className="ef-import-retry is-title-review">
               <div className="ef-import-retry-head">
                 <span>标题待确认 · {titlePending.length} 篇</span>
               </div>
@@ -1018,7 +1029,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       {/* 批量导入小结卡：导入落地页（现场/入库）都可见，常驻到用户关闭——
           成功 / 跳过（重复）/ 失败清单与原因，失败可整批「仅重试失败篇」。 */}
       {(mode === "field" || mode === "intake") && importSummary ? (
-        <div className="ef-import-summary" aria-label="导入小结">
+        <div ref={section} className="ef-import-summary" aria-label="导入小结">
           <div className="ef-import-summary-head">
             <strong>
               导入小结 · 成功 {importSummary.created} 篇
@@ -1059,7 +1070,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       ) : null}
 
       {mode === "intake" ? (
-        <div className="ef-job-list">
+        <div ref={jobsRef} className="ef-job-list">
           {/* 只显示进行中的作业：完成/失败的历史堆在这里会刷屏（曾经的「MinerU 解析 · 完成」墙），
               结果通知走右上角弹窗，失败可重试的入口在下方「解析失败 · N 篇」。
               行内文案与作业面板同一口径：标题 + 阶段一句话，点击在面板里高亮对应作业卡。
@@ -1301,7 +1312,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
 
       <div className="ef-nav-search">
         {restoredSearchFor && restoredSearchFor === selectedDomainId ? (
-          <p className="ef-restored-search" aria-live="polite">
+          <p ref={section} className="ef-restored-search" aria-live="polite">
             已恢复搜索「{search}」
             <button
               type="button"
@@ -1319,7 +1330,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
 
       {/* 搜索残留横幅：切领域后旧词仍在过滤当前领域，明说出来并可一键清空。 */}
       {mode === "field" && search.trim() && searchCarried ? (
-        <div className="ef-search-carry" role="note">
+        <div ref={section} className="ef-search-carry" role="note">
           <span>
             「{search.trim()}」{list.length} 篇命中
           </span>
@@ -1329,7 +1340,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         </div>
       ) : null}
 
-      <div className={`ef-list-head ${batchMode ? "is-batch" : ""}`.trim()}>
+      <div ref={headRef} className={`ef-list-head ${batchMode ? "is-batch" : ""}`.trim()}>
         {batchMode ? (
           <>
             <button
@@ -1529,7 +1540,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           </p>
         )
       ) : mode === "archive" && archiveView.groupByDomain ? (
-        <div className="ef-paper-list" aria-label="已读归档（按领域分组）">
+        <div ref={groupsRef} className="ef-paper-list" aria-label="已读归档（按领域分组）">
           {archiveGroups.map((group) => {
             const collapsed = collapsedGroups.includes(group.domain.id);
             return (
@@ -1550,13 +1561,12 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     已读 {group.papers.length} 篇
                   </span>
                 </button>
-                {collapsed
-                  ? null
-                  : group.papers.map((paper, index) => (
+                {collapsed ? null : (
+                  <div ref={section}>
+                    {group.papers.map((paper) => (
                       <PaperRow
                         key={paper.id}
                         paper={paper}
-                        index={group.offset + index}
                         selected={paper.id === selectedPaperId}
                         onSelect={() => {
                           void selectPaper(paper.id);
@@ -1568,6 +1578,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                         extra={archiveRowExtra(paper)}
                       />
                     ))}
+                  </div>
+                )}
               </section>
             );
           })}
@@ -1590,7 +1602,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
 
       {/* 「暂缓处理」：被放一放的失败论文折叠在此，不占主视野；可恢复。 */}
       {mode === "intake" && deferredIds.length ? (
-        <details className="ef-deferred">
+        <details ref={detailsMotion} className="ef-deferred">
           <summary aria-label={`展开暂缓处理区（${deferredIds.length} 篇）`}>
             暂缓处理 · {deferredIds.length} 篇
           </summary>
@@ -1638,7 +1650,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           {readNextIds.length ? (
             <div className="ef-readnext-queue">
               <span className="ef-readnext-label">接下来读 · {readNextIds.length}</span>
-              <ol>
+              <ol ref={nextRef}>
                 {readNextIds.map((id, index) => {
                   const paper = readNextById.get(id);
                   if (!paper) return null;

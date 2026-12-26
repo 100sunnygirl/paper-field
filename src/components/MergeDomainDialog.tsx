@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useField } from "../store";
+import { useSection } from "./motion";
 import { LineSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
 import { Button, Dialog, Field, LoadError } from "./ui";
@@ -17,6 +18,7 @@ type MergePreview = {
  * 提交前预览两边论文数与同名条目（同名论文不会自动去重，只提示由你确认）。
  */
 export function MergeDomainDialog() {
+  const section = useSection();
   const dialog = useField((s) => s.dialog);
   const closeDialog = useField((s) => s.closeDialog);
   const domains = useField((s) => s.domains);
@@ -135,7 +137,7 @@ onClick={() => {
         </Field>
       </div>
       {fromId && intoId && fromId === intoId ? (
-        <p className="ef-error">来源与目标不能是同一个领域。</p>
+        <p ref={section} className="ef-error">来源与目标不能是同一个领域。</p>
       ) : null}
       {preview ? (
         <div className="ef-merge-preview">
@@ -166,7 +168,7 @@ onClick={() => {
       ) : wantsPreview ? (
         <LineSkeleton rows={2} shown={slow} />
       ) : null}
-      {error ? <p className="ef-error">{error}</p> : null}
+      {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );
 }

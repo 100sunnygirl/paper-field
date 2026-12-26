@@ -334,7 +334,7 @@ describe("toasts 收口层 × Toasts 组件", () => {
 });
 
 describe("App 挂载顺序与层叠（DOM 结构 × CSS 口径）", () => {
-  it("Toasts 容器挂载在各 Dialog 之后（.ef-shell 的最后一个元素子节点）", async () => {
+  it("Toasts 容器是 .ef-shell 的最后一个元素子节点，对话框挂在外壳之外", async () => {
     render(<App />);
     await waitFor(() => expect(useField.getState().ready).toBe(true));
     act(() => {
@@ -344,16 +344,14 @@ describe("App 挂载顺序与层叠（DOM 结构 × CSS 口径）", () => {
     const stack = document.querySelector(".ef-toast-stack")!;
     expect(shell).not.toBeNull();
     expect(stack).not.toBeNull();
-    // Dialog 空态渲染 null：容器是 shell 的最后一个元素子节点即「在全部 Dialog 之后」。
     expect(shell.lastElementChild).toBe(stack);
-    // 打开一个对话框出 DOM 后再验证相对顺序：backdrop 在通知容器之前。
+    // 对话框不在外壳里：外壳后退（缩小 + 模糊）时它和通知都不受影响。
     act(() => {
       useField.getState().openDialog("paper");
     });
     const backdrop = await screen.findByRole("dialog");
-    expect(backdrop.closest(".ef-backdrop")!.compareDocumentPosition(stack)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expect(shell.contains(backdrop)).toBe(false);
+    expect(backdrop.closest(".ef-backdrop")!.contains(stack)).toBe(false);
   });
 
   it("层叠口径：--pf-z-toast 高于 skip-link（100）与对话框 backdrop（30），顶栏下方居中、不挡点击", () => {

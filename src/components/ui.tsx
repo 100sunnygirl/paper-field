@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
+import { dialogEntrance } from "../lib/motion";
+import { menuDownLeft } from "./motion";
 import { LOADING_LONG_MS } from "../lib/wait";
 import { announce, DialogAnnouncer } from "./Announcer";
 import { useDelayedFlag } from "./useDelayedFlag";
@@ -255,8 +258,10 @@ export function Dialog({
   }, [open]);
 
   if (!open) return null;
-  return (
+  // 挂在 body 上、应用外壳之外：外壳后退（缩小 + 模糊）时对话框自己不受影响。
+  return createPortal(
     <div
+      ref={dialogEntrance}
       className="ef-backdrop"
       role="presentation"
       onMouseDown={(e) => guardClose(e)}
@@ -285,14 +290,15 @@ export function Dialog({
         {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
         <DialogAnnouncer />
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 /** 读取失败留在内容原位：原因 + 重试。 */
-export function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+export function LoadError({ text, onRetry, ref }: { text: string; onRetry: () => void; ref?: Ref<HTMLDivElement> }) {
   return (
-    <div className="ef-load-error" role="alert">
+    <div ref={ref} className="ef-load-error" role="alert">
       <span>{text}</span>
       <Button type="button" size="sm" onClick={onRetry}>
         重试
@@ -393,7 +399,7 @@ function SourceBadgeDetails({ label, detail }: { label: string; detail: SourceBa
         {label}
       </button>
       {open ? (
-        <span className="ef-source-pop" role="dialog" aria-label={`${detail.fieldLabel}来源详情`}>
+        <span ref={menuDownLeft} className="ef-source-pop" role="dialog" aria-label={`${detail.fieldLabel}来源详情`}>
           <b>{detail.fieldLabel}</b>
           <span>来源：{label}</span>
           <span>

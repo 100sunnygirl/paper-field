@@ -87,6 +87,24 @@ describe("进度卡", () => {
     expect(screen.queryByText("已导入 4 篇。")).toBeNull();
   });
 
+  it("对话框开着时进度只在对话框里，右下角一帧也不闪", async () => {
+    vi.useFakeTimers();
+    const { container } = render(
+      <>
+        <div role="dialog" aria-modal="true" />
+        <NoticeCards />
+      </>,
+    );
+    const seen: number[] = [];
+    const observer = new MutationObserver(() => seen.push(container.querySelectorAll(".ef-task").length));
+    observer.observe(container, { childList: true, subtree: true });
+    startTask({ kind: "import", title: "正在导入 PDF", total: 4 });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(600)));
+    observer.disconnect();
+    expect(getTasks()[0]?.shown).toBe(true);
+    expect(seen).toEqual([]);
+  });
+
   it("很快就完成的不出现，由普通通知说结果", async () => {
     const task = startTask({ kind: "export", title: "正在读取论文" });
     expect(await task.finish({ tone: "ok", text: "好了" })).toBe(false);

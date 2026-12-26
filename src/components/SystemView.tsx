@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { ModelCombobox } from "./ModelCombobox";
 import {
   testMineru,
@@ -44,6 +44,7 @@ import { DomainTrashCard } from "./DomainTrashCard";
 import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
+import { stageMotion, useListMotion, useSection } from "./motion";
 import { startTask } from "../tasks";
 import { TaskView, useRunningTask } from "./TaskProgress";
 import { useDelayedFlag } from "./useDelayedFlag";
@@ -189,6 +190,9 @@ function focusGlobalSearchSoon(): void {
 }
 
 export function SystemView() {
+  const blocksRef = useRef<HTMLDivElement>(null);
+  useListMotion(blocksRef);
+  const section = useSection();
   const systemFocus = useField((s) => s.systemFocus);
   const setMode = useField((s) => s.setMode);
   const selectPaper = useField((s) => s.selectPaper);
@@ -297,7 +301,7 @@ export function SystemView() {
     : "";
 
   return (
-    <section className="ef-read" id="stage" aria-labelledby="system-title">
+    <section ref={stageMotion} className="ef-read" id="stage" aria-labelledby="system-title">
       <div className="ef-system" ref={scrollRef}>
         <div className="ef-system-inner">
           <div className="ef-system-head">
@@ -345,7 +349,7 @@ export function SystemView() {
               </ul>
             </nav>
 
-            <div className="ef-system-blocks">
+            <div ref={blocksRef} className="ef-system-blocks">
               {visibleCards.length === 0 ? (
                 <p className="ef-system-no-match" role="status">
                   没有找到「{query.trim()}」
@@ -404,7 +408,7 @@ export function SystemView() {
           ))}
         </ul>
         {leaveError ? (
-          <p className="ef-probe-line is-error" role="alert">
+          <p ref={section} className="ef-probe-line is-error" role="alert">
             {leaveError}
           </p>
         ) : null}
@@ -492,7 +496,7 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-setup"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
+      className={`page-block${focused ? " is-focused" : ""}`}
       aria-label="上手清单"
     >
       <header className="ef-block-head">
@@ -573,8 +577,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-export"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 3 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>数据导出</h3>
@@ -649,6 +652,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
  * （需要论文上下文的动作会先切回阅读模式）。
  */
 function ShortcutsBlock({ focused }: { focused: boolean }) {
+  const section = useSection();
   const openDialog = useField((s) => s.openDialog);
   const closeDialog = useField((s) => s.closeDialog);
   const setMode = useField((s) => s.setMode);
@@ -760,8 +764,7 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-shortcuts"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 4 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>快捷键</h3>
@@ -820,7 +823,7 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
         </p>
       ) : null}
       {bindingError ? (
-        <p className="ef-probe-line is-error" role="alert">
+        <p ref={section} className="ef-probe-line is-error" role="alert">
           {bindingError}
         </p>
       ) : null}
@@ -844,6 +847,7 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
 }
 
 function BackupBlock({ focused }: { focused: boolean }) {
+  const section = useSection();
   const backup = useField((s) => s.backupLibrary);
   const restore = useField((s) => s.restoreLibrary);
   const stats = useField((s) => s.stats);
@@ -887,8 +891,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
     <>
       <article
       id="settings-backup"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 4 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>备份与恢复</h3>
@@ -937,12 +940,12 @@ function BackupBlock({ focused }: { focused: boolean }) {
         </Button>
       </div>
       {run.phase === "failed" ? (
-        <p className="ef-probe-line is-error" role="alert">
+        <p ref={section} className="ef-probe-line is-error" role="alert">
           备份没有完成：{run.reason}
         </p>
       ) : null}
       {confirming ? (
-        <div className="ef-ai-buttons">
+        <div ref={section} className="ef-ai-buttons">
           <p>恢复会替换当前文库。当前数据库会先复制一份。</p>
           <Button
             type="button"
@@ -1000,6 +1003,7 @@ function formatUsedAt(lastUsedAt: number | null | undefined): string {
 }
 
 function LlmSettingsBlock({ focused }: { focused: boolean }) {
+  const section = useSection();
   const saved = useField((s) => s.settings);
   const saveLlmSettings = useField((s) => s.saveLlmSettings);
   const llmLoadError = useField((s) => s.settingsLoadError.llm);
@@ -1261,15 +1265,14 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-llm"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 0 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>AI 服务设置</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
       {draftRestored ? (
-        <p className="ef-draft-note">
+        <p ref={section} className="ef-draft-note">
           已恢复上次未保存的草稿（不含 API Key）。
           <Button type="button" size="sm" onClick={() => { resetFromSaved(); setDraftRestored(false); }}>
             丢弃草稿
@@ -1277,12 +1280,12 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         </p>
       ) : null}
       {llmLoadError ? (
-        <p className="ef-probe-line is-error" role="alert">
+        <p ref={section} className="ef-probe-line is-error" role="alert">
           {llmLoadError}
         </p>
       ) : null}
       {secretsLoadError ? (
-        <p className="ef-probe-line is-error" role="alert">
+        <p ref={section} className="ef-probe-line is-error" role="alert">
           {secretsLoadError}
         </p>
       ) : null}
@@ -1443,12 +1446,12 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
               </div>
               <SlowNote active={testingId === row.id || fetchingId === row.id} />
               {testResults[row.id] ? (
-                <p className={`ef-probe-line ${testResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
+                <p ref={section} className={`ef-probe-line ${testResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
                   {testResults[row.id]!.text}
                 </p>
               ) : null}
               {modelResults[row.id] ? (
-                <p className={`ef-probe-line ${modelResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
+                <p ref={section} className={`ef-probe-line ${modelResults[row.id]!.tone === "ok" ? "is-ok" : "is-error"}`}>
                   {modelResults[row.id]!.text}
                 </p>
               ) : null}
@@ -1473,7 +1476,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
       </div>
 
       {deferredBackfill ? (
-        <p className="ef-probe-line">
+        <p ref={section} className="ef-probe-line">
           测试通过，配置已保存。自动补全暂未启动{backfillCount === null ? "" : `（待补全 ${backfillCount} 篇）`}。
           <Button type="button" size="sm" onClick={() => void enableBackfill()}>
             启用自动补全
@@ -1545,7 +1548,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
           保存设置
         </Button>
         {message ? (
-          <span className={`ef-foot-msg is-${message.tone}`}>
+          <span ref={section} className={`ef-foot-msg is-${message.tone}`}>
             {message.text}
           </span>
         ) : null}
@@ -1555,6 +1558,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
 }
 
 function AdvancedFields({ children }: { children: ReactNode }) {
+  const section = useSection();
   const [open, setOpen] = useState(false);
   return (
     <div className={`ef-advanced${open ? " is-open" : ""}`}>
@@ -1567,23 +1571,25 @@ function AdvancedFields({ children }: { children: ReactNode }) {
         <Icon name="right" />
         高级
       </button>
-      {open ? <div className="ef-advanced-body">{children}</div> : null}
+      {open ? <div ref={section} className="ef-advanced-body">{children}</div> : null}
     </div>
   );
 }
 
 function SettingsLoadError({ which }: { which: "mineru" | "biblio" }) {
+  const section = useSection();
   const message = useField((s) => s.settingsLoadError[which]);
   if (!message) return null;
   const name = which === "mineru" ? "MinerU" : "文献库";
   return (
-    <p className="ef-probe-line is-error" role="alert">
+    <p ref={section} className="ef-probe-line is-error" role="alert">
       {name}设置文件无法读取，下面显示的是默认值，原文件未被改动。保存前请先修复或删除该文件。错误：{message}
     </p>
   );
 }
 
 function BiblioSettings({ focused }: { focused: boolean }) {
+  const section = useSection();
   const saved = useField((s) => s.biblio);
   const saveBiblio = useField((s) => s.saveBiblioSettings);
   const [email, setEmail] = useState(saved.email);
@@ -1659,15 +1665,14 @@ function BiblioSettings({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-biblio"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 2 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3 title="论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。">文献库</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
       {draftRestored ? (
-        <p className="ef-draft-note">
+        <p ref={section} className="ef-draft-note">
           已恢复上次未保存的邮箱草稿。
           <Button type="button" size="sm" onClick={() => { resetFromSaved(); setDraftRestored(false); }}>
             丢弃草稿
@@ -1768,13 +1773,14 @@ function BiblioSettings({ focused }: { focused: boolean }) {
         >
           保存文献库设置
         </Button>
-        {message ? <span className={`ef-foot-msg is-${message.tone}`}>{message.text}</span> : null}
+        {message ? <span ref={section} className={`ef-foot-msg is-${message.tone}`}>{message.text}</span> : null}
       </footer>
     </article>
   );
 }
 
 function MineruSettings({ focused }: { focused: boolean }) {
+  const section = useSection();
   const saved = useField((s) => s.mineru);
   const healths = useField((s) => s.mineruHealth);
   const effective = useField((s) => s.effectiveProvider);
@@ -2083,15 +2089,15 @@ function MineruSettings({ focused }: { focused: boolean }) {
 
   function healthLine(provider: MineruProviderKind) {
     const item: ProviderHealth | undefined = healths.find((h) => h.provider === provider);
-    if (!item) return <p className="ef-probe-line">未探测</p>;
+    if (!item) return <p ref={section} className="ef-probe-line">未探测</p>;
     if (item.ok) {
       return (
-        <p className="ef-probe-line is-ok">
+        <p ref={section} className="ef-probe-line is-ok">
           {item.message} <span className="ef-probe-ms">{item.latencyMs}ms</span>
         </p>
       );
     }
-    return <p className="ef-probe-line is-error">{item.message}</p>;
+    return <p ref={section} className="ef-probe-line is-error">{item.message}</p>;
   }
 
   const enabledCount = [localEnabled, sshEnabled, saved.api.hasToken || Boolean(apiToken.trim())].filter(Boolean).length;
@@ -2116,15 +2122,14 @@ function MineruSettings({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-mineru"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 1 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>MinerU 解析源</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
       {draftRestored ? (
-        <p className="ef-draft-note">
+        <p ref={section} className="ef-draft-note">
           已恢复上次未保存的草稿（不含 Token）。
           <Button type="button" size="sm" onClick={() => { resetFromSaved(); setDraftRestored(false); }}>
             丢弃草稿
@@ -2166,10 +2171,10 @@ function MineruSettings({ focused }: { focused: boolean }) {
           一键自检
         </Button>
       </div>
-      {selfTestNote ? <p className="ef-probe-line">{selfTestNote}</p> : null}
+      {selfTestNote ? <p ref={section} className="ef-probe-line">{selfTestNote}</p> : null}
       {/* 测试通过后的下一步引导：用一篇 PDF 试解析，验证完整链路。 */}
       {deferredResume ? (
-        <p className="ef-probe-line">
+        <p ref={section} className="ef-probe-line">
           测试通过，配置已保存。未自动续跑解析{pendingParseCount === null ? "" : `（待解析 ${pendingParseCount} 篇）`}。
           <Button type="button" size="sm" onClick={() => void enableParses()}>
             继续未完成的解析
@@ -2195,7 +2200,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
         </p>
       ) : null}
       {failureSummary ? (
-        <p className="ef-probe-line is-error ef-probe-summary">
+        <p ref={section} className="ef-probe-line is-error ef-probe-summary">
           {failureSummary}
         </p>
       ) : null}
@@ -2273,7 +2278,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           </div>
           <SlowNote active={testing === "local"} />
           {testResults.local ? (
-            <p className={`ef-probe-line ${testResults.local.tone === "ok" ? "is-ok" : "is-error"}`}>
+            <p ref={section} className={`ef-probe-line ${testResults.local.tone === "ok" ? "is-ok" : "is-error"}`}>
               {testResults.local.text}
             </p>
           ) : (
@@ -2346,7 +2351,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           </div>
           <SlowNote active={testing === "ssh"} />
           {testResults.ssh ? (
-            <p className={`ef-probe-line ${testResults.ssh.tone === "ok" ? "is-ok" : "is-error"}`}>
+            <p ref={section} className={`ef-probe-line ${testResults.ssh.tone === "ok" ? "is-ok" : "is-error"}`}>
               {testResults.ssh.text}
             </p>
           ) : (
@@ -2418,7 +2423,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           </div>
           <SlowNote active={testing === "api"} />
           {testResults.api ? (
-            <p className={`ef-probe-line ${testResults.api.tone === "ok" ? "is-ok" : "is-error"}`}>
+            <p ref={section} className={`ef-probe-line ${testResults.api.tone === "ok" ? "is-ok" : "is-error"}`}>
               {testResults.api.text}
             </p>
           ) : (
@@ -2472,7 +2477,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
           保存设置
         </Button>
         {message ? (
-          <span className={`ef-foot-msg is-${message.tone}`}>
+          <span ref={section} className={`ef-foot-msg is-${message.tone}`}>
             {message.text}
           </span>
         ) : null}
@@ -2482,6 +2487,7 @@ function MineruSettings({ focused }: { focused: boolean }) {
 }
 
 function UpdateBlock({ focused }: { focused: boolean }) {
+  const section = useSection();
   const jobs = useField((s) => s.jobs);
   const drafts = useField((s) => s.drafts);
   const [info, setInfo] = useState<AppUpdateInfo | null>(null);
@@ -2536,14 +2542,13 @@ function UpdateBlock({ focused }: { focused: boolean }) {
   return (
     <article
       id="settings-update"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 5 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>软件更新</h3>
       </header>
       {info?.status === "available" ? (
-        <div className="ef-update-available">
+        <div ref={section} className="ef-update-available">
           <p className="ef-update-version">
             发现新版本 <b>{info.version}</b>
             {info.date ? `（发布于 ${formatDate(info.date)}）` : ""}
@@ -2574,7 +2579,7 @@ function UpdateBlock({ focused }: { focused: boolean }) {
           <Button type="button" busy={busy || (updateTask ? "quiet" : false)} onClick={() => void check()}>
             检查更新
           </Button>
-          {info ? <span className="ef-foot-msg">{info.message}</span> : null}
+          {info ? <span ref={section} className="ef-foot-msg">{info.message}</span> : null}
           <SlowNote active={busy} />
         </div>
       )}
