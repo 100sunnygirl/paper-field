@@ -153,7 +153,11 @@ describe("ReadingStage · 笔记失焦自动落库", () => {
     fireEvent.blur(textarea);
     await waitFor(() => expect(repo.updateNote).toHaveBeenCalledWith("p1", "summary", "写完直接点出去。", "manual", true));
     await waitFor(() => expect(useField.getState().drafts.p1).toBeUndefined());
-    expect(useField.getState().flash?.tone).toBe("ok");
+    // 自动保存不弹短通知，块头显示「已保存」；再次编辑时收起。
+    expect(await screen.findByText("已保存")).toBeInTheDocument();
+    expect(useField.getState().flash).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^(写|编辑)总结$/ }));
+    expect(screen.queryByText("已保存")).toBeNull();
   });
 
   it("一个字没改的草稿失焦：安静收起，不写库、不弹提示", async () => {

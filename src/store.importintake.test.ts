@@ -54,8 +54,11 @@ describe("从入库页发起导入：留在入库页并定位新批次", () => {
 
     expect(useField.getState().mode).toBe("intake");
     expect(useField.getState().selectedPaperId).toBe("p-ok");
-    const toast = getToasts().find((t) => t.tone === "error")!;
-    expect(toast.text).toContain("bad.pdf（磁盘已满）");
+    // 失败原因在同页的「导入失败」清单里，短通知只报篇数。
+    const toast = getToasts().at(-1)!;
+    expect(toast.tone).toBe("warn");
+    expect(toast.text).toContain("已导入 1 篇，1 篇失败");
+    expect(useField.getState().importFailures[0]).toMatchObject({ name: "bad.pdf", message: "磁盘已满" });
     expect(toast.action?.label).toBe("开始阅读第一篇");
   });
 

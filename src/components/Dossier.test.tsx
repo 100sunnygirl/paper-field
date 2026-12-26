@@ -875,7 +875,7 @@ describe("ReadingStage · 查询落空的内联「补充标识符再查」", () 
     expect(screen.getByLabelText("arXiv 编号（重查用）")).toHaveValue("");
     fireEvent.change(screen.getByLabelText("arXiv 编号（重查用）"), { target: { value: "1706.03762" } });
     fireEvent.click(screen.getByRole("button", { name: "补充并重查" }));
-    await waitFor(() => expect(savePaperPatch).toHaveBeenCalledWith("p1", { arxivId: "1706.03762" }));
+    await waitFor(() => expect(savePaperPatch).toHaveBeenCalledWith("p1", { arxivId: "1706.03762" }, { inline: true }));
     await waitFor(() => expect(runRefreshLinks).toHaveBeenCalledWith("p1"));
   });
 
@@ -896,7 +896,7 @@ describe("ReadingStage · 查询落空的内联「补充标识符再查」", () 
     fireEvent.change(screen.getByLabelText("arXiv 编号（重查用）"), { target: { value: "2401.00001" } });
     fireEvent.click(screen.getByRole("button", { name: "补充并重查" }));
     await waitFor(() =>
-      expect(savePaperPatch).toHaveBeenCalledWith("p1", { arxivId: "2401.00001", doi: "10.4/x" }),
+      expect(savePaperPatch).toHaveBeenCalledWith("p1", { arxivId: "2401.00001", doi: "10.4/x" }, { inline: true }),
     );
 
     // 查到过：不出现表单。
@@ -919,8 +919,8 @@ describe("ReadingStage · 查询落空的内联「补充标识符再查」", () 
     });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "补充并重查" }));
-    expect(useField.getState().flash?.tone).toBe("warn");
-    expect(useField.getState().flash?.text).toContain("先填 arXiv 编号或 DOI");
+    expect(screen.getByRole("alert")).toHaveTextContent("先填 arXiv 编号或 DOI");
+    expect(useField.getState().flash).toBeNull();
     expect(savePaperPatch).not.toHaveBeenCalled();
     expect(runRefreshLinks).not.toHaveBeenCalled();
   });

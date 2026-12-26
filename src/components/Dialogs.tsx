@@ -24,6 +24,7 @@ import {
   type PaperDetail,
 } from "../lib/types";
 import { formatDate, isTauri } from "../lib/util";
+import { redactSecrets } from "../lib/redact";
 import { useField, type ExportFormat, type ImportMode } from "../store";
 import { ImportTarget } from "./ImportTarget";
 import { Button, Dialog, Field, Icon } from "./ui";
@@ -2165,7 +2166,7 @@ export function ConfirmReparseDialog() {
         { notes: false, abstract: false, parsedText: true },
       );
       const where = await writeExportFiles(files, files[0]?.relativePath ?? browserMultiExportFilename("paper", new Date()));
-      setFlash({ tone: "ok", text: `已导出当前全文 · ${where}` });
+      setFlash({ tone: "ok", text: `已导出当前全文 · ${where}`, durationMs: 10_000 });
     } catch (err) {
       if (String(err).includes("EXPORT_CANCELLED")) return;
       setFlash({ tone: "error", text: `导出全文失败：${err instanceof Error ? err.message : String(err)}` });
@@ -2430,7 +2431,6 @@ export function EditPaperDialog() {
   const savePaperPatch = useField((s) => s.savePaperPatch);
   const saveAuthors = useField((s) => s.saveAuthors);
   const attachPaperPdf = useField((s) => s.attachPaperPdf);
-  const setFlash = useField((s) => s.setFlash);
   // 打开时锁定的那篇：之后搜索或后台刷新改了选中，也只会保存到这篇。
   const { paper, missing } = useDialogPaper();
   const open = dialog === "edit-paper" && Boolean(paper);
@@ -2449,10 +2449,17 @@ export function EditPaperDialog() {
     }
   }, [open]);
 
+  // 关闭被拦下的提示：就地写在按钮旁，附「放弃修改」；保存或继续编辑到干净后自动消失。
+  const [closeBlocked, setCloseBlocked] = useState(false);
+  const dirty = metaDirty || crewDirty;
+  useEffect(() => {
+    if (!dirty) setCloseBlocked(false);
+  }, [dirty]);
+
   // dirty 时否决关闭并提示；第二次 Esc / 关闭仍可放行（ui.tsx 的 hasVetoedOnce 约定）。
   function vetoClose(): boolean {
-    if (metaDirty || crewDirty) {
-      setFlash({ tone: "warn", text: "论文信息尚未保存。点击「保存论文信息」保存，或再按一次 Esc 放弃修改。" });
+    if (dirty) {
+      setCloseBlocked(true);
       return true;
     }
     return false;
@@ -2461,7 +2468,7 @@ export function EditPaperDialog() {
   /**
    * 「保存全部并关闭」：一次提交著录与作者两处修改，全部成功才关闭。
    * 著录先存——年份等校验失败时定位到未通过的字段（不保存、不关闭、作者也不动）；
-   * 任一处保存失败（store 已提示）都留在对话框里，已成功的部分不再重复提交。
+   * 任一处保存失败（就地显示原因）都留在对话框里，已成功的部分不再重复提交。
    */
   async function saveAllAndClose() {
     if (savingAll) return;
@@ -2486,6 +2493,14 @@ export function EditPaperDialog() {
       className="is-wide"
       footer={
         <>
+          {closeBlocked ? (
+            <p className="ef-dialog-unsaved" role="alert">
+              有修改尚未保存。可保存后关闭，或再按一次 Esc 放弃修改。
+              <Button type="button" size="sm" variant="text" onClick={closeDialog}>
+                放弃修改
+              </Button>
+            </p>
+          ) : null}
           {/* 「完成」与 Esc 走同一道未保存检查，不再静默丢弃修改。 */}
           <Button type="button" onClick={() => (vetoClose() ? undefined : closeDialog())}>
             完成
@@ -2504,7 +2519,7 @@ export function EditPaperDialog() {
             onDirtyChange={setMetaDirty}
             saveRef={metaSaveRef}
             onAttachPdf={(path) => attachPaperPdf(paper.id, path)}
-            onSave={(patch) => savePaperPatch(paper.id, patch)}
+            onSave={(patch) => savePaperPatch(paper.id, patch, { inline: true })}
           />
           <h3 className="ef-dialog-section">作者</h3>
           <CrewEditor
@@ -2512,7 +2527,7 @@ export function EditPaperDialog() {
             authors={paper.authors}
             onDirtyChange={setCrewDirty}
             saveRef={crewSaveRef}
-            onSave={(next) => saveAuthors(paper.id, next)}
+            onSave={(next) => saveAuthors(paper.id, next, { inline: true })}
           />
         </>
       ) : null}
@@ -2534,6 +2549,11 @@ function metaDraftOf(paper: PaperDetail) {
     projectPage: paper.projectPage ?? "",
     tags: paper.tags.join(", "),
   };
+}
+
+/** 就地显示的保存失败原因（去掉句末标点，后面还要接一句）。 */
+function saveErrorText(err: unknown): string {
+  return redactSecrets(err instanceof Error ? err.message : String(err)).replace(/[。.]+$/, "");
 }
 
 type MetaDraft = ReturnType<typeof metaDraftOf>;
@@ -2574,6 +2594,7 @@ function MetaEditor({
   // 关联 / 替换本机 PDF 的就地状态（桌面端按钮路径）。
   const [attaching, setAttaching] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   async function pickAndAttachPdf() {
     if (!onAttachPdf || attaching) return;
@@ -2619,7 +2640,7 @@ function MetaEditor({
   const parsedYear = yearText ? Number.parseInt(yearText, 10) : null;
   const yearInvalid = Boolean(yearText) && (parsedYear === null || !Number.isFinite(parsedYear));
 
-  /** 保存著录修改：true = 已保存（或本就无修改）；false = 校验失败 / 落库失败（store 已提示）。 */
+  /** 保存著录修改：true = 已保存（或本就无修改）；false = 校验失败 / 落库失败（原因写在保存按钮旁）。 */
   async function save(): Promise<boolean> {
     if (dirtyRef.current.size === 0) return true;
     if (yearInvalid) {
@@ -2648,14 +2669,16 @@ function MetaEditor({
         .filter(Boolean);
     }
     setSaving(true);
+    setSaveError(null);
     try {
       await onSave(patch);
       // 保存成功才清掉 dirty：之后 Esc / 完成不再误报「尚未保存」。
       dirtyRef.current.clear();
       setDirty(false);
       return true;
-    } catch {
-      // 失败时保留输入与 dirty，store 已经给出错误通知。
+    } catch (err) {
+      // 失败时保留输入与 dirty。
+      setSaveError(saveErrorText(err));
       return false;
     } finally {
       setSaving(false);
@@ -2728,6 +2751,11 @@ function MetaEditor({
       >
         保存论文信息
       </Button>
+      {saveError ? (
+        <p className="ef-error ef-field-error" role="alert">
+          没有保存：{saveError}。输入已保留，可直接重试。
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -2812,16 +2840,20 @@ function CrewEditor({
     editAuthors(draft.filter((_, i) => i !== index));
   }
 
-  /** 保存作者修改：true = 已保存（或本就无修改）；false = 落库失败（store 已提示）。 */
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  /** 保存作者修改：true = 已保存（或本就无修改）；false = 落库失败（原因写在保存按钮旁）。 */
   async function save(): Promise<boolean> {
     if (!authorsDirtyRef.current) return true;
+    setSaveError(null);
     try {
       await onSave(draft.filter((a) => a.name.trim()));
       authorsDirtyRef.current = false;
       setAuthorsDirty(false);
       return true;
-    } catch {
+    } catch (err) {
       // 失败时保留编辑中的作者。
+      setSaveError(saveErrorText(err));
       return false;
     }
   }
@@ -3008,6 +3040,11 @@ function CrewEditor({
           保存作者
         </Button>
       </div>
+      {saveError ? (
+        <p className="ef-error ef-field-error" role="alert">
+          没有保存：{saveError}。输入已保留，可直接重试。
+        </p>
+      ) : null}
     </div>
   );
 }

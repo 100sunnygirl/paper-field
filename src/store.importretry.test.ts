@@ -21,7 +21,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }));
 import { Toasts } from "./components/Toasts";
 import { repo } from "./lib/repo";
 import { resetImportFailures } from "./lib/importFailures";
-import { IMPORT_REASON_MAX, importFailureList, shortReason, useField } from "./store";
+import { IMPORT_REASON_MAX, shortReason, useField } from "./store";
 import { dismissAll, getToasts, notify } from "./toasts";
 
 const importLocalPdfs = repo.importLocalPdfs as unknown as ReturnType<typeof vi.fn>;
@@ -47,29 +47,30 @@ describe("import failure reasons are shortened", () => {
     const cut = shortReason(long);
     expect([...cut].length).toBe(IMPORT_REASON_MAX);
     expect(cut.endsWith("…")).toBe(true);
-    expect(importFailureList([{ name: "a.pdf", message: long }])).toBe(`a.pdf（${cut}）`);
   });
 });
 
 describe("retry failed imports", () => {
-  it("the toast's retry re-imports only the failed paths", async () => {
+  it("the toast counts the failures and leads to 入库; retrying there re-imports only the failed paths", async () => {
     importLocalPdfs.mockImplementation(async (_d: string, [p]: string[]) => {
       if (p.endsWith("bad.pdf")) throw new Error("磁盘已满");
       return { created: [{ id: p }], skipped: [] };
     });
     await useField.getState().importPdfs(["/x/ok.pdf", "/x/bad.pdf"]);
-    const toast = getToasts().find((t) => t.tone === "error")!;
-    expect(toast.text).toContain("bad.pdf（磁盘已满）");
-    expect(toast.action?.label).toBe("重试");
-    expect(toast.durationMs).toBe(0);
+    const toast = getToasts().find((t) => t.text.includes("失败"))!;
+    expect(toast.tone).toBe("warn");
+    expect(toast.text).toMatch(/^已导入 1 篇，1 篇失败。/);
+    expect(toast.action?.label).toBe("查看");
 
     importLocalPdfs.mockClear();
     importLocalPdfs.mockImplementation(async (_d: string, [p]: string[]) => ({ created: [{ id: p }], skipped: [] }));
     render(createElement(Toasts));
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    await vi.waitFor(() => expect(importLocalPdfs).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "查看" }));
+    await vi.waitFor(() => expect(useField.getState().mode).toBe("intake"));
+    expect(useField.getState().importFailures[0]).toMatchObject({ name: "bad.pdf", message: "磁盘已满" });
+    await useField.getState().retryImportFailures();
+    expect(importLocalPdfs).toHaveBeenCalledTimes(1);
     expect(importLocalPdfs).toHaveBeenCalledWith("d-1", ["/x/bad.pdf"]);
-    expect(getToasts().some((t) => t.text.includes("磁盘已满"))).toBe(false);
   });
 
   it("retry imports into the domain the failed import targeted, even after switching domains", async () => {
@@ -80,18 +81,18 @@ describe("retry failed imports", () => {
     useField.setState({ selectedDomainId: "d-2" } as never);
     importLocalPdfs.mockReset();
     importLocalPdfs.mockImplementation(async (_d: string, [p]: string[]) => ({ created: [{ id: p }], skipped: [] }));
-    render(createElement(Toasts));
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    await vi.waitFor(() => expect(importLocalPdfs).toHaveBeenCalledTimes(1));
+    await useField.getState().retryImportFailures();
+    expect(importLocalPdfs).toHaveBeenCalledTimes(1);
     expect(importLocalPdfs).toHaveBeenCalledWith("d-1", ["/x/bad.pdf"]);
   });
 
-  it("several failures label the button with the count", async () => {
+  it("several failures are counted in one toast", async () => {
     importLocalPdfs.mockImplementation(async () => {
       throw new Error("坏文件");
     });
     await useField.getState().importPdfs(["/x/a.pdf", "/x/b.pdf"]);
-    expect(getToasts().find((t) => t.tone === "error")?.action?.label).toBe("重试这 2 篇");
+    expect(getToasts().map((t) => t.text)).toEqual(["2 篇失败。"]);
+    expect(getToasts()[0]).toMatchObject({ tone: "error", action: { label: "查看" } });
   });
 
   it("toasts without an action keep their normal auto-dismiss duration", () => {

@@ -18,7 +18,7 @@ vi.mock("./lib/settings", async (importOriginal) => ({
 import { clearDeleteUndo } from "./lib/deleteUndo";
 import { repo } from "./lib/repo";
 import { useField } from "./store";
-import { dismissAll } from "./toasts";
+import { dismissAll, getToasts } from "./toasts";
 
 let handle: TestEngineHandle;
 let domainA: string;
@@ -54,7 +54,7 @@ describe("删除论文的限时撤销", () => {
 
     expect(await repo.getPaper(id)).toBeNull();
     const flash = useField.getState().flash;
-    expect(flash?.text).toBe("论文已删除。");
+    expect(flash?.text).toBe("「Visual Instruction Tuning」已删除。");
     expect(flash?.action?.label).toBe("撤销删除");
 
     await useField.getState().undoDelete();
@@ -67,6 +67,67 @@ describe("删除论文的限时撤销", () => {
     // 未保存草稿原样放回
     expect(useField.getState().drafts[id]?.highlights).toBe("未保存的亮点草稿");
     expect(useField.getState().flash?.text).toContain("已撤销删除");
+  });
+
+  it("连着删两篇：两条提示各带自己的撤销，先删的那篇也撤得回来", async () => {
+    const a = await makePaper("先删的", domainA);
+    const b = await makePaper("后删的", domainA);
+    useField.setState({ mode: "field", selectedDomainId: domainA });
+    await useField.getState().deletePaper(a);
+    await useField.getState().deletePaper(b);
+
+    const undos = getToasts().filter((toast) => toast.action?.label === "撤销删除");
+    expect(undos.map((toast) => toast.text)).toEqual(["「先删的」已删除。", "「后删的」已删除。"]);
+
+    undos[0]!.action!.run();
+    await vi.waitFor(async () => expect((await repo.getPaper(a))?.title).toBe("先删的"));
+    expect(await repo.getPaper(b)).toBeNull();
+    undos[1]!.action!.run();
+    await vi.waitFor(async () => expect((await repo.getPaper(b))?.title).toBe("后删的"));
+  });
+
+  it("同名的两篇先后删除：不会并成一条提示", async () => {
+    const a = await makePaper("同名", domainA);
+    const b = await makePaper("同名", domainA);
+    useField.setState({ mode: "field", selectedDomainId: domainA });
+    await useField.getState().deletePaper(a);
+    await useField.getState().deletePaper(b);
+    const undos = getToasts().filter((toast) => toast.action?.label === "撤销删除");
+    expect(undos).toHaveLength(2);
+    undos[0]!.action!.run();
+    await vi.waitFor(async () => expect(await repo.getPaper(a)).not.toBeNull());
+    expect(await repo.getPaper(b)).toBeNull();
+  });
+
+  it("连着标记两篇已读：先出现的那条撤销仍然有效，只改自己那篇", async () => {
+    const a = await makePaper("甲", domainA);
+    const b = await makePaper("乙", domainA);
+    await useField.getState().markRead(a);
+    await useField.getState().markRead(b);
+    const first = getToasts().find((toast) => toast.text.includes("甲"))!;
+    first.action!.run();
+    await vi.waitFor(async () => expect((await repo.getPaper(a))?.readingStatus).toBe("unread"));
+    expect((await repo.getPaper(b))?.readingStatus).toBe("read");
+  });
+
+  it("撤销阅读状态之后不再给撤销，不会来回循环", async () => {
+    const id = await makePaper("丙", domainA);
+    await useField.getState().setReadingStatus("reading", id);
+    getToasts().find((toast) => toast.action?.label === "撤销")!.action!.run();
+    await vi.waitFor(() => expect(getToasts().at(-1)?.text).toContain("已撤销"));
+    expect((await repo.getPaper(id))?.readingStatus).toBe("unread");
+    expect(getToasts().some((toast) => toast.action)).toBe(false);
+  });
+
+  it("批量移动可撤销：各回各的领域", async () => {
+    const a = await makePaper("移一", domainA);
+    const b = await makePaper("移二", domainB);
+    useField.setState({ mode: "field", selectedDomainId: domainA, batchMode: true, checkedPaperIds: [a, b] });
+    await useField.getState().moveCheckedPapers(domainB);
+    expect((await repo.getPaper(a))?.domainId).toBe(domainB);
+    getToasts().find((toast) => toast.action?.label.startsWith("撤销"))!.action!.run();
+    await vi.waitFor(async () => expect((await repo.getPaper(a))?.domainId).toBe(domainA));
+    expect((await repo.getPaper(b))?.domainId).toBe(domainB);
   });
 
   it("批量删除同样可整批撤销", async () => {

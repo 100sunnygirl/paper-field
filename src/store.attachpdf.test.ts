@@ -61,6 +61,17 @@ describe("attachPaperPdf · 为已有论文关联/替换本机 PDF", () => {
     expect(fresh?.pdfPath).toBe("/library/a.pdf");
   });
 
+  it("文件打不开时重新关联：选回同一个原文件也重新收进来；别的论文的文件仍然拦下", async () => {
+    const paper = await repo.createPaper({ domainId, title: "T", pdfPath: "library/lost.pdf", pdfOriginalPath: "/papers/a.pdf" });
+    await repo.createPaper({ domainId, title: "另一篇", pdfPath: "/library/b.pdf", pdfOriginalPath: "/papers/b.pdf" });
+    await useField.getState().attachPaperPdf(paper.id, "/papers/a.pdf", { relink: true });
+    expect((await repo.getPaper(paper.id))?.pdfPath).toBe("/papers/a.pdf");
+    await expect(
+      useField.getState().attachPaperPdf(paper.id, "/papers/b.pdf", { relink: true }),
+    ).rejects.toThrow("已在库中");
+    expect((await repo.getPaper(paper.id))?.pdfPath).toBe("/papers/a.pdf");
+  });
+
   it("已在库中（别的论文关联过）的文件报错且数据未改动", async () => {
     await repo.createPaper({ domainId, title: "A", pdfPath: "/library/a.pdf", pdfOriginalPath: "/papers/a.pdf" });
     const other = await repo.createPaper({ domainId, title: "B" });

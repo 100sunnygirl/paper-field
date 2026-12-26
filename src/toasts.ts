@@ -24,6 +24,10 @@ export interface ToastItem {
   /** 停留计时的重置次数：去重刷新时 +1，UI 据此重播倒计时条。 */
   rev?: number;
   action?: ToastAction;
+  /** 同 key 的后一条就地替换前一条；带 key 的通知不参与 (tone,text) 去重。 */
+  key?: string;
+  /** 进行中：转圈、不倒计时，等同 key 的结果来替换。 */
+  progress?: boolean;
 }
 
 /** 各级别默认停留时长（毫秒）：错误类更久，与原 flash 自动消失节奏一致。 */
@@ -33,7 +37,10 @@ export const TOAST_DURATION: Readonly<Record<ToastTone, number>> = {
   error: 8000,
 };
 
-/** 堆叠上限：超出时逐出最旧一条非 error（全为 error 时才逐出最旧）。 */
+/** 带按钮的通知默认停留时长（毫秒）：来得及点，又不会一直占着。 */
+export const ACTION_TOAST_MS = 8_000;
+
+/** 堆叠上限：超出时先逐出没有按钮的旧通知，再逐出最旧的非 error（全为 error 时才逐出最旧）。 */
 export const MAX_TOASTS = 4;
 
 /** 通知生命周期事件；级别映射（ok→info / warn→warn / error→error）由注入侧负责。 */
@@ -142,9 +149,16 @@ export function resume(id: number): void {
   state.armedAt = Date.now();
 }
 
-/** 超上限逐出：错误信息尽量保留——优先逐出最旧的非 error，全为 error 才逐出最旧。 */
+/**
+ * 超上限逐出：还能点的「撤销」和进行中的通知尽量留着——先逐出最旧的普通非 error，
+ * 再逐出最旧的非 error，全为 error 才逐出最旧。刚入列的那条不会逐出自己。
+ */
 function evictOldest(): void {
-  const victim = items.find((item) => item.tone !== "error") ?? items[0];
+  const older = items.slice(0, -1);
+  const victim =
+    older.find((item) => item.tone !== "error" && !item.action && !item.progress) ??
+    older.find((item) => item.tone !== "error") ??
+    older[0];
   if (!victim) return;
   items = items.filter((item) => item.id !== victim.id);
   clearTimer(victim.id);
@@ -156,8 +170,12 @@ export interface NotifyOptions {
   durationMs?: number;
   /** 来源标记，随日志事件透出。 */
   scope?: string;
-  /** 一个可点的操作按钮（如「重试」）；带操作的通知不自动消退，免得用户来不及点。 */
+  /** 一个可点的操作按钮（如「撤销」）；没指定时长时停留 ACTION_TOAST_MS。 */
   action?: ToastAction;
+  /** 这条通知的身份：同 key 就地替换；不同 key 即使文字相同也各自独立（各自的撤销）。 */
+  key?: string;
+  /** 进行中的通知：不自动消退，由同 key 的下一条变成结果。 */
+  progress?: boolean;
 }
 
 export interface ToastAction {
@@ -165,37 +183,89 @@ export interface ToastAction {
   run: () => void;
 }
 
-/** 发出一条通知；同 (tone,text) 已在场时只刷新停留计时（不重复入列、不重复 emit）。 */
+function lifeOf(tone: ToastTone, options?: NotifyOptions): number {
+  if (options?.progress) return 0;
+  if (options?.durationMs !== undefined) return options.durationMs;
+  return options?.action ? ACTION_TOAST_MS : TOAST_DURATION[tone];
+}
+
+/**
+ * 发出一条通知。带 key：同 key 在场就原地换成新内容（进行中 → 结果）；
+ * 不带 key：同 (tone,text) 已在场时只刷新停留计时（不重复入列、不重复 emit）。
+ */
 export function notify(tone: ToastTone, text: string, options?: NotifyOptions): void {
-  if (options?.action && options.durationMs === undefined) options = { ...options, durationMs: 0 };
-  const existing = items.find((item) => item.tone === tone && item.text === text);
+  const life = lifeOf(tone, options);
+  // 只有与 tone 默认值不同才写进条目：倒计时条与计时器读同一个数。
+  const durationMs = options?.durationMs ?? (options?.progress || options?.action ? life : undefined);
+  const key = options?.key;
+  const existing =
+    key === undefined
+      ? items.find((item) => item.key === undefined && item.tone === tone && item.text === text)
+      : items.find((item) => item.key === key);
+
+  if (existing && key !== undefined) {
+    const stillRunning = Boolean(existing.progress && options?.progress);
+    const next: ToastItem = {
+      id: existing.id,
+      tone,
+      text,
+      createdAt: existing.createdAt,
+      rev: (existing.rev ?? 0) + 1,
+      key,
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(options?.scope ? { scope: options.scope } : {}),
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.progress ? { progress: true } : {}),
+    };
+    items = items.map((item) => (item.id === existing.id ? next : item));
+    armTimer(existing.id, life);
+    bump();
+    // 进度数字的变化只记 refresh（debug），结果才是一条新消息。
+    sinkEvent(stillRunning ? "refresh" : "emit", next);
+    return;
+  }
+
   if (existing) {
-    armTimer(existing.id, options?.durationMs ?? existing.durationMs ?? TOAST_DURATION[tone]);
+    armTimer(existing.id, durationMs ?? existing.durationMs ?? TOAST_DURATION[tone]);
     // A refreshed toast takes the newest action (e.g. retry with the latest failed list).
     items = items.map((item) =>
       item.id === existing.id
-        ? { ...item, rev: (item.rev ?? 0) + 1, ...(options?.action ? { action: options.action } : {}) }
+        ? {
+            ...item,
+            rev: (item.rev ?? 0) + 1,
+            ...(durationMs !== undefined ? { durationMs } : {}),
+            ...(options?.action ? { action: options.action } : {}),
+          }
         : item,
     );
     bump();
     sinkEvent("refresh", { ...existing, scope: options?.scope ?? existing.scope });
     return;
   }
+
   const item: ToastItem = {
     id: nextId,
     tone,
     text,
     createdAt: nowIso(),
-    ...(options?.durationMs !== undefined ? { durationMs: options.durationMs } : {}),
+    ...(key !== undefined ? { key } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
     ...(options?.scope ? { scope: options.scope } : {}),
     ...(options?.action ? { action: options.action } : {}),
+    ...(options?.progress ? { progress: true } : {}),
   };
   nextId += 1;
   items = [...items, item];
   if (items.length > MAX_TOASTS) evictOldest();
-  armTimer(item.id, options?.durationMs ?? TOAST_DURATION[tone]);
+  armTimer(item.id, life);
   bump();
   sinkEvent("emit", item);
+}
+
+/** 收起还在「进行中」的一条（已取消，或结果改由通知卡片告知）；已经变成结果的不动。 */
+export function endProgress(key: string): void {
+  const target = items.find((item) => item.key === key && item.progress);
+  if (target) dismiss(target.id, "manual");
 }
 
 /** 关闭一条通知；reason 区分自动消退（auto）与手动 / 编程式关闭（manual）。 */
@@ -208,7 +278,7 @@ export function dismiss(id: number, reason: ToastLogEvent["reason"] = "manual"):
   sinkEvent("dismiss", target, reason);
 }
 
-/** 清空整个堆叠（setFlash(null) 桥接用）：逐条记 dismiss 事件。 */
+/** 清空整个堆叠（setFlash(null) 桥接用）：逐条记 dismiss 事件。进行中的留着，等它变成结果。 */
 export function dismissAll(reason: ToastLogEvent["reason"] = "manual"): void {
-  for (const item of getToasts()) dismiss(item.id, reason);
+  for (const item of getToasts()) if (!item.progress) dismiss(item.id, reason);
 }

@@ -1,3 +1,4 @@
+import type { NoticeInput } from "../notices";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTestEngine, type TestEngineHandle } from "../test/helpers";
 import type { SqlEngine } from "./engine";
@@ -178,9 +179,6 @@ function makeHost(
     configured?: boolean;
     autoMeta?: boolean;
     prepare?: (paperId: string, overwrite: boolean, quiet: boolean) => Promise<void>;
-    reveal?: (what: "fulltext" | "fields", paperId: string) => void;
-    showFailures?: () => void;
-    openSettings?: () => void;
   } = {},
 ) {
   return {
@@ -188,12 +186,15 @@ function makeHost(
     hasKey: () => options.hasKey ?? true,
     refresh: vi.fn(async () => undefined),
     flash: vi.fn(),
+    notice: vi.fn<(input: NoticeInput) => void>(),
     prepare: vi.fn(options.prepare ?? (async (paperId: string) => markPrepared(paperId))),
-    reveal: options.reveal,
-    showFailures: options.showFailures,
     autoMeta: options.autoMeta,
-    openSettings: options.openSettings,
   };
+}
+
+/** 批次收尾的结果走通知卡片，不走短通知。 */
+function lastNotice(host: ReturnType<typeof makeHost>): NoticeInput {
+  return host.notice.mock.calls.at(-1)![0];
 }
 
 function submitResult(overrides: Partial<MineruSubmitResult> = {}): MineruSubmitResult {
@@ -233,7 +234,7 @@ describe("autoPrepare（防覆盖语义）", () => {
     expect(mineruSubmit).not.toHaveBeenCalled();
     expect(await jobsOf(id)).toEqual([]);
     // quiet=true：不闪「AI 作业完成」提示，只保留解析完成提示。
-    expect(host.flash).toHaveBeenCalledWith("ok", "MinerU 解析完成 1 篇。阅读状态未改动。");
+    expect(host.notice).toHaveBeenCalledWith(expect.objectContaining({ tone: "ok", title: "MinerU 解析完成 1 篇" }));
   });
 
   it("llmPreparedAt 已设的论文不再重复补全", async () => {
@@ -270,10 +271,10 @@ describe("autoPrepare（防覆盖语义）", () => {
     // 著录查询不依赖 Key：解析成功后仍调用 prepare（lookup-only 路径）。
     expect(host.prepare).toHaveBeenCalledTimes(1);
     expect(host.prepare).toHaveBeenCalledWith(id, false, true);
-    expect(host.flash).toHaveBeenCalledWith(
-      "warn",
-      "解析完成。已查询文献库补著录；尚未配置 AI，模型补空可稍后在设置页配置后进行。",
-    );
+    const notice = lastNotice(host);
+    expect(notice).toMatchObject({ tone: "ok", title: "MinerU 解析完成 1 篇" });
+    expect(notice.body).toContain("已查询文献库补著录；尚未配置 AI");
+    expect(notice.actions).toContainEqual({ label: "去设置", to: "settings", target: "llm" });
   });
 
   it("无 Key 且文献库已写过（api 来源）时不重复查询", async () => {
@@ -423,10 +424,12 @@ describe("提交与轮询", () => {
 
     await runMineruBatch(host, [id], false);
 
-    expect(host.flash).toHaveBeenCalledWith(
-      "error",
-      expect.stringMatching(/MinerU 解析失败 1 篇，可在资料栏重试；反复失败可.+。/),
-    );
+    expect(lastNotice(host)).toMatchObject({
+      tone: "error",
+      title: "MinerU 解析失败 1 篇",
+      body: expect.stringMatching(/可在入库页重试；反复失败可.+。/),
+      needsDecision: true,
+    });
     expect(mineruMarkdown).not.toHaveBeenCalled();
     expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: "页数超限", parsedMarkdown: "" });
     const [job] = await jobsOf(id);
@@ -564,7 +567,12 @@ describe("凭据指纹续跑（M6）", () => {
     expect(mineruMarkdown).not.toHaveBeenCalled();
     expect(mineruSubmit).not.toHaveBeenCalled();
     expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: STALE_CRED_ERROR });
-    expect(host.flash).toHaveBeenCalledWith("error", STALE_CRED_ERROR);
+    expect(lastNotice(host)).toMatchObject({
+      key: "parse-stale",
+      title: "1 篇论文没有续上解析",
+      needsDecision: true,
+      actions: [{ label: "去入库", to: "intake" }],
+    });
   });
 
   it("指纹与当前凭据不一致时不轮询、不自动重提", async () => {
@@ -591,11 +599,11 @@ describe("凭据指纹续跑（M6）", () => {
 
     expect(mineruSubmit).not.toHaveBeenCalled();
     expect(mineruParseStatuses).toHaveBeenCalledWith("ssh", "doc-resume", ["9"], id, FP);
-    expect(host.flash).not.toHaveBeenCalledWith("error", STALE_CRED_ERROR);
+    expect(host.notice.mock.calls.map(([input]) => input.key)).not.toContain("parse-stale");
     expect(await paperOf(id)).toMatchObject({ mineruStatus: "done", parsedMarkdown: "# resumed" });
   });
 
-  it("指纹匹配并继续轮询时提示继续上次未完成的解析", async () => {
+  it("指纹匹配时安静续跑（状态条已在显示进度），只在结束时通知一次", async () => {
     await makePaper(inflight("ssh", "doc-resume", ["9"], "parsing"));
     vi.mocked(mineruParseStatuses).mockResolvedValue([poll("done", { id: "9" })]);
     vi.mocked(mineruMarkdown).mockResolvedValue("# resumed");
@@ -603,8 +611,9 @@ describe("凭据指纹续跑（M6）", () => {
 
     await resumeMineru(host);
 
-    expect(host.flash).toHaveBeenCalledWith("ok", "继续上次未完成的解析。");
-    expect(host.flash.mock.calls.map(([, text]) => text)).not.toContain("应用上次退出，作业中断");
+    expect(host.flash).not.toHaveBeenCalled();
+    expect(host.notice).toHaveBeenCalledTimes(1);
+    expect(lastNotice(host).title).toBe("MinerU 解析完成 1 篇");
   });
 
   it("续跑覆盖 queued / submitted / parsing 三种状态，其余状态不动", async () => {
@@ -634,7 +643,6 @@ describe("凭据指纹续跑（M6）", () => {
     expect((await paperOf(pending)).mineruStatus).toBe("pending");
     expect((await paperOf(cancelled)).mineruStatus).toBe("cancelled");
     expect(await paperOf(failed)).toMatchObject({ mineruStatus: "error", mineruError: "旧错误" });
-    expect(host.flash).toHaveBeenCalledWith("ok", "继续上次未完成的解析。");
     // 每篇只补全一次：解析成功后的自动补全在前，回填找不到漏网的论文。
     expect(host.prepare).toHaveBeenCalledTimes(3);
   });
@@ -660,6 +668,7 @@ describe("取消：作业取消与所有权", () => {
     expect(await repo.jobStatus(jobId)).toBe("cancelled");
     expect(host.prepare).not.toHaveBeenCalled();
     expect(host.flash).not.toHaveBeenCalled();
+    expect(host.notice).not.toHaveBeenCalled();
     expect(getActivity().tally).toMatchObject({ done: 0, cancelled: 1 });
     expect(getActivity().batches[0]?.results[id]).toBe("cancelled");
   });
@@ -1169,14 +1178,15 @@ describe("移出队列与停止批次", () => {
 describe("熔断 / 失败后的降档建议", () => {
   it("连续失败熔断：通知给出按当前设置定制的降档建议与设置直达", async () => {
     const ids = [await makePaper(), await makePaper(), await makePaper(), await makePaper()];
-    const host = makeHost({ hasKey: false, openSettings: () => {} });
+    const host = makeHost({ hasKey: false });
     vi.mocked(mineruSubmit).mockRejectedValue(new Error("本地 doclib 未启动"));
 
     await runMineruBatch(host, ids, false);
 
-    const call = host.flash.mock.calls.find(([tone]) => tone === "error");
-    expect(call).toBeTruthy();
-    const text = call![1] as string;
+    const notice = lastNotice(host);
+    expect(notice).toMatchObject({ key: "parse-paused", tone: "error", needsDecision: true });
+    expect(notice.actions).toContainEqual({ label: "去设置", to: "settings", target: "mineru" });
+    const text = notice.body;
     // 设置里档位 standard（非 flash）：建议降档；页码 all：建议缩页。
     expect(text).toContain("把解析档位降到 flash 再试");
     expect(text).toContain("缩小页码范围");
@@ -1192,8 +1202,7 @@ describe("熔断 / 失败后的降档建议", () => {
 
     await runMineruBatch(host, ids, false);
 
-    const call = host.flash.mock.calls.find(([tone]) => tone === "error");
-    const text = call![1] as string;
+    const text = lastNotice(host).body;
     expect(text).not.toContain("降到 flash");
     expect(text).toContain("分批解析");
   });
@@ -1205,8 +1214,7 @@ describe("熔断 / 失败后的降档建议", () => {
 
     await runMineruBatch(host, ids, false);
 
-    const call = host.flash.mock.calls.find(([tone]) => tone === "error");
-    expect(call![1] as string).toContain("反复失败可");
+    expect(lastNotice(host).body).toContain("反复失败可");
   });
 });
 
@@ -1255,34 +1263,35 @@ describe("排队调度：置顶 / 上移 / 下移 / 清空其余", () => {
     expect((await paperOf(ids[1])).mineruStatus).toBe("done");
   });
 
-  it("单篇解析完成的通知带「查看全文」直达，触发时调用 reveal", async () => {
+  it("单篇解析完成的通知带「查看全文」直达", async () => {
     const id = await makePaper();
-    const reveal = vi.fn();
-    const host = makeHost({ reveal });
+    const host = makeHost();
     vi.mocked(mineruSubmit).mockResolvedValue(submitResult({ status: "done" }));
     markdownByDoc();
 
     await runMineruBatch(host, [id], true);
 
-    expect(host.flash).toHaveBeenCalledWith("ok", "MinerU 解析完成 1 篇。阅读状态未改动。", {
-      label: "查看全文",
-      run: expect.any(Function),
+    expect(lastNotice(host)).toMatchObject({
+      tone: "ok",
+      title: "MinerU 解析完成 1 篇",
+      actions: [{ label: "查看全文", to: "fulltext", target: id }],
     });
-    const action = vi.mocked(host.flash).mock.calls.at(-1)![2]!;
-    action.run();
-    expect(reveal).toHaveBeenCalledWith("fulltext", id);
   });
 
-  it("多篇批次完成的通知不带直达动作（汇总入口见批次小结）", async () => {
+  it("多篇批次完成只发一条通知，直达第一篇", async () => {
     const ids = [await makePaper(), await makePaper()];
-    const host = makeHost({ reveal: vi.fn() });
+    const host = makeHost();
     vi.mocked(mineruSubmit).mockImplementation(async (paperId) => submitResult({ status: "done", shortId: `doc-${paperId}` }));
     markdownByDoc();
 
     await runMineruBatch(host, ids, true);
 
-    expect(host.flash).toHaveBeenCalledWith("ok", "MinerU 解析完成 2 篇。阅读状态未改动。");
-    expect(vi.mocked(host.flash).mock.calls.at(-1)).toHaveLength(2);
+    const done = host.notice.mock.calls.map(([input]) => input).filter((input) => input.title.startsWith("MinerU"));
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({
+      title: "MinerU 解析完成 2 篇",
+      actions: [{ label: "去读第一篇", to: "fulltext", target: ids[0] }],
+    });
   });
 
   it("「当前篇完成后暂停」：当前篇正常收尾，剩余写为暂停并给「继续本批」指引", async () => {
@@ -1346,20 +1355,17 @@ describe("批次收尾反馈与通知偏好", () => {
   }
 
   it("大批次（≥3 篇）完成：汇总带用时与「去读第一篇」直达", async () => {
-    const reveal = vi.fn();
-    const { host, ids } = await bigOkBatch(makeHost({ reveal }));
+    const { host, ids } = await bigOkBatch();
 
-    const last = vi.mocked(host.flash).mock.calls.at(-1)!;
-    expect(last[0]).toBe("ok");
-    expect(last[1]).toMatch(/^MinerU 解析完成 3 篇 · 用时 .+。阅读状态未改动。$/);
-    expect(last[2]).toMatchObject({ label: "去读第一篇" });
-    last[2]!.run();
-    expect(reveal).toHaveBeenCalledWith("fulltext", ids[0]);
+    const notice = host.notice.mock.calls[0]![0];
+    expect(notice).toMatchObject({ tone: "ok", title: "MinerU 解析完成 3 篇" });
+    expect(notice.body).toMatch(/^用时 .+。阅读状态未改动。$/);
+    expect(notice.actions).toEqual([{ label: "去读第一篇", to: "fulltext", target: ids[0] }]);
   });
 
-  it("大批次有失败：失败汇总带成功数与用时，附「去看失败的那几篇」", async () => {
+  it("大批次有失败：失败汇总带成功数与用时，附「查看失败」", async () => {
     const ids = [await makePaper(), await makePaper(), await makePaper()];
-    const host = makeHost({ hasKey: false, showFailures: vi.fn() });
+    const host = makeHost({ hasKey: false });
     vi.mocked(mineruSubmit)
       .mockResolvedValueOnce(submitResult({ status: "done", shortId: "doc-a" }))
       .mockRejectedValueOnce(new Error("busy"))
@@ -1367,18 +1373,17 @@ describe("批次收尾反馈与通知偏好", () => {
     markdownByDoc();
     await runMineruBatch(host, ids, true);
 
-    const last = vi.mocked(host.flash).mock.calls.at(-1)!;
-    expect(last[0]).toBe("error");
-    expect(last[1]).toMatch(/解析失败 1 篇（成功 2 · 用时 .+）。可先.+再在资料栏逐篇重试。/);
-    expect(last[2]).toMatchObject({ label: "去看失败的那几篇" });
-    last[2]!.run();
-    expect(host.showFailures).toHaveBeenCalled();
+    const notice = lastNotice(host);
+    expect(notice).toMatchObject({ tone: "error", title: "MinerU 解析失败 1 篇", needsDecision: true, silent: false });
+    expect(notice.body).toMatch(/^另有 2 篇完成 · 用时 .+。可在入库页重试；/);
+    expect(notice.actions!.at(-1)).toEqual({ label: "查看失败", to: "intake" });
   });
 
   it("「仅失败」口径：成功的大批次不弹完成通知", async () => {
     saveJobNotifyPrefs({ enabled: true, mode: "failures", system: false });
     const { host } = await bigOkBatch();
     expect(host.flash).not.toHaveBeenCalled();
+    expect(host.notice).not.toHaveBeenCalled();
   });
 
   it("「逐篇」口径：每篇收尾即通知（成功与失败各自成条）", async () => {
@@ -1399,14 +1404,21 @@ describe("批次收尾反馈与通知偏好", () => {
     expect(texts).toContain(`「${t2}」解析失败。`);
   });
 
-  it("关闭「完成时提醒我」：回到简洁文案（小批次原样）", async () => {
+  it("关闭「完成时提醒我」：成功不再提醒，失败只进列表不弹卡片", async () => {
     saveJobNotifyPrefs({ enabled: false, mode: "summary", system: false });
     const id = await makePaper();
     const host = makeHost();
     vi.mocked(mineruSubmit).mockResolvedValue(submitResult({ status: "done" }));
     markdownByDoc();
     await runMineruBatch(host, [id], true);
-    expect(host.flash).toHaveBeenCalledWith("ok", "MinerU 解析完成 1 篇。阅读状态未改动。");
+    await settle();
+    expect(host.flash).not.toHaveBeenCalled();
+    expect(host.notice).not.toHaveBeenCalled();
+
+    const bad = await makePaper();
+    vi.mocked(mineruSubmit).mockRejectedValue(new Error("boom"));
+    await runMineruBatch(host, [bad], true);
+    expect(lastNotice(host)).toMatchObject({ title: "MinerU 解析失败 1 篇", silent: true });
   });
 
   it("开启失焦系统通知：批次收尾发系统级通知（仅失败口径无失败不发）", async () => {
@@ -1467,6 +1479,7 @@ describe("runMineruBatch 守卫", () => {
     expect(await jobsOf(id)).toEqual([]);
     expect(mineruSubmit).not.toHaveBeenCalled();
     expect(host.flash).not.toHaveBeenCalled();
+    expect(host.notice).not.toHaveBeenCalled();
     expect((await paperOf(id)).mineruStatus).toBe("pending");
   });
 
@@ -1500,11 +1513,11 @@ describe("runMineruBatch · 连续失败熔断", () => {
 
     // 第 4、5 篇不再尝试
     expect(mineruSubmit).toHaveBeenCalledTimes(3);
-    const [tone, text] = host.flash.mock.calls.at(-1)!;
-    expect(tone).toBe("error");
-    expect(text).toContain("连续失败 3 篇");
-    expect(text).toContain("已暂停剩余 2 篇");
-    expect(text).toContain("INTAKE");
+    const notice = lastNotice(host);
+    expect(notice.tone).toBe("error");
+    expect(notice.title).toBe("MinerU 解析已暂停");
+    expect(notice.body).toContain("连续失败 3 篇，剩余 2 篇未处理");
+    expect(notice.actions!.map((action) => action.label)).toEqual(["去入库", "去设置"]);
     for (const id of ids.slice(0, 3)) {
       expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: "SSH 远程：curl: (28) Operation timed out" });
       expect((await jobsOf(id)).map((job) => job.status)).toEqual(["error"]);
@@ -1528,10 +1541,10 @@ describe("runMineruBatch · 连续失败熔断", () => {
     await runMineruBatch(host, ids, false);
 
     expect(mineruSubmit).toHaveBeenCalledTimes(3);
-    const [tone, text] = host.flash.mock.calls.at(-1)!;
-    expect(tone).toBe("error");
-    expect(text).toContain("解析失败 2 篇");
-    expect(text).not.toContain("已暂停");
+    const notice = lastNotice(host);
+    expect(notice.tone).toBe("error");
+    expect(notice.title).toBe("MinerU 解析失败 2 篇");
+    expect(notice.body).not.toContain("已暂停");
     expect(await paperOf(ids[1])).toMatchObject({ mineruStatus: "done", parsedMarkdown: "# md" });
     expect((await paperOf(ids[2])).mineruStatus).toBe("error");
   });
@@ -1546,9 +1559,9 @@ describe("runMineruBatch · 连续失败熔断", () => {
     await runMineruBatch(host, ids, false, batchId);
 
     expect(mineruSubmit).toHaveBeenCalledTimes(3);
-    const [tone, text] = host.flash.mock.calls.at(-1)!;
-    expect(tone).toBe("error");
-    expect(text).toContain("已暂停剩余 1 篇");
+    const notice = lastNotice(host);
+    expect(notice.tone).toBe("error");
+    expect(notice.body).toContain("剩余 1 篇未处理");
     expect((await paperOf(ids[3])).mineruStatus).toBe("cancelled");
     expect(await paperOf(ids[4])).toMatchObject({ mineruStatus: "error", mineruError: PAUSED_ERROR });
   });
@@ -1573,7 +1586,7 @@ describe("AI 补全回填", () => {
       expect(host.prepare).toHaveBeenCalledWith(id, false, true);
       expect((await paperOf(id)).llmPreparedAt).not.toBeNull();
     }
-    expect(host.flash).toHaveBeenCalledWith("ok", "已为 2 篇论文补全信息。阅读状态未改动。");
+    expect(lastNotice(host)).toMatchObject({ tone: "ok", title: "已为 2 篇论文补全信息" });
   });
 
   it("回填连续失败 3 篇即暂停并提示；连续两次入链只跑一遍", async () => {
@@ -1586,15 +1599,60 @@ describe("AI 补全回填", () => {
     await settle();
 
     expect(host.prepare).toHaveBeenCalledTimes(3);
-    expect(host.flash).toHaveBeenCalledTimes(1);
-    const [tone, text] = host.flash.mock.calls[0];
-    expect(tone).toBe("error");
-    expect(text).toContain("AI 补全连续失败 3 篇");
+    expect(host.notice).toHaveBeenCalledTimes(1);
+    expect(lastNotice(host)).toMatchObject({
+      key: "meta-paused",
+      tone: "error",
+      title: "AI 补全已暂停",
+      body: expect.stringContaining("连续失败 3 篇，剩余 2 篇未处理"),
+      needsDecision: true,
+    });
     const metaBatches = getActivity().batches.filter((batch) => batch.kind === "meta");
     expect(metaBatches).toHaveLength(1);
     expect(metaBatches[0].state).toBe("halted");
     expect(Object.values(metaBatches[0].results)).toEqual(["fail", "fail", "fail"]);
     for (const id of ids) expect((await paperOf(id)).llmPreparedAt).toBeNull();
+  });
+
+  it("没到熔断的失败也说出来：成功与失败写在同一条里", async () => {
+    const ids = await makeParsed(2);
+    const host = makeHost({
+      prepare: async (paperId) => {
+        if (paperId === ids[0]) await markPrepared(paperId);
+      },
+    });
+
+    enqueueBackfill(host);
+    await settle();
+
+    expect(host.notice).toHaveBeenCalledTimes(1);
+    expect(lastNotice(host)).toMatchObject({
+      tone: "warn",
+      title: "AI 补全失败 1 篇",
+      body: expect.stringContaining("另有 1 篇已补全"),
+      actions: [{ label: "查看失败", to: "jobs" }],
+    });
+  });
+
+  it("「完成时提醒我」关着、或只看失败：补全成功都不提醒；关着时失败只进列表", async () => {
+    for (const prefs of [
+      { enabled: false, mode: "summary", system: false },
+      { enabled: true, mode: "failures", system: false },
+    ] as const) {
+      saveJobNotifyPrefs(prefs);
+      await makeParsed(1);
+      const host = makeHost();
+      enqueueBackfill(host);
+      await settle();
+      expect(host.prepare).toHaveBeenCalled();
+      expect(host.notice).not.toHaveBeenCalled();
+    }
+    saveJobNotifyPrefs({ enabled: false, mode: "summary", system: false });
+    await makeParsed(1);
+    const host = makeHost({ prepare: async () => undefined });
+    enqueueBackfill(host);
+    await settle();
+    expect(lastNotice(host)).toMatchObject({ tone: "error", title: "AI 补全失败 1 篇", silent: true });
   });
 });
 

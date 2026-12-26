@@ -1,6 +1,6 @@
 // 通知堆叠（toasts 收口层 + Toasts 组件）的检测用例：
 // 多条共存不互顶、同 (tone,text) 去重刷新、上限淘汰（优先非 error）、手动关闭、
-// 假时钟自动消退（dismiss:auto）、aria 语义（error=alert / ok,warn=status + sr-only
+// 假时钟自动消退（dismiss:auto）、aria 语义（容器是常驻的 role=status，单条带 sr-only
 // 级别前缀）、悬停暂停接续，以及 App 挂载顺序（各 Dialog 之后）与层叠 z-index 口径。
 import { act } from "react";
 import { readFileSync } from "node:fs";
@@ -36,10 +36,12 @@ import App from "../App";
 import { useField } from "../store";
 import { Toasts } from "./Toasts";
 import {
+  ACTION_TOAST_MS,
   MAX_TOASTS,
   TOAST_DURATION,
   bindToastLog,
   dismissAll,
+  endProgress,
   getToasts,
   notify,
   type ToastLogEvent,
@@ -163,19 +165,22 @@ describe("toasts 收口层 × Toasts 组件", () => {
     }
   });
 
-  it("aria 语义：error 用 assertive 的 alert，ok/warn 用 polite 的 status，sr-only 级别前缀", () => {
+  it("aria 语义：播报区常驻（没有通知时也在），单条不再各带 role，保留 sr-only 级别前缀", () => {
     render(<Toasts />);
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
     act(() => {
       notify("error", "保存失败");
       notify("ok", "已保存");
       notify("warn", "请注意");
     });
-    expect(screen.getByRole("alert")).toHaveTextContent("保存失败");
-    expect(screen.getByRole("alert").querySelector(".sr-only")).toHaveTextContent("错误");
-    // jsdom 不为 live region 计算 name-from-content，按文本定位再核前缀。
-    const statuses = screen.getAllByRole("status");
-    const okRow = statuses.find((el) => el.textContent?.includes("已保存"))!;
-    const warnRow = statuses.find((el) => el.textContent?.includes("请注意"))!;
+    // 还是同一个播报区，只是往里放了文字。
+    expect(screen.getByRole("status")).toBe(region);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const row = (text: string) => screen.getByText(text).closest(".ef-toast")!;
+    expect(row("保存失败").querySelector(".sr-only")).toHaveTextContent("错误");
+    const okRow = row("已保存");
+    const warnRow = row("请注意");
     expect(okRow.querySelector(".sr-only")).toHaveTextContent("成功");
     expect(warnRow.querySelector(".sr-only")).toHaveTextContent("提醒");
     expect(screen.getAllByRole("button", { name: "关闭通知" })).toHaveLength(3);
@@ -205,6 +210,110 @@ describe("toasts 收口层 × Toasts 组件", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("同 key 就地更新：进行中不消退，变成结果后开始计时；失败也落在同一条里", () => {
+    vi.useFakeTimers();
+    try {
+      render(<Toasts />);
+      act(() => {
+        notify("ok", "正在备份…", { key: "backup", progress: true });
+        vi.advanceTimersByTime(120_000);
+      });
+      const row = screen.getByText("正在备份…").closest(".ef-toast")!;
+      expect(row.querySelector(".ef-toast-life")).toBeNull();
+      act(() => {
+        notify("error", "备份失败：磁盘已满", { key: "backup" });
+      });
+      expect(document.querySelectorAll(".ef-toast")).toHaveLength(1);
+      expect(document.querySelector(".ef-toast")).toBe(row);
+      expect(row).toHaveTextContent("备份失败：磁盘已满");
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATION.error);
+      });
+      expect(document.querySelector(".ef-toast")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("超上限时先逐出普通提示，「撤销」和进行中的留着", () => {
+    render(<Toasts />);
+    act(() => {
+      notify("ok", "已删除", { key: "d", action: { label: "撤销", run: () => undefined } });
+      notify("ok", "正在导入…", { key: "i", progress: true });
+      notify("ok", "普通一");
+      notify("ok", "普通二");
+      notify("ok", "普通三");
+    });
+    expect(getToasts().map((t) => t.text)).toEqual(["已删除", "正在导入…", "普通二", "普通三"]);
+    act(() => {
+      endProgress("i");
+    });
+    expect(getToasts().map((t) => t.text)).toEqual(["已删除", "普通二", "普通三"]);
+  });
+
+  it("带按钮的停留 8 秒；有模态对话框开着时停表，关掉后接着计时", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const dialog = document.createElement("div");
+    try {
+      const run = vi.fn();
+      render(<Toasts />);
+      act(() => {
+        notify("ok", "已删除", { action: { label: "撤销", run } });
+      });
+      await act(async () => {
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+        document.body.append(dialog);
+        await Promise.resolve();
+      });
+      expect(document.querySelector(".ef-toast")).toHaveClass("is-held");
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByText("已删除")).toBeInTheDocument();
+      await act(async () => {
+        dialog.remove();
+        await Promise.resolve();
+      });
+      act(() => {
+        vi.advanceTimersByTime(ACTION_TOAST_MS - 1);
+      });
+      expect(screen.getByText("已删除")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText("已删除")).toBeNull();
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("Esc 只关有焦点的那条，并把焦点还给原来的位置", () => {
+    const outside = vi.fn();
+    window.addEventListener("keydown", outside);
+    render(
+      <>
+        <button type="button">原来的位置</button>
+        <Toasts />
+      </>,
+    );
+    act(() => {
+      notify("ok", "第一条");
+      notify("ok", "第二条");
+    });
+    const origin = screen.getByRole("button", { name: "原来的位置" });
+    act(() => origin.focus());
+    const close = screen.getAllByRole("button", { name: "关闭通知" })[0]!;
+    act(() => close.focus());
+    fireEvent.keyDown(close, { key: "Escape" });
+    window.removeEventListener("keydown", outside);
+    expect(getToasts().map((t) => t.text)).toEqual(["第二条"]);
+    expect(outside).not.toHaveBeenCalled();
+    expect(origin).toHaveFocus();
   });
 
   it("durationMs=0 不自动消退（长驻错误需手动关闭）", () => {
@@ -247,18 +356,20 @@ describe("App 挂载顺序与层叠（DOM 结构 × CSS 口径）", () => {
     );
   });
 
-  it("层叠口径：--pf-z-toast 高于 skip-link（100）与对话框 backdrop（30），窄屏底部反转堆叠", () => {
+  it("层叠口径：--pf-z-toast 高于 skip-link（100）与对话框 backdrop（30），顶栏下方居中、不挡点击", () => {
     const toastZ = Number(css.match(/--pf-z-toast:\s*(\d+)/)![1]);
     const skipZ = Number(css.match(/\.skip-link\s*\{[^}]*z-index:\s*(\d+)/)![1]);
     const backdropZ = Number(css.match(/\.ef-backdrop\s*\{[^}]*z-index:\s*(\d+)/)![1]);
     expect(toastZ).toBeGreaterThan(skipZ);
     expect(skipZ).toBeGreaterThan(backdropZ);
-    expect(css.match(/\.ef-toast-stack\s*\{[^}]*\}/s)![0]).toContain("var(--pf-z-toast)");
-    // ≤700px 断点：底部堆叠 + column-reverse（最新一条贴屏幕底边）。
-    const narrow = css.match(/@media \(max-width: 700px\)\s*\{([\s\S]*)\}/)![1];
-    const stackRule = narrow.match(/\.ef-toast-stack\s*\{[^}]*\}/s)![0];
-    expect(stackRule).toContain("column-reverse");
-    expect(stackRule).toContain("bottom:");
+    const stackRule = css.match(/^\.ef-toast-stack\s*\{[^}]*\}/ms)![0];
+    expect(stackRule).toContain("var(--pf-z-toast)");
+    // 右上角会压住「打开 PDF」：改在顶栏下方居中，空白处不拦点击。
+    expect(stackRule).toContain("inset: calc(var(--pf-dock-height) + 12px) 0 auto");
+    expect(stackRule).toContain("pointer-events: none");
+    const narrow = css.match(/@media \(max-width: 700px\)\s*\{([\s\S]*?)\n\}/)![1];
+    // 窄屏工具栏多一行，同样让开「打开 PDF」。
+    expect(narrow).toContain(".ef-toast-stack { inset: calc(var(--pf-dock-height) + 104px) 0 auto; }");
     // 堆叠上限是产品语义的一部分：CSS 口径与数据层常量一致由组件保证，此处固定为 4。
     expect(MAX_TOASTS).toBe(4);
   });

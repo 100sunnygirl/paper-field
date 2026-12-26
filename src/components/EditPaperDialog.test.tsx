@@ -138,7 +138,7 @@ describe("EditPaperDialog · 年份校验（F9：NaN 不落库）", () => {
 });
 
 describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
-  it("dirty 时点击 backdrop 不关闭并出现 warn 提示；第二次点击放行", async () => {
+  it("dirty 时点击 backdrop 不关闭并就地提示；第二次点击放行", async () => {
     openWith(fakeDetail());
     const { container } = render(<EditPaperDialog />);
     // 制造 dirty：修改英文标题
@@ -147,10 +147,9 @@ describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
     fireEvent.mouseDown(backdropOf(container));
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(useField.getState().flash).toMatchObject({
-      tone: "warn",
-      text: "论文信息尚未保存。点击「保存论文信息」保存，或再按一次 Esc 放弃修改。",
-    });
+    // 提示写在对话框里（短通知会被对话框的焦点圈挡住）。
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存。可保存后关闭，或再按一次 Esc 放弃修改。");
+    expect(useField.getState().flash).toBeNull();
 
     fireEvent.mouseDown(backdropOf(container));
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
@@ -181,7 +180,7 @@ describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
     expect(appLevelClose).not.toHaveBeenCalled();
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(useField.getState().flash).toMatchObject({ tone: "warn" });
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
 
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
@@ -387,7 +386,7 @@ describe("EditPaperDialog · 按打开快照保存（M7）", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(useField.getState().flash).toMatchObject({ tone: "warn" });
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
   });
 });
 
@@ -398,7 +397,23 @@ describe("EditPaperDialog · 目标锁定与「完成」", () => {
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "改了没存" } });
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     expect(useField.getState().dialog).toBe("edit-paper");
-    expect(useField.getState().flash?.text).toContain("论文信息尚未保存");
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect(useField.getState().dialog).toBeNull();
+  });
+
+  it("保存失败：原因写在按钮旁，输入保留，重试成功后撤下", async () => {
+    openWith(fakeDetail());
+    const savePaperPatch = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("磁盘只读。"));
+    useField.setState({ savePaperPatch });
+    render(<EditPaperDialog />);
+    fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "没存上的标题" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("没有保存：磁盘只读。输入已保留，可直接重试。");
+    expect(screen.getByLabelText("英文标题")).toHaveValue("没存上的标题");
+    savePaperPatch.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("打开后选中换成另一篇：保存仍写到打开时的那篇", async () => {

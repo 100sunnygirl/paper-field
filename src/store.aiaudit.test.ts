@@ -26,6 +26,7 @@ import { makeTestEngine, type TestEngineHandle } from "./test/helpers";
 import { latestAiWrite, noteVersions } from "./lib/aiAudit";
 import { lookupPaper } from "./lib/lookup";
 import { repo } from "./lib/repo";
+import { getNotices } from "./notices";
 import { completeChat } from "./lib/settings";
 import { useField } from "./store";
 
@@ -468,13 +469,13 @@ describe("AI 完成通知明说改了什么（新增/保留/仍缺）", () => {
 
     await useField.getState().runPrepareMeta(paper.id, false);
 
-    const flash = useField.getState().flash!;
-    expect(flash.tone).toBe("ok");
-    expect(flash.text).toContain("AI 补全完成");
-    expect(flash.text).toContain("新增/更新"); // 具体字段名
-    expect(flash.text).toContain("保留你的手改（标识符）");
-    expect(flash.text).toContain("仍缺：出处、作者");
-    expect(flash.action?.label).toBe("查看变更");
+    // 人不在这篇论文上：结果是通知卡片；还在时才是短通知。
+    const notice = getNotices()[0]!;
+    expect(notice).toMatchObject({ tone: "ok", title: "AI 补全完成" });
+    expect(notice.body).toContain("新增/更新"); // 具体字段名
+    expect(notice.body).toContain("保留你的手改（标识符）");
+    expect(notice.body).toContain("仍缺：出处、作者");
+    expect(notice.actions).toEqual([{ label: "查看变更", to: "diff", target: paper.id }]);
   });
 
   it("起草通知列出写入块、保留块与仍空块", async () => {
@@ -485,11 +486,12 @@ describe("AI 完成通知明说改了什么（新增/保留/仍缺）", () => {
       JSON.stringify({ remarks: "", summary: "AI 总结", highlights: "AI 亮点", weaknesses: "", implications: "" }),
     );
 
-    // 已有手改笔记：走确认覆盖（整篇二选一的旧入口），通知仍按块报明细。
+    // 已有手改笔记：走确认覆盖（整篇二选一的旧入口），通知仍按块报明细。人还在这篇上：短通知。
+    useField.setState({ mode: "field", selectedPaperId: paper.id });
     await useField.getState().runDraftNotes(paper.id, true);
 
     const flash = useField.getState().flash!;
-    expect(flash.text).toContain("AI 起草完成");
+    expect(flash.text).toContain("「Paper」AI 起草完成");
     expect(flash.text).toContain("写入");
     expect(flash.text).toContain("亮点");
     // 覆盖语义下诚实说明覆盖了手改块（总结此前是你写的）。
