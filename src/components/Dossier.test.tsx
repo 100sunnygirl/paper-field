@@ -87,11 +87,11 @@ describe("ReadingStage · 笔记与论文信息的入口不重复", () => {
     expect(setNoteDraft).toHaveBeenCalledWith("p1", "weaknesses", "");
   });
 
-  it("「更多操作」里的编辑论文信息写明改的是题录，不是笔记", () => {
+  it("「更多操作」里的编辑论文信息", () => {
     useField.setState({ mode: "field", paper: paper({}) });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
-    expect(screen.getByRole("button", { name: /编辑论文信息\s*标题、作者、摘要、PDF 与链接/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "编辑论文信息" })).toBeInTheDocument();
   });
 
   it("文件名徽章紧挨标题，但不写进标题文本", () => {
@@ -108,7 +108,7 @@ describe("ReadingStage · 笔记与论文信息的入口不重复", () => {
   it("摘要为空时直接给出编辑论文信息的入口", () => {
     useField.setState({ mode: "field", paper: paper({}, "") });
     renderStage();
-    expect(screen.getByText(/摘要属于论文信息，不是笔记/)).toBeInTheDocument();
+    expect(screen.getByText("尚未填写摘要")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "编辑论文信息" })[0]);
     expect(useField.getState().dialog).toBe("edit-paper");
   });
@@ -423,7 +423,7 @@ describe("ReadingStage · 资料栏「解析状态小卡」", () => {
     const card = parseCard();
     expect(within(card).getByText("解析失败")).toBeInTheDocument();
     expect(within(card).getByText(/-60018/)).toBeInTheDocument();
-    expect(within(card).getByText(/下次将用：本地 CLI（按回退顺序重选）/)).toBeInTheDocument();
+    expect(within(card).getByText(/本地 CLI/)).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "重新解析" }));
     expect(retryMineru).toHaveBeenCalledWith("p1");
     fireEvent.click(within(card).getByRole("button", { name: /去设置测试连接/ }));
@@ -445,7 +445,7 @@ describe("ReadingStage · 资料栏「解析状态小卡」", () => {
       effectiveProvider: null,
     });
     renderStage();
-    expect(within(parseCard()).getByText(/按回退顺序重选（当前探测均未通过，可先测试连接）/)).toBeInTheDocument();
+    expect(within(parseCard()).getByText(/暂无可用解析源/)).toBeInTheDocument();
   });
 
   it("无 PDF 的论文不渲染小卡", () => {
@@ -518,7 +518,6 @@ describe("ReadingStage · 资料栏「本篇状态卡」", () => {
     expect(within(card()).getByText("2 / 5")).toBeInTheDocument();
     fireEvent.click(within(card()).getByRole("button", { name: "补著录信息" }));
     expect(useField.getState().dialog).toBe("edit-paper");
-    expect(within(card()).getByText(/著录还缺 3 项/)).toBeInTheDocument();
   });
 
   it("解析完成且著录齐全：下一步指向第一块空笔记并跳转过去", () => {
@@ -559,49 +558,9 @@ describe("ReadingStage · 资料栏「本篇状态卡」", () => {
   });
 });
 
-describe("ReadingStage · 阅读状态三段条与「在读第 N 天」", () => {
-  function steps() {
-    return Array.from(document.querySelectorAll(".ef-read-steps span")).map((el) => ({
-      text: el.textContent ?? "",
-      current: el.classList.contains("is-current"),
-      reached: el.classList.contains("is-reached"),
-    }));
-  }
-
+describe("ReadingStage · 阅读状态与「在读第 N 天」", () => {
   beforeEach(() => {
     localStorage.removeItem("paper-field.reading-since");
-  });
-
-  it("三段状态条高亮当前段：未读 / 在读 / 已读", () => {
-    useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
-    renderStage();
-    expect(steps()).toEqual([
-      { text: "未读", current: true, reached: false },
-      { text: "在读", current: false, reached: false },
-      { text: "已读", current: false, reached: false },
-    ]);
-
-    const reading = paper({});
-    (reading as { readingStatus: "reading" }).readingStatus = "reading";
-    act(() => {
-      useField.setState({ paper: reading });
-    });
-    expect(steps()).toEqual([
-      { text: "未读", current: false, reached: true },
-      { text: "在读", current: true, reached: false },
-      { text: "已读", current: false, reached: false },
-    ]);
-
-    const read = paper({});
-    (read as { readingStatus: "read" }).readingStatus = "read";
-    act(() => {
-      useField.setState({ paper: read });
-    });
-    expect(steps()).toEqual([
-      { text: "未读", current: false, reached: true },
-      { text: "在读", current: false, reached: true },
-      { text: "已读", current: true, reached: false },
-    ]);
   });
 
   it("修改阅读状态仍走原生 select（表单语义不变）", () => {
@@ -699,29 +658,13 @@ describe("ReadingStage · 空笔记块的研究问题提示", () => {
     localStorage.removeItem("paper-field.note-hints");
   });
 
-  it("空块显示提示问题与「写…」入口；点「写总结」仍从空白开写", () => {
+  it("空块只给「写…」入口；开写后提示问题是编辑框占位文字", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
-    expect(screen.getByText(NOTE_HINT_QUESTIONS.summary)).toBeInTheDocument();
-    expect(screen.getByText(NOTE_HINT_QUESTIONS.weaknesses)).toBeInTheDocument();
+    expect(screen.queryByText(NOTE_HINT_QUESTIONS.summary)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "写总结" }));
     expect(screen.getByLabelText("总结内容")).toHaveValue("");
-  });
-
-  it("收起提示：当块隐藏并写进本机记忆，重新挂载不再出现", () => {
-    useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
-    const { unmount } = renderStage();
-    fireEvent.click(screen.getByRole("button", { name: "收起总结的提示问题" }));
-    expect(screen.queryByText(NOTE_HINT_QUESTIONS.summary)).toBeNull();
-    // 其他块的提示不受影响
-    expect(screen.getByText(NOTE_HINT_QUESTIONS.highlights)).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("paper-field.note-hints")!).summary).toBe(true);
-    unmount();
-
-    useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
-    renderStage();
-    expect(screen.queryByText(NOTE_HINT_QUESTIONS.summary)).toBeNull();
-    expect(screen.getByText(NOTE_HINT_QUESTIONS.highlights)).toBeInTheDocument();
+    expect(screen.getByLabelText("总结内容")).toHaveAttribute("placeholder", NOTE_HINT_QUESTIONS.summary);
   });
 
   it("有内容或有草稿的块不显示提示", () => {
@@ -785,13 +728,6 @@ describe("ReadingStage · 面包屑直达「移动到其他领域」", () => {
     fireEvent.click(crumb);
     expect(openDialog).toHaveBeenCalledWith("move-paper", "p1");
   });
-
-  it("面包屑仍显示「论文详情 / 领域名」的层级文字", () => {
-    useField.setState({ mode: "field", paper: paper({}) });
-    renderStage();
-    const crumb = screen.getByText("论文详情").closest(".ef-toolbar-crumb")!;
-    expect(crumb.textContent).toContain("多模态");
-  });
 });
 
 describe("ReadingStage · 拖入 PDF 关联（浏览器态降级）", () => {
@@ -817,13 +753,11 @@ describe("ReadingStage · 拖入 PDF 关联（浏览器态降级）", () => {
 });
 
 describe("ReadingStage · 空领域第一步引导", () => {
-  it("空领域显示三步引导与「导入 PDF…」，点击打开添加论文对话框", () => {
+  it("空领域给出「导入 PDF…」，点击打开添加论文对话框", () => {
     const openDialog = vi.fn();
     useField.setState({ mode: "field", paper: null, search: "", selectedDomainId: "d1", openDialog });
     renderStage();
     expect(screen.getByText("从第一篇论文开始")).toBeInTheDocument();
-    expect(screen.getByText("导入 PDF")).toBeInTheDocument();
-    expect(screen.getByText("写五块笔记")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "导入 PDF…" }));
     expect(openDialog).toHaveBeenCalledWith("paper");
   });
@@ -879,7 +813,6 @@ describe("ReadingStage · 复读记录（已读论文）", () => {
   it("记录一次复读（可带备注）：计数与备注列表更新、给提示，可清除", () => {
     useField.setState({ mode: "field", paper: readPaper() });
     renderStage();
-    expect(screen.getByText(/尚未记录复读/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("复读备注"), { target: { value: "第二遍看消融" } });
     fireEvent.click(screen.getByRole("button", { name: "记录一次复读" }));
@@ -888,7 +821,6 @@ describe("ReadingStage · 复读记录（已读论文）", () => {
     expect(useField.getState().flash?.text).toContain("已记录一次复读并保存备注");
 
     fireEvent.click(screen.getByRole("button", { name: "清除" }));
-    expect(screen.getByText(/尚未记录复读/)).toBeInTheDocument();
     expect(listReReads("p1")).toEqual([]);
   });
 });
@@ -1043,7 +975,6 @@ describe("ReadingStage · 起草笔记的块级控制", () => {
     });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "起草阅读笔记…" }));
-    expect(screen.getByText(/选择要起草的笔记块/)).toBeInTheDocument();
     // 只补空白块：跳过已有内容的总结。
     fireEvent.click(screen.getByRole("button", { name: "只补空白块" }));
     expect(runDraftNotes).toHaveBeenLastCalledWith("p1", false, expect.objectContaining({
@@ -1181,7 +1112,6 @@ describe("ReadingStage · 溯源徽章点开字段详情", () => {
     expect(pop.textContent).toContain("来源：数据库 · Crossref");
     expect(pop.textContent).toContain("0.87");
     expect(pop.textContent).toContain("2024.06.01");
-    expect(pop.textContent).toContain("暂未保存历史记录");
     // 再点收起。
     fireEvent.click(badge);
     expect(screen.queryByRole("dialog", { name: "摘要来源详情" })).toBeNull();
@@ -1278,13 +1208,12 @@ describe("ReadingStage · 著录缓存可见与强制重查", () => {
       runRefreshLinks,
     });
     renderStage();
-    const row = screen.getByText(/文献库结果本地缓存约一天/);
-    expect(row.textContent).toContain("本会话上次查询");
+    expect(screen.getByText(/上次查询/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "跳过缓存，立即重查" }));
     await waitFor(() => expect(runRefreshLinks).toHaveBeenCalledWith("p1"));
   });
 
-  it("本会话没查过时标注「还没有查询过」；落空原因来自查询通知", () => {
+  it("本会话没查过时不写上次查询；落空原因来自查询通知", () => {
     const runRefreshLinks = vi.fn(async () => undefined);
     useField.setState({
       mode: "field",
@@ -1294,7 +1223,6 @@ describe("ReadingStage · 著录缓存可见与强制重查", () => {
       lookupHint: { paperId: "p1", notices: [{ source: "arxiv", code: "no_match", message: "arXiv 没有匹配的条目" }] },
     });
     renderStage();
-    expect(screen.getByText(/本会话还没有查询过/)).toBeInTheDocument();
     // 落空原因同时出现在 AI 助手区的查询提示与缓存行（同一数据源，两处引用）。
     expect(screen.getAllByText("arXiv 没有匹配的条目").length).toBeGreaterThanOrEqual(1);
   });
@@ -1321,7 +1249,6 @@ describe("ReadingStage · 未配置 AI 的「粘贴 Key 即测」引导卡", () 
     const saveLlmSettings = vi.fn(async (_input: import("../lib/settings").LlmSaveInput) => undefined);
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", saveLlmSettings });
     renderStage();
-    expect(screen.getByText(/粘贴 Key 即测/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("选择 AI 服务"), { target: { value: "deepseek" } });
     fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-test-123" } });
     fireEvent.click(screen.getByRole("button", { name: "保存并测试" }));
@@ -1349,25 +1276,6 @@ describe("ReadingStage · 未配置 AI 的「粘贴 Key 即测」引导卡", () 
     };
     useField.setState({ settings: configured });
     renderStage();
-    expect(screen.queryByText(/粘贴 Key 即测/)).toBeNull();
-  });
-});
-
-describe("ReadingStage · AI 助手菜单标注影响与耗时", () => {
-  it("三个动作各带一行说明：改什么 + 是否用 Key + 大致耗时", () => {
-    const settings = {
-      version: 2 as const,
-      usage: {},
-      providers: [
-        { id: "a", presetId: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", enabled: true, hasKey: true, requiresKey: true },
-      ],
-    };
-    useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", settings });
-    renderStage();
-    const zone = document.querySelector(".ef-ai-buttons")!;
-    expect(zone.textContent).toContain("补标题、作者、标识符等著录 · 不用 Key · 大致几秒");
-    expect(zone.textContent).toContain("文献库优先、模型只补空 · 用 Key · 大致几秒到一分钟");
-    expect(zone.textContent).toContain("按所选块起草草稿 · 用 Key · 大致十几秒到两分钟（视全文长度）");
   });
 });
 

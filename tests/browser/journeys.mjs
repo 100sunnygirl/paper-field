@@ -30,7 +30,7 @@ function paperList(page) {
 async function readingShell(page) {
   await openWorkstation(page);
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "阅读", exact: true }).waitFor();
-  await page.locator("header.ef-dock").filter({ hasText: "论文阅读工作台" }).waitFor();
+  await page.locator("header.ef-dock").filter({ hasText: "PAPER FIELD" }).waitFor();
   await page.getByRole("button", { name: /切换研究领域：多模态/ }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*1\s*\/\s*4/ }).waitFor();
   await statusStrip(page).filter({ hasText: "队列空闲" }).waitFor();
@@ -108,10 +108,23 @@ async function markReadingStatus(page) {
   await select.selectOption({ label: "已读" });
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
+  // 复读区出现（#59 去掉了「文库记录」小字，持久化由下面的重载检查证明）。
+  await page.getByRole("textbox", { name: "复读备注" }).waitFor();
+  const rereadNote = "二刷验证消融实验";
+  await page.getByRole("textbox", { name: "复读备注" }).fill(rereadNote);
+  await page.getByRole("button", { name: "记录一次复读" }).click();
+  await page.getByRole("status").filter({ hasText: "已记录一次复读并保存备注。" }).waitFor();
+  await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
+  // 等 sql.js 80ms 节流落盘进 IndexedDB 后重载页面，验证复读记录从 SQLite 恢复（而非仅内存态）。
+  await page.waitForTimeout(300);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("navigation", { name: "主导航" }).waitFor({ timeout: 45000 });
   await clickMode(page, "归档");
   await page.getByRole("heading", { name: "归档", exact: true }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
 }
 
 async function systemSettings(page) {
@@ -213,11 +226,42 @@ async function readingHolds(page, capture) {
   const restore = page.getByRole("button", { name: "恢复", exact: true });
   await restore.waitFor();
   if (await restore.isEnabled()) throw new Error("browser preview left restore enabled");
-  await page.getByText("浏览器预览不能备份 / 恢复").waitFor();
+  await page.getByRole("button", { name: "备份", exact: true }).and(page.getByTitle("浏览器预览不能备份 / 恢复")).waitFor();
   if (await page.getByRole("dialog", { name: "恢复前的文献" }).count()) {
     throw new Error("browser restore opened a title diff");
   }
   await capture("restore");
+}
+
+/** 设置 → 数据导出 → 结构化 JSON：浏览器预览原样下载一个 .json，内容可直接解析、文本不经 Markdown 转义。 */
+async function exportJson(page, capture) {
+  await openWorkstation(page);
+  await clickMode(page, "设置");
+  const card = page.locator("#settings-export");
+  await card.scrollIntoViewIfNeeded();
+  await card.getByLabel("导出格式").selectOption("json");
+  await capture("format");
+  const downloading = page.waitForEvent("download");
+  await card.getByRole("button", { name: /^导出/ }).click();
+  const download = await downloading;
+  const name = download.suggestedFilename();
+  if (!/^paper-field-export-\d{8}-\d{6}\.json$/.test(name)) {
+    throw new Error(`expected a paper-field-export-*.json download, got ${name}`);
+  }
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(Buffer.from(chunk));
+  const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (data.format !== "paper-field-library" || data.formatVersion !== 1) {
+    throw new Error(`unexpected export header: ${JSON.stringify({ format: data.format, formatVersion: data.formatVersion })}`);
+  }
+  const titles = data.papers.map((paper) => paper.titleZh ?? paper.title);
+  for (const title of [LLAVA_TITLE, CLIP_TITLE]) {
+    if (!titles.includes(title)) throw new Error(`JSON export is missing ${title}: ${titles.join(", ")}`);
+  }
+  const llava = data.papers.find((paper) => paper.titleZh === LLAVA_TITLE);
+  if (llava.readingStatus !== "read" || !llava.readAt || !llava.notes?.summary?.content) {
+    throw new Error("JSON export dropped the read status, read time, or notes of the read paper");
+  }
 }
 
 export const journeys = [
@@ -244,8 +288,8 @@ export const journeys = [
   },
   {
     name: "mark-reading-status",
-    entry: "阅读 → 资料栏 → 修改阅读状态",
-    proves: "改为已读后状态栏计数增加，论文进入归档",
+    entry: "阅读 → 资料栏 → 修改阅读状态 → 记录复读",
+    proves: "改为已读后状态栏计数增加、复读记录入 SQLite 重载不丢，论文进入归档",
     sources: ["src/components/Dossier.tsx", "src/components/FieldView.tsx", "src/store.ts"],
     run: markReadingStatus,
   },
@@ -262,5 +306,12 @@ export const journeys = [
     proves: "认领标题、空笔记、移动领域、撤销已读、起草清单和浏览器内禁用恢复",
     sources: ["src/components/Dossier.tsx", "src/components/Dialogs.tsx", "src/components/SystemView.tsx", "src/store.ts"],
     run: readingHolds,
+  },
+  {
+    name: "export-json",
+    entry: "主导航 → 设置 → 数据导出 → 结构化 JSON",
+    proves: "导出一个可直接解析的 .json，含阅读状态、已读时间与笔记",
+    sources: ["src/lib/export.ts", "src/components/SystemView.tsx", "src/store.ts"],
+    run: exportJson,
   },
 ];

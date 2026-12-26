@@ -84,6 +84,11 @@ export function recordReRead(paperId: string, note?: string, now: Date = new Dat
   return store[paperId] ?? [];
 }
 
+/** 读取旧版 localStorage 中的全部复读记录（供 v7 首次启动幂等迁入 SQLite，不删除原键）。 */
+export function readAllLegacyReReads(): Record<string, ReReadRecord[]> {
+  return load();
+}
+
 /** 清除这篇论文的复读记录。 */
 export function clearReReads(paperId: string): void {
   if (!paperId) return;

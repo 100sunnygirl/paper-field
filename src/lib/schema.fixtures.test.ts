@@ -170,6 +170,7 @@ describe("旧版本文库迁移到当前版本", () => {
       await engine.execute("DELETE FROM papers WHERE id = 'p-read'");
       expect(await rows(engine, "SELECT id FROM notes WHERE paper_id = 'p-read'")).toEqual([]);
       expect(await rows(engine, "SELECT paper_id FROM paper_parse WHERE paper_id = 'p-read'")).toEqual([]);
+      expect(await rows(engine, "SELECT id FROM paper_rereads WHERE paper_id = 'p-read'")).toEqual([]);
 
       await engine.execute("DELETE FROM domains WHERE id = 'd-nlp'");
       expect(await rows(engine, "SELECT id FROM papers")).toEqual([]);

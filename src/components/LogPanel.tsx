@@ -138,13 +138,12 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
     >
       <header className="ef-block-head">
         <h3>运行日志</h3>
-        <p>最近 {all.length} 条本机运行记录（错误与警告通知自动入列）。日志只保存在本机，用于排查问题。</p>
       </header>
       <div className="ef-log-filters">
         <input
           type="search"
           value={keyword}
-          placeholder="关键词筛选（消息 / 详情 / 模块）"
+          placeholder="筛选日志"
           aria-label="日志关键词筛选"
           onChange={(e) => setKeyword(e.target.value)}
           onKeyDown={(e) => {
@@ -211,7 +210,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
             </div>
           ))
         ) : (
-          <p className="ef-log-empty">{q || scope !== "all" || filter !== "all" ? "没有符合筛选条件的日志。" : "暂无日志。"}</p>
+          <p className="ef-log-empty">{q || scope !== "all" || filter !== "all" ? "没有符合条件的日志" : "暂无日志"}</p>
         )}
       </div>
     </article>

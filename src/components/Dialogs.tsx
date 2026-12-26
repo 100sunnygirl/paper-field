@@ -411,10 +411,6 @@ export function PaperDialog() {
         </>
       }
     >
-      <p>
-        选择本机 PDF，或一个目录中的全部 PDF（只读所选目录本身，不进入子目录）。加入后先在下方清单里勾选，排除不是论文的
-        PDF，再完成导入。文件名会先当作标题，导入后立即交给 MinerU 解析。没有 PDF 时也可手动添加论文。
-      </p>
       {/* 目标领域常驻可见可改：从 INTAKE 发起导入也能看清要导入哪、就地下拉更换或新建。 */}
       <ImportTarget />
       {isTauri() ? (
@@ -439,7 +435,7 @@ export function PaperDialog() {
           </Button>
         </div>
       ) : (
-        <p>浏览器预览不能读取本机 PDF，仍可手动添加论文。完整导入请在桌面应用中进行。</p>
+        <p>浏览器预览不能读取本机 PDF</p>
       )}
       {isTauri() && manualOpen ? (
         <ManualPaperForm primary={fresh.length === 0} onCreated={() => setManualOpen(false)} />
@@ -467,7 +463,7 @@ export function PaperDialog() {
         <>
           <div className="ef-import-review-bar">
             <span>
-              共 {checkable.length} 个待选，已勾选 {checkedCount} 个；取消勾选可在导入前排除非论文 PDF。
+              已勾选 {checkedCount} / {checkable.length}
             </span>
             <span className="ef-import-review-actions">
               {domains.length > 1 ? (
@@ -533,8 +529,8 @@ export function PaperDialog() {
                 {effectiveProvider
                   ? `本批解析源：${providerLabel(effectiveProvider)}`
                   : mineru.configured
-                    ? "解析源当前探测未通过，可选「只入库」稍后再解析"
-                    : "尚未配置解析源，可选「只入库」稍后再解析"}
+                    ? "解析源探测未通过"
+                    : "尚未配置解析源"}
               </span>
             </div>
           ) : null}
@@ -673,12 +669,12 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
 
   return (
     <div className="ef-manual-paper pf-enter">
-      <Field label="粘贴链接 / 标识符 / BibTeX（自动识别）">
+      <Field label="链接 / 标识符 / BibTeX">
         <textarea
           value={pasted}
           onChange={(e) => applyPasted(e.target.value)}
           onBlur={() => void lookupOnBlur()}
-          placeholder="粘贴 arXiv 链接、DOI、doi.org/arXiv.org 地址或整段 BibTeX，自动拆到下方字段"
+          placeholder="arXiv、DOI 或 BibTeX"
           className="ef-paste-box"
           aria-describedby={parsed ? "ef-paste-recognized" : undefined}
         />
@@ -691,10 +687,9 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
             : parsed.kind === "arxiv"
               ? `arXiv ${parsed.arxivId}`
               : `DOI ${parsed.doi}`}
-          {parsed.kind !== "bibtex" ? "，已填入下方字段；失焦可先查一次著录。" : "，已填入下方字段。"}
         </p>
       ) : pasted.trim() ? (
-        <p className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX，可直接在下方手填。</p>
+        <p className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
       ) : null}
       {lookupBusy ? <p className="ef-paste-recognized">正在查询文献库…</p> : null}
       {found ? (
@@ -720,7 +715,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
           ) : null}
         </p>
       ) : lookupMissed ? (
-        <p className="ef-paste-recognized">文献库这次没查到；创建论文后仍会自动查询并补全著录。</p>
+        <p className="ef-paste-recognized">文献库没有查到</p>
       ) : null}
       <Field label="标题（必填）">
         <input
@@ -737,7 +732,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
         <input value={doi} onChange={(e) => setDoi(e.target.value)} placeholder="10.1038/…" />
       </Field>
       {isTauri() ? (
-        <Field label="本地 PDF（可选）">
+        <Field label="本地 PDF">
           <div className="ef-import-actions is-inline">
             <Button type="button" size="sm" onClick={() => void pickPdf()} disabled={busy}>
               <Icon name="file" />
@@ -758,7 +753,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
           disabled={busy}
           onClick={() => {
             if (!title.trim()) {
-              setError("标题必填。没有 PDF 也可以先建条目，之后可通过「编辑论文信息」补充。");
+              setError("标题必填。");
               return;
             }
             setError(null);
@@ -948,7 +943,6 @@ export function DomainDialog() {
                     ))}
                 </select>
               </Field>
-              <p className="ef-field-hint">论文与笔记将完整移入目标领域，然后删除这个空领域。</p>
             </div>
           )}
         </div>
@@ -964,7 +958,7 @@ export function DomainDialog() {
           </Field>
           {!editing ? (
             <div className="ef-domain-templates" role="group" aria-label="示例模板">
-              <span className="ef-domain-templates-label">示例模板，一键套用：</span>
+              <span className="ef-domain-templates-label">模板</span>
               {DOMAIN_TEMPLATES.map((template) => (
                 <button
                   key={template.id}
@@ -980,22 +974,21 @@ export function DomainDialog() {
               ))}
             </div>
           ) : null}
-          <Field label="短码（可选）">
-            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="留空自动生成，如 MM-03" />
+          <Field label="短码">
+            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="MM-03" />
           </Field>
-          <Field label="简介（可选）">
+          <Field label="简介">
             <textarea value={summary} onChange={(e) => setSummary(e.target.value)} />
           </Field>
-          <Field label="关键问题（可选）">
+          <Field label="关键问题">
             <input
               value={keyQuestion}
               onChange={(e) => setKeyQuestion(e.target.value)}
               placeholder="这个领域最想回答的一个问题"
             />
-            <small className="ef-field-hint">进入领域时会显示为一句提示，提醒自己为什么读这些论文。</small>
           </Field>
           <div className="ef-field">
-            <span>强调色（可选）</span>
+            <span>强调色</span>
             <div className="ef-domain-swatches" role="radiogroup" aria-label="领域强调色">
               <button
                 type="button"
@@ -1021,7 +1014,6 @@ export function DomainDialog() {
                 />
               ))}
             </div>
-            <small className="ef-field-hint">领域头进度条与领域条会用这个颜色归组；不选则用默认墨色。</small>
           </div>
         </>
       )}
@@ -1304,15 +1296,7 @@ export function DomainPickerDialog() {
         )
       }
     >
-      <p>
-        {moving
-          ? "选择这篇论文要进入的领域。"
-          : movingChecked
-            ? `把选中的 ${dialogPaperIds.length} 篇论文移入哪个领域？`
-            : ordering
-              ? "用 ↑↓ 调整领域顺序，常用领域放前面；每次调整即时保存（⌘1-9 跟随新顺序）。"
-              : "选择要查看的研究领域。"}
-      </p>
+      {movingChecked ? <p>已选 {dialogPaperIds.length} 篇</p> : null}
       {moving && !ordering ? (
         <div className="ef-move-follow" role="group" aria-label="移动后的去向">
           <span className="ef-move-follow-label">移动后</span>
@@ -1392,9 +1376,6 @@ export function DomainPickerDialog() {
           aria-label="搜索领域"
           aria-keyshortcuts="ArrowUp ArrowDown Enter"
         />
-        <small className="ef-domain-filter-hint" aria-hidden="true">
-          ↑↓ 选择 · Enter 确认
-        </small>
       </div>
       <div className="ef-domain-options" ref={listRef} role="list" aria-label="领域列表">
         {filtered.map((domain, index) => (
@@ -1658,7 +1639,7 @@ export function TagCheckedPapersDialog() {
       }
     >
       <p>
-        将作用于选中的 <strong>{checkedPaperIds.length}</strong> 篇论文。标签写入后按「手动」来源保护，AI 补全不会覆盖。
+        已选 <strong>{checkedPaperIds.length}</strong> 篇论文
       </p>
       <div className="ef-tag-batch-row">
         <input
@@ -1670,14 +1651,14 @@ export function TagCheckedPapersDialog() {
               void add();
             }
           }}
-          placeholder="新标签，逗号分隔，如：benchmark, 综述"
+          placeholder="benchmark, 综述"
           aria-label="要添加的标签"
           disabled={busy}
         />
       </div>
       {existing.length ? (
         <div className="ef-tag-batch-existing">
-          <span className="ef-tag-batch-hint">这批论文已有的标签（点 × 从全部选中论文移除）：</span>
+          <span className="ef-tag-batch-hint">已有标签</span>
           <ul>
             {existing.map((item) => (
               <li key={item.tag}>
@@ -1699,7 +1680,7 @@ export function TagCheckedPapersDialog() {
           </ul>
         </div>
       ) : (
-        <p className="ef-tag-batch-hint">这批论文还没有标签。</p>
+        <p className="ef-tag-batch-hint">还没有标签</p>
       )}
       {error ? <p className="ef-error">{error}</p> : null}
     </Dialog>
@@ -1884,7 +1865,7 @@ export function ExportCheckedDialog() {
       }
     >
       <p>
-        只导出勾选的 <strong>{ids.length}</strong> 篇论文；勾选集可能跨领域，桌面端选择目标文件夹后写入，浏览器预览下载单个文件。
+        已选 <strong>{ids.length}</strong> 篇论文
       </p>
       <Field label="导出格式">
         <select
@@ -1893,14 +1874,13 @@ export function ExportCheckedDialog() {
           onChange={(e) => setFormat(e.target.value as ExportFormat)}
           disabled={busy}
         >
-          <option value="merged">合并 Markdown（单文件，含所选内容）</option>
-          <option value="bibtex">BibTeX 书目（仅著录信息）</option>
-          <option value="folders">按领域分文件夹（每篇一个 Markdown）</option>
+          <option value="merged">单文件 Markdown</option>
+          <option value="json">结构化 JSON</option>
+          <option value="bibtex">BibTeX</option>
+          <option value="folders">Markdown 文件夹</option>
         </select>
       </Field>
-      {format === "bibtex" ? (
-        <p className="ef-save-rules">BibTeX 只含著录信息（标题 / 作者 / 年份 / 出处 / DOI 等），不含笔记与全文。</p>
-      ) : (
+      {format === "bibtex" ? null : (
         <fieldset className="ef-export-content">
           <legend>导出内容</legend>
           <label>
@@ -1928,11 +1908,10 @@ export function ExportCheckedDialog() {
               onChange={(e) => setInclude((cur) => ({ ...cur, parsedText: e.target.checked }))}
               disabled={busy}
             />
-            解析全文（可能很长）
+            解析全文
           </label>
         </fieldset>
       )}
-      <p className="ef-save-rules">导出立即执行，只读不改动库内数据；密钥与令牌永不写入导出文件。</p>
     </Dialog>
   );
 }
@@ -2014,8 +1993,7 @@ export function ConfirmRetryFailedDialog() {
       ) : (
         <>
           <p>
-            将影响 <strong>{targets.length}</strong> 篇（解析失败 {failedCount} 篇 · 尚未提交 {pendingCount} 篇），覆盖全部领域——
-            不只是当前筛选结果。会重置这些论文的解析状态并按回退顺序重新提交给 MinerU。
+            将影响 <strong>{targets.length}</strong> 篇（解析失败 {failedCount} 篇 · 尚未提交 {pendingCount} 篇），覆盖全部领域
           </p>
           <ul className="ef-retry-list">
             {targets.map((row) => (
@@ -2123,7 +2101,6 @@ export function ConfirmNotesDialog() {
         </>
       }
     >
-      <p>你已经修改过笔记，AI 不会静默覆盖。逐块勾选允许替换的笔记块；未勾选的块保留你的内容，起草期间你再改的块也仍会保留。</p>
       <ul className="ef-confirm-list">
         {rows.map((row) => (
           <li key={row.key} className={row.userEdited ? "is-manual" : ""}>
@@ -2139,7 +2116,7 @@ export function ConfirmNotesDialog() {
         ))}
       </ul>
       <p className="ef-confirm-hint">
-        已勾选 {checked.size} / {rows.length} 块。
+        已勾选 {checked.size} / {rows.length} 块
         <Button type="button" size="sm" variant="text" onClick={() => setChecked(new Set())}>
           全部保留
         </Button>
@@ -2235,18 +2212,15 @@ export function ConfirmReparseDialog() {
         <strong>{paper?.titleZh || paper?.title}</strong>
       </p>
       <p>
-        重新解析是<b>重新提交</b>，不是续跑旧任务：本轮解析进度会作废，
-        {providerChoice === "auto" ? (
-          <>
-            按回退顺序重新选源提交（当前将用：
-            <b>{effectiveProvider ? providerLabel(effectiveProvider) : "自动选择（按回退顺序探测）"}</b>
-            {mineru.order.length > 1 && !effectiveProvider ? "，全部不可用时提示失败" : ""}）。
-          </>
-        ) : (
-          <>
-            本轮指定用 <b>{providerLabel(providerChoice)}</b> 提交（一次性覆盖，不改全局默认；失败不自动回退）。
-          </>
-        )}
+        本轮解析进度会作废，将用{" "}
+        <b>
+          {providerChoice !== "auto"
+            ? providerLabel(providerChoice)
+            : effectiveProvider
+              ? providerLabel(effectiveProvider)
+              : "自动选择的解析源"}
+        </b>{" "}
+        重新提交。
       </p>
       {/* 单篇参数面板：临时换源 / 缩页码范围，长论文可先解析前 20 页试效果。 */}
       <div className="ef-reparse-params" role="group" aria-label="单篇解析参数（只作用本轮）">
@@ -2264,7 +2238,7 @@ export function ConfirmReparseDialog() {
           </select>
         </label>
         <label>
-          <span>页码范围（留空用全局「{mineru.pageRange || "all"}」）</span>
+          <span>页码范围</span>
           <input
             aria-label="单篇页码范围"
             value={pageRangeChoice}
@@ -2272,16 +2246,11 @@ export function ConfirmReparseDialog() {
             onChange={(e) => setPageRangeChoice(e.target.value)}
           />
         </label>
-        <p className="ef-advanced-hint">
-          模型版本 / 语言 / 公式表格开关是官方 API 的全局设置，本轮沿用；页码范围写法如 1-3,5 或 all。
-          页码范围覆盖暂只在官方 API 提交时生效（本地 / SSH 的范围由取回端按全局设置截取）。
-        </p>
       </div>
       {stats ? (
         <p>
-          当前已有全文：约 {stats.chars.toLocaleString("zh-Hans-CN")} 字 · {stats.sections} 个小节
-          {paper?.mineruProvider ? ` · 解析源 ${providerLabel(paper.mineruProvider)}` : ""}。
-          重解析期间这份全文继续可见；新结果完成后会给出两版对照，由你决定采用哪一版；解析失败时旧版保持不动。
+          当前全文约 {stats.chars.toLocaleString("zh-Hans-CN")} 字 · {stats.sections} 个小节
+          {paper?.mineruProvider ? ` · 解析源 ${providerLabel(paper.mineruProvider)}` : ""}
         </p>
       ) : null}
       {(() => {
@@ -2308,7 +2277,7 @@ export function ConfirmReparseDialog() {
         );
       })()}
       <p>
-        官方 API 按提交计页：重新解析可能再次计入当日 1000 页额度。担心丢内容可先「导出全文」留存。
+        官方 API 会再次计入当日页数额度。
       </p>
     </Dialog>
   );
@@ -2426,10 +2395,6 @@ export function ConfirmMetaDialog() {
         </>
       }
     >
-      <p>
-        你已经手动修改过论文信息，AI 不会静默覆盖。文献库查到的值优先，模型只补仍空的字段，
-        也不会替换文献库的值。「保留我的修改」只补全空白字段；勾选的字段才允许被新结果替换，未勾选的一律保留。
-      </p>
       {rows.length ? (
         <>
           <ul className="ef-confirm-list">
@@ -2444,7 +2409,7 @@ export function ConfirmMetaDialog() {
             ))}
           </ul>
           <p className="ef-confirm-hint">
-            已勾选 {checked.size} / {rows.length} 项（默认全部保留）。
+            已勾选 {checked.size} / {rows.length} 项
             <Button type="button" size="sm" variant="text" onClick={() => setChecked(new Set(rows.map((row) => row.key)))}>
               全选
             </Button>
@@ -2454,7 +2419,7 @@ export function ConfirmMetaDialog() {
           </p>
         </>
       ) : (
-        <p className="ef-confirm-hint">这篇论文没有记录到具体的手动字段，「按勾选覆盖」将按整批覆盖语义执行。</p>
+        <p className="ef-confirm-hint">没有可逐项选择的字段，覆盖将作用于全部字段</p>
       )}
     </Dialog>
   );
@@ -2763,14 +2728,8 @@ function MetaEditor({
             <Icon name="file" />
             {attaching ? "处理中…" : paper.pdfPath ? "替换 PDF 文件…" : "关联 PDF 文件…"}
           </Button>
-          {/* 文件找不到了？同一个按钮就是重新定位入口：换一份文件重新关联。 */}
-          {paper.pdfPath ? (
-            <span className="ef-crew-paste-hint">文件缺失时可点「替换 PDF 文件…」重新定位。</span>
-          ) : null}
         </div>
-      ) : (
-        <p className="ef-crew-paste-hint">浏览器预览不能读取本机 PDF；可在桌面应用中关联，或把文件拖进正文舞台。</p>
-      )}
+      ) : null}
       {attachError ? <p className="ef-error ef-field-error">{attachError}</p> : null}
       <Field label="公开 PDF 链接">
         <input value={draft.pdfUrl} onChange={(e) => edit("pdfUrl", e.target.value)} />
@@ -2951,7 +2910,6 @@ function CrewEditor({
               </Button>
             </div>
             {pasteError ? <p className="ef-error">{pasteError}</p> : null}
-            <p className="ef-crew-paste-hint">拆分会替换下方作者列表；含逗号的姓名（如 Smith, J.）拆分后请逐项校对。</p>
           </div>
         ) : (
           <Button

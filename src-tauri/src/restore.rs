@@ -38,7 +38,7 @@ use crate::app_config_dir;
 use crate::backup::{safe_entry_name, MANIFEST};
 use crate::secrets::scrub_json_secrets;
 
-pub const SCHEMA_VERSION: i64 = 6; // keep in sync with src/lib/schema.ts:9
+pub const SCHEMA_VERSION: i64 = 7; // keep in sync with src/lib/schema.ts:9
 const MARKER: &str = ".restore-in-progress";
 const STAGING: &str = ".restore-staging";
 const DB: &str = "paper-field.db";
@@ -176,7 +176,7 @@ fn done_marker(dir: &Path) -> bool {
 }
 
 /// A marker that still needs handling (even an unreadable one); `Done` does not.
-fn pending_marker(dir: &Path) -> bool {
+pub(crate) fn pending_marker(dir: &Path) -> bool {
     dir.join(MARKER).exists() && !done_marker(dir)
 }
 

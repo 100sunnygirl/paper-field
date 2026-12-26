@@ -69,7 +69,7 @@ export function ImportTarget() {
       </button>
       {open ? (
         <div className="ef-import-target-menu" role="group" aria-label="选择导入目标领域">
-          {domains.length === 0 ? <p className="ef-import-target-empty">还没有领域，先在下面新建一个。</p> : null}
+          {domains.length === 0 ? <p className="ef-import-target-empty">还没有领域</p> : null}
           {domains.map((domain) => (
             <button
               key={domain.id}
@@ -89,7 +89,7 @@ export function ImportTarget() {
             <input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="新建领域名称，如「具身智能」"
+              placeholder="新建领域"
               aria-label="新建领域名称"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {

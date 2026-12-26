@@ -229,14 +229,14 @@ function JobsPanelBody() {
         {view.batch ? <BatchCard batch={view.batch} onJump={jump} /> : null}
         {view.waitingBatches.count ? (
           <p className="ef-jobs-note">
-            另有 {view.waitingBatches.count} 个批次（{view.waitingBatches.papers} 篇）在后面排队，当前批次结束后依次开始。
+            另有 {view.waitingBatches.count} 个批次（{view.waitingBatches.papers} 篇）排队
           </p>
         ) : null}
 
         <section className="ef-jobs-section" aria-label="进行中的作业">
           <h3 className="ef-jobs-sub">
             进行中
-            <span className="ef-count mono">{pad2(view.active.length)}</span>
+            <span className="ef-count mono">{view.active.length}</span>
           </h3>
           {view.active.length ? (
             view.active.map((job, index) => (
@@ -252,7 +252,6 @@ function JobsPanelBody() {
           ) : (
             <div className="ef-jobs-idle">
               <strong>{view.queue.length ? "正在准备下一篇" : "队列空闲"}</strong>
-              <p>导入 PDF、重新解析或运行 AI 助手后，每一步的进度都会显示在这里。</p>
             </div>
           )}
         </section>
@@ -284,7 +283,6 @@ function JournalSection() {
   useSyncExternalStore(subscribeActivity, getActivity);
   const entries = listJobBatches(7);
   if (!entries.length) return null;
-  const interrupted = entries.some((entry) => entry.state === "interrupted");
 
   async function exportJournal() {
     const name = `paper-field-jobs-${exportStamp(new Date())}.txt`;
@@ -321,14 +319,8 @@ function JournalSection() {
     <section className="ef-jobs-section" aria-label="本机批次记录">
       <h3 className="ef-jobs-sub">
         本机批次记录
-        <span className="ef-count mono">{pad2(entries.length)}</span>
+        <span className="ef-count mono">{entries.length}</span>
       </h3>
-      <p className="ef-jobs-note">最近 7 天的批次（含重启前的会话），存在本机、不随备份走；逐篇明细见「最近结束」。</p>
-      {interrupted ? (
-        <p className="ef-jobs-note">
-          「应用退出中断」的批次：远端任务可能仍在解析，本机续跑时同源恢复或重新提交（与启动清扫口径一致）。
-        </p>
-      ) : null}
       <ol className="ef-journal">
         {entries.map((entry) => {
           const ok = Object.values(entry.results).filter((result) => result === "ok").length;
@@ -346,7 +338,12 @@ function JournalSection() {
                 {fail ? ` · 失败 ${fail}` : ""}
               </span>
               <span>用时 {elapsed}</span>
-              <span className={`ef-journal-state is-${entry.state}`}>{JOURNAL_STATE_LABELS[entry.state]}</span>
+              <span
+                className={`ef-journal-state is-${entry.state}`}
+                title={entry.state === "interrupted" ? "远端任务可能仍在解析" : undefined}
+              >
+                {JOURNAL_STATE_LABELS[entry.state]}
+              </span>
             </li>
           );
         })}
@@ -496,7 +493,6 @@ function BatchCard({
   return (
     <article className={`ef-batchcard is-${batch.state}`} aria-label={`${batch.label}批次`}>
       <header className="ef-batchcard-head">
-        <span className="ef-code">{batch.kind === "mineru" ? "MINERU" : "AI"}</span>
         <h3>{batch.label}批次</h3>
         <span className="ef-batchcard-state">{BATCH_STATE_LABELS[batch.state]}</span>
         <span className="ef-batchcard-num mono">
@@ -597,7 +593,7 @@ function BatchCard({
                     )}–${formatEta(batch.etaInfo?.highMs ?? batch.etaMs)}）`}
             </span>
           ) : (
-            <span>完成首篇后估算剩余时间</span>
+            null
           )
         ) : null}
       </p>
@@ -890,7 +886,7 @@ function QueueList({
     <section className="ef-jobs-section" aria-label="排队中的论文">
       <h3 className="ef-jobs-sub">
         排队
-        <span className="ef-count mono">{pad2(queue.length)}</span>
+        <span className="ef-count mono">{queue.length}</span>
       </h3>
       {queue.length > 1 ? (
         <div className="ef-queue-tools">
@@ -1005,7 +1001,7 @@ function QueueList({
           })}
         </ol>
       ) : (
-        <p className="ef-jobs-empty">没有符合条件的排队论文。</p>
+        <p className="ef-jobs-empty">没有符合条件的论文</p>
       )}
       {hidden > 0 || expanded || queue.length > 1 ? (
         <div className="ef-queue-foot">
@@ -1146,7 +1142,7 @@ function HistoryList({
     <section className="ef-jobs-section" aria-label="最近结束的作业">
       <h3 className="ef-jobs-sub">
         最近结束
-        <span className="ef-count mono">{pad2(visible.length)}</span>
+        <span className="ef-count mono">{visible.length}</span>
       </h3>
       {history.length ? (
         <div className="ef-hist-tools">
@@ -1276,10 +1272,10 @@ function HistoryList({
             ))}
           </ol>
         ) : (
-          <p className="ef-jobs-empty">没有符合条件的结束作业。</p>
+          <p className="ef-jobs-empty">没有符合条件的作业</p>
         )
       ) : (
-        <p className="ef-jobs-empty">还没有结束的作业。</p>
+        <p className="ef-jobs-empty">还没有结束的作业</p>
       )}
       {parseRetryIds.length > 1 || metaRetryIds.length > 1 ? (
         <div className="ef-hist-foot">

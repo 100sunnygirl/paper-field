@@ -34,12 +34,12 @@ describe("ConfirmRetryFailedDialog · 全部重试影响预览", () => {
     await waitFor(() => {
       const body = document.querySelector(".ef-dialog-body");
       expect(body?.textContent).toContain("将影响 2 篇（解析失败 1 篇 · 尚未提交 1 篇）");
-      expect(body?.textContent).toContain("不只是当前筛选结果");
+      expect(body?.textContent).toContain("覆盖全部领域");
     });
     expect(screen.getByText("失败那篇")).toBeInTheDocument();
     expect(screen.getByText("还没提交的那篇")).toBeInTheDocument();
     const summary = document.querySelector(".ef-dialog-body");
-    expect(summary?.textContent).toContain("不只是当前筛选结果");
+    expect(summary?.textContent).toContain("覆盖全部领域");
 
     fireEvent.click(screen.getByRole("button", { name: "重试这 2 篇" }));
     await waitFor(() => {

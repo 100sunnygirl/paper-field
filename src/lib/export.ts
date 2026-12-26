@@ -1,3 +1,4 @@
+import { SCHEMA_VERSION } from "./schema";
 import type { Domain, NoteKind, PaperDetail } from "./types";
 import { NOTE_LABELS, NOTE_DISPLAY_ORDER, noteSourceLabel } from "./types";
 import { isTauri } from "./util";
@@ -103,10 +104,24 @@ function paperMarkdown(paper: PaperDetail, include: ExportContentOptions = DEFAU
   const link = (value: string | null | undefined) =>
     value && /^https?:\/\/[^\s<>]+$/i.test(value.trim()) ? `<${value.trim()}>` : field(value);
 
+  const readingMetaLines = [
+    `- Status: ${inlineText(paper.readingStatus)}${paper.readAt ? ` (${inlineText(paper.readAt)})` : ""}`,
+    ...(paper.readingSince ? [`- Reading since: ${inlineText(paper.readingSince)}`] : []),
+    ...(paper.reReads?.length
+      ? [
+          `- Re-reads: ${paper.reReads.length}`,
+          ...paper.reReads.map(
+            (record, idx) =>
+              `  ${idx + 1}. ${inlineText(record.at)}${record.note ? ` — ${inlineText(record.note)}` : ""}`,
+          ),
+        ]
+      : []),
+  ].join("\n");
+
   return `# ${inlineText(paper.title)}
 
 ${paper.titleZh ? `> ${inlineText(paper.titleZh)}\n` : ""}
-- Status: ${inlineText(paper.readingStatus)}${paper.readAt ? ` (${inlineText(paper.readAt)})` : ""}
+${readingMetaLines}
 - Year: ${field(paper.year)}
 - Venue: ${field(paper.venue)}
 - DOI: ${field(paper.doi)}
@@ -272,9 +287,178 @@ export function buildMergedMarkdownExport(
   ];
 }
 
+// ---------- 无损结构化 JSON 导出（供脱离应用被任意脚本 / 工具直接读取） ----------
+
+export interface PaperFieldJsonExport {
+  format: "paper-field-library";
+  formatVersion: 1;
+  exportedAt: string;
+  schemaVersion: number;
+  include: ExportContentOptions;
+  domains: Array<{
+    id: string;
+    name: string;
+    code: string;
+    summary: string | null;
+    keyQuestion: string | null;
+    accent: string | null;
+    sortOrder: number;
+    createdAt: string;
+  }>;
+  papers: Array<{
+    id: string;
+    domainId: string;
+    domainName: string;
+    domainCode: string;
+    title: string;
+    titleZh: string | null;
+    abstract?: string;
+    year: number | null;
+    venue: string | null;
+    doi: string | null;
+    arxivId: string | null;
+    pdfFile: string | null;
+    pdfUrl: string | null;
+    codeUrl: string | null;
+    codeOpenSource: string;
+    projectPage: string | null;
+    tags: string[];
+    labs: Array<{ name: string; institution: string }>;
+    readingStatus: string;
+    readAt: string | null;
+    /** 第 7 版起：开始在读的时间与复读记录（之前只在本机缓存）。 */
+    readingSince: string | null;
+    reReads: Array<{ at: string; note: string | null }>;
+    authors: Array<{
+      name: string;
+      nameZh: string | null;
+      affiliation: string | null;
+      lab: string | null;
+      homepage: string | null;
+      orcid: string | null;
+      order: number;
+      isCorresponding: boolean;
+    }>;
+    notes?: Record<
+      NoteKind,
+      {
+        content: string;
+        source: string;
+        userEdited: boolean;
+        revisedAt: string | null;
+      }
+    >;
+    parsedMarkdown?: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
+/** 生成不经 Markdown 转义的无损结构化 JSON 文件（本机绝对路径仍只保留文库内 PDF 文件名）。 */
+export function buildJsonExport(
+  sections: Array<{ domain: Domain; papers: PaperDetail[] }>,
+  now: Date = new Date(),
+  include: ExportContentOptions = DEFAULT_EXPORT_CONTENT,
+): ExportFile[] {
+  const seenDomains = new Set<string>();
+  const domains: PaperFieldJsonExport["domains"] = [];
+  const papers: PaperFieldJsonExport["papers"] = [];
+
+  for (const section of sections) {
+    if (!section.papers.length) continue;
+    if (!seenDomains.has(section.domain.id)) {
+      seenDomains.add(section.domain.id);
+      domains.push({
+        id: section.domain.id,
+        name: section.domain.name,
+        code: section.domain.code,
+        summary: section.domain.summary ?? null,
+        keyQuestion: section.domain.keyQuestion ?? null,
+        accent: section.domain.accent ?? null,
+        sortOrder: section.domain.sortOrder,
+        createdAt: section.domain.createdAt,
+      });
+    }
+    for (const paper of section.papers) {
+      const notes = include.notes
+        ? (Object.fromEntries(
+            NOTE_DISPLAY_ORDER.map((kind) => {
+              const block = paper.notes[kind];
+              return [
+                kind,
+                {
+                  content: block?.content ?? "",
+                  source: block?.source ?? "manual",
+                  userEdited: Boolean(block?.userEdited),
+                  revisedAt: block?.revisedAt ?? null,
+                },
+              ];
+            }),
+          ) as NonNullable<PaperFieldJsonExport["papers"][number]["notes"]>)
+        : undefined;
+
+      papers.push({
+        id: paper.id,
+        domainId: paper.domainId,
+        domainName: section.domain.name,
+        domainCode: section.domain.code,
+        title: paper.title,
+        titleZh: paper.titleZh ?? null,
+        ...(include.abstract ? { abstract: paper.abstract } : {}),
+        year: paper.year ?? null,
+        venue: paper.venue ?? null,
+        doi: paper.doi ?? null,
+        arxivId: paper.arxivId ?? null,
+        pdfFile: paper.pdfPath ? fileBaseName(paper.pdfPath) : null,
+        pdfUrl: paper.pdfUrl ?? null,
+        codeUrl: paper.codeUrl ?? null,
+        codeOpenSource: paper.codeOpenSource,
+        projectPage: paper.projectPage ?? null,
+        tags: [...paper.tags],
+        labs: paper.labs.map((lab) => ({ name: lab.name, institution: lab.institution })),
+        readingStatus: paper.readingStatus,
+        readAt: paper.readAt ?? null,
+        readingSince: paper.readingSince ?? null,
+        reReads: (paper.reReads ?? []).map((r) => ({ at: r.at, note: r.note ?? null })),
+        authors: paper.authors.map((author) => ({
+          name: author.name,
+          nameZh: author.nameZh ?? null,
+          affiliation: author.affiliation ?? null,
+          lab: author.lab ?? null,
+          homepage: author.homepage ?? null,
+          orcid: author.orcid ?? null,
+          order: author.order,
+          isCorresponding: author.isCorresponding,
+        })),
+        ...(notes ? { notes } : {}),
+        ...(include.parsedText ? { parsedMarkdown: paper.parsedMarkdown } : {}),
+        createdAt: paper.createdAt,
+        updatedAt: paper.updatedAt,
+      });
+    }
+  }
+
+  const payload: PaperFieldJsonExport = {
+    format: "paper-field-library",
+    formatVersion: 1,
+    exportedAt: now.toISOString(),
+    schemaVersion: SCHEMA_VERSION,
+    include: { ...include },
+    domains,
+    papers,
+  };
+
+  return [
+    {
+      relativePath: `paper-field-export-${exportStamp(now)}.json`,
+      content: `${JSON.stringify(payload, null, 2)}\n`,
+    },
+  ];
+}
+
 /**
  * 统一写出：桌面端弹出系统目录对话框写入全部文件（多领域时按各自文件夹落盘）；
- * 浏览器预览没有目录对话框，降级为单个 .md 下载（文件之间用路径分隔行拼合）。
+ * 浏览器预览没有目录对话框：单个 JSON 原样下载，其余格式降级为单个 .md（文件之间用路径分隔行拼合）。
  * 取消返回的 Error 与既有 exportDomain 相同（EXPORT_CANCELLED），由调用方统一处理。
  */
 export async function writeExportFiles(files: ExportFile[], browserFilename: string): Promise<string> {
@@ -286,10 +470,13 @@ export async function writeExportFiles(files: ExportFile[], browserFilename: str
     return dir;
   }
 
-  const blob = new Blob(
-    [files.map((file) => `--- ${file.relativePath} ---\n${file.content}`).join("\n\n")],
-    { type: "text/markdown;charset=utf-8" },
-  );
+  const singleJson = files.length === 1 && files[0]!.relativePath.toLowerCase().endsWith(".json");
+  const blob = singleJson
+    ? new Blob([files[0]!.content], { type: "application/json;charset=utf-8" })
+    : new Blob(
+        [files.map((file) => `--- ${file.relativePath} ---\n${file.content}`).join("\n\n")],
+        { type: "text/markdown;charset=utf-8" },
+      );
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

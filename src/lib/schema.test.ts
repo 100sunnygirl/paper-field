@@ -1,7 +1,15 @@
 import initSqlJs from "sql.js";
-import { describe, expect, it } from "vitest";
-import { applySchema, NewerSchemaError, SqlJsEngine, type BatchStep, type SqlEngine } from "./engine";
-import { runMigrations, SCHEMA_VERSION, userVersion } from "./schema";
+import { describe, expect, it, vi } from "vitest";
+import {
+  applySchema,
+  MigrationGuardError,
+  NewerSchemaError,
+  SqlJsEngine,
+  type BatchStep,
+  type SqlEngine,
+} from "./engine";
+import { captureProtectedSnapshot } from "./migrationGuard";
+import { MIGRATIONS, runMigrations, SCHEMA_VERSION, userVersion, type MigrationDef } from "./schema";
 
 async function rawDb() {
   const SQL = await initSqlJs();
@@ -31,7 +39,7 @@ describe("迁移按版本原子提交", () => {
     expect(cols).toEqual([]);
 
     await runMigrations(engine, 5);
-    expect(await userVersion(engine)).toBe(6);
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
   });
 
   it("修复旧版非事务迁移在 DROP 与 RENAME 之间崩溃留下的库", async () => {
@@ -81,6 +89,196 @@ describe("迁移按版本原子提交", () => {
       { id: "a", src: "file", status: "pending" },
       { id: "b", src: "llm", status: "pending" },
     ]);
+  });
+});
+
+/** 在指定历史版本库里写入全套受保护论文资产（已读+手写笔记+同名共作者+解析全文、在读、手改元数据）。 */
+async function seedProtectedAssets(engine: SqlEngine): Promise<void> {
+  await engine.execute(
+    "INSERT INTO domains (id, name, code, summary, sort_order, created_at) VALUES ('dom-1', '多模态推理', 'MM-01', '核心领域', 1, '2025-01-01T00:00:00.000Z')",
+  );
+  // p-read：已读 + 5 块笔记 + 两位作者 + 解析全文
+  await engine.execute(
+    `INSERT INTO papers (
+       id, domain_id, title, title_zh, abstract, year, venue, doi, arxiv_id,
+       pdf_url, pdf_path, code_url, code_open_source, project_page,
+       reading_status, read_at, user_notes_touched, user_meta_touched,
+       tags, labs, created_at, updated_at
+     ) VALUES (
+       'p-read', 'dom-1', 'Attention Is All You Need', '注意力机制', 'Transformer abstract.',
+       2017, 'NeurIPS', '10.5555/3295222.3295349', '1706.03762',
+       'https://arxiv.org/pdf/1706.03762', 'library/1700-attention.pdf',
+       'https://github.com/tensorflow/tensor2tensor', 'open', 'https://example.org/transformer',
+       'read', '2025-02-10T12:00:00.000Z', 1, 1,
+       '["transformer","classic"]', '[{"name":"Google Brain","institution":"Google"}]',
+       '2025-02-01T00:00:00.000Z', '2025-02-10T12:00:00.000Z'
+     )`,
+  );
+  // p-reading：在读论文
+  await engine.execute(
+    `INSERT INTO papers (
+       id, domain_id, title, abstract, reading_status, created_at, updated_at
+     ) VALUES (
+       'p-reading', 'dom-1', 'Scaling Laws for Neural Language Models', 'Scaling abstract.',
+       'reading', '2025-03-01T00:00:00.000Z', '2025-03-02T00:00:00.000Z'
+     )`,
+  );
+  // p-meta：未读但用户手动改过元数据
+  await engine.execute(
+    `INSERT INTO papers (
+       id, domain_id, title, venue, year, reading_status, user_meta_touched, created_at, updated_at
+     ) VALUES (
+       'p-meta', 'dom-1', 'Curated Unread Paper', 'ICLR', 2024,
+       'unread', 1, '2025-03-05T00:00:00.000Z', '2025-03-05T01:00:00.000Z'
+     )`,
+  );
+  // 作者与关联（兼容 v1/v2 的 (paper_id, author_id) 主键与 v3+ 的 (paper_id, sort_order) 主键）
+  await engine.execute(
+    `INSERT INTO authors (id, name, name_zh, affiliation, lab, homepage, orcid) VALUES
+       ('au-1', 'Ashish Vaswani', NULL, 'Google Brain', 'Brain', NULL, '0000-0001-0000-0001'),
+       ('au-2', 'Noam Shazeer', NULL, 'Google Brain', 'Brain', NULL, NULL)`,
+  );
+  await engine.execute(
+    `INSERT INTO paper_authors (paper_id, author_id, sort_order, is_corresponding) VALUES
+       ('p-read', 'au-1', 0, 1),
+       ('p-read', 'au-2', 2, 0)`,
+  );
+  await engine.execute(
+    `INSERT INTO notes (id, paper_id, kind, content, source, user_edited, revised_at) VALUES
+       ('n-sum', 'p-read', 'summary', '核心贡献是完全基于自注意力的序列建模。', 'manual', 1, '2025-02-10T11:00:00.000Z'),
+       ('n-hi', 'p-read', 'highlights', '多头注意力并行化程度极高。', 'llm', 1, '2025-02-10T11:10:00.000Z'),
+       ('n-wk', 'p-read', 'weaknesses', '长序列二次复杂度 $O(n^2)$。', 'manual', 1, '2025-02-10T11:20:00.000Z'),
+       ('n-imp', 'p-read', 'implications', '启发后续稀疏注意力改进。', 'manual', 1, '2025-02-10T11:30:00.000Z'),
+       ('n-rem', 'p-read', 'remarks', '必读经典。', 'manual', 1, '2025-02-10T11:40:00.000Z')`,
+  );
+  await engine.execute(
+    "INSERT INTO paper_parse (paper_id, markdown, updated_at) VALUES ('p-read', '# 1 Introduction\\n\\nParsed text.', '2025-02-09T00:00:00.000Z')",
+  );
+}
+
+describe("迁移防线：受保护论文指纹核对与自动回退", () => {
+  const SNAP = `paper-field.db.premigrate-v${SCHEMA_VERSION}-to-v${SCHEMA_VERSION + 1}-1700000000000`;
+
+  it.each([1, 2, 3, 4, 5, 6])(
+    "在 v%i 结构上采集的受保护论文指纹，升级到最新版本后逐篇一致（指纹读取兼容各版本缺列）",
+    async (startVersion) => {
+      const db = await rawDb();
+      const engine = new SqlJsEngine(db, { persist: false });
+      const upToStart = MIGRATIONS.filter((m) => m.version <= startVersion);
+      await runMigrations(engine, 0, upToStart);
+      expect(await userVersion(engine)).toBe(startVersion);
+
+      await seedProtectedAssets(engine);
+      const before = await captureProtectedSnapshot(engine);
+      expect(before.size).toBe(3);
+
+      await applySchema(engine);
+      expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
+
+      const after = await captureProtectedSnapshot(engine);
+      expect(after.size).toBe(3);
+      expect([...after.entries()]).toEqual([...before.entries()]);
+    },
+  );
+
+  it("故障注入：若未来某版迁移篡改了已读论文的笔记内容，硬防线立即拦截并自动回退至升级前快照", async () => {
+    const db = await rawDb();
+    const engine = new SqlJsEngine(db, { persist: false });
+    await applySchema(engine);
+    await seedProtectedAssets(engine);
+
+    const maliciousV8: MigrationDef = {
+      version: SCHEMA_VERSION + 1,
+      up: async () => [
+        { sql: "UPDATE notes SET content = '被迁移脚本意外清空' WHERE paper_id = 'p-read' AND kind = 'summary'" },
+      ],
+    };
+
+    const err = await applySchema(engine, {
+      migrations: [...MIGRATIONS, maliciousV8],
+      targetVersion: SCHEMA_VERSION + 1,
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(MigrationGuardError);
+    expect((err as MigrationGuardError).rolledBack).toBe(true);
+    expect((err as Error).message).toContain("现场笔记内容或手写标记被改动");
+
+    // 验证已自动回退到升级前完好状态：版本号仍是 SCHEMA_VERSION，笔记与复读毫发无损
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
+    const note = await engine.select<{ content: string }>(
+      "SELECT content FROM notes WHERE paper_id = 'p-read' AND kind = 'summary'",
+    );
+    expect(note[0]?.content).toBe("核心贡献是完全基于自注意力的序列建模。");
+  });
+
+  it("故障注入：若迁移篡改了已读论文的阅读状态或误删受保护论文，同样拦截并自动回退", async () => {
+    const db = await rawDb();
+    const engine = new SqlJsEngine(db, { persist: false });
+    await applySchema(engine);
+    await seedProtectedAssets(engine);
+
+    const tamperStatus: MigrationDef = {
+      version: SCHEMA_VERSION + 1,
+      up: async () => [{ sql: "UPDATE papers SET reading_status = 'unread' WHERE id = 'p-read'" }],
+    };
+
+    await expect(
+      applySchema(engine, {
+        migrations: [...MIGRATIONS, tamperStatus],
+        targetVersion: SCHEMA_VERSION + 1,
+      }),
+    ).rejects.toThrow(/readingStatus 被改动/);
+
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
+    const status = await engine.select<{ reading_status: string }>(
+      "SELECT reading_status FROM papers WHERE id = 'p-read'",
+    );
+    expect(status[0]?.reading_status).toBe("read");
+  });
+
+  it("桌面端路径：迁移前传入版本跨度生成快照，校验失败时调用 rollback_premigrate_database 自动回滚", async () => {
+    const db = await rawDb();
+    const engine = new SqlJsEngine(db, { persist: false });
+    await applySchema(engine);
+    await seedProtectedAssets(engine);
+
+    const core = await import("@tauri-apps/api/core");
+    const invokeMock = vi.mocked(core.invoke);
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "backup_database_file") return SNAP;
+      if (cmd === "rollback_premigrate_database") return "/cfg/quarantine-migration-1700000000001";
+      throw new Error(`unexpected cmd ${cmd}`);
+    });
+
+    const win = globalThis as unknown as { window?: Record<string, unknown> };
+    const hadWindow = "window" in globalThis;
+    if (!win.window) (globalThis as unknown as Record<string, unknown>).window = {};
+    win.window!.__TAURI_INTERNALS__ = {};
+    try {
+      const badMigration: MigrationDef = {
+        version: SCHEMA_VERSION + 1,
+        up: async () => [{ sql: "DELETE FROM papers WHERE id = 'p-read'" }],
+      };
+      const err = await applySchema(engine, {
+        migrations: [...MIGRATIONS, badMigration],
+        targetVersion: SCHEMA_VERSION + 1,
+      }).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(MigrationGuardError);
+      expect((err as MigrationGuardError).rolledBack).toBe(true);
+      expect((err as MigrationGuardError).snapshotName).toBe(SNAP);
+      expect(invokeMock).toHaveBeenCalledWith("backup_database_file", {
+        fromVersion: SCHEMA_VERSION,
+        toVersion: SCHEMA_VERSION + 1,
+      });
+      expect(invokeMock).toHaveBeenCalledWith("rollback_premigrate_database", {
+        name: SNAP,
+      });
+    } finally {
+      delete win.window!.__TAURI_INTERNALS__;
+      if (!hadWindow) delete (globalThis as unknown as Record<string, unknown>).window;
+    }
   });
 });
 

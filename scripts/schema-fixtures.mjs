@@ -41,6 +41,7 @@ export const FIXTURES = [
   { name: "v4", commit: "de43c99", kind: "migrations" },
   { name: "v5", commit: "e3845ea", kind: "migrations" },
   { name: "v6", commit: "027603b", kind: "migrations", note: "schema shipped in v0.2.17" },
+  { name: "v7", commit: "785ec0b", kind: "migrations", note: "#54: papers.reading_since, paper_rereads" },
 ];
 
 /** Portable reads of the user's data. Columns present since the first release only. */
@@ -62,6 +63,7 @@ export const SNAPSHOT = [
   { table: "paper_parse", sql: "SELECT paper_id, markdown FROM paper_parse ORDER BY paper_id" },
   { table: "llm_jobs", sql: "SELECT id, paper_id, type, status, result_json, error FROM llm_jobs ORDER BY id" },
   { table: "app_meta", sql: "SELECT key, value FROM app_meta ORDER BY key" },
+  { table: "paper_rereads", sql: "SELECT id, paper_id, read_at, note, sort_order FROM paper_rereads ORDER BY id" },
 ];
 
 const T0 = "2026-09-01T08:00:00.000Z";
@@ -119,6 +121,13 @@ function writeSample(db) {
   // v6+: parse job ownership.
   set("mineru_job_id", "job-7", "p-read");
   if (noteCols.has("rev")) set("mineru_status", "pending", "p-reading");
+  // v7+: reading start and re-read history, moved out of localStorage.
+  set("reading_since", "2026-09-02T09:00:00.000Z", "p-reading");
+  if (hasTable(db, "paper_rereads")) {
+    const reread = "INSERT INTO paper_rereads (id, paper_id, read_at, note, sort_order) VALUES (?, ?, ?, ?, ?)";
+    run(reread, "rr-1", "p-read", "2026-10-01T20:00:00.000Z", "复读：看消融实验", 0);
+    run(reread, "rr-2", "p-read", "2026-11-15T21:30:00.000Z", null, 1);
+  }
 
   const note = "INSERT INTO notes (id, paper_id, kind, content, source, user_edited, revised_at) VALUES (?, ?, ?, ?, ?, ?, ?)";
   run(note, "n-1", "p-read", "summary", "## 我的总结\n\n残差连接让 152 层网络也能训练。\n\n- 读于九月\n- 复现：ImageNet top-1 76%", "manual", 1, "2026-09-03T10:05:00.000Z");

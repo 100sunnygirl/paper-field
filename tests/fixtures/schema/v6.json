@@ -3,7 +3,7 @@
   "madeBy": "027603b",
   "note": "schema shipped in v0.2.17",
   "userVersion": 6,
-  "targetVersion": 6,
+  "targetVersion": 7,
   "snapshot": [
     {
       "table": "domains",
@@ -245,9 +245,52 @@
           "value": "2026-09-01T08:00:00.000Z"
         }
       ]
+    },
+    {
+      "table": "paper_rereads",
+      "sql": "SELECT id, paper_id, read_at, note, sort_order FROM paper_rereads ORDER BY id",
+      "rows": []
     }
   ],
-  "ops": [],
+  "ops": [
+    {
+      "op": "select",
+      "sql": "SELECT name FROM pragma_table_info('papers') WHERE name = ?",
+      "params": [
+        "reading_since"
+      ],
+      "rows": []
+    },
+    {
+      "op": "batch",
+      "steps": [
+        {
+          "sql": "ALTER TABLE papers ADD COLUMN reading_since TEXT",
+          "params": []
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS paper_rereads (\n        id TEXT PRIMARY KEY,\n        paper_id TEXT NOT NULL,\n        read_at TEXT NOT NULL,\n        note TEXT,\n        sort_order INTEGER NOT NULL DEFAULT 0\n      )",
+          "params": []
+        },
+        {
+          "sql": "CREATE INDEX IF NOT EXISTS idx_paper_rereads_paper ON paper_rereads(paper_id, sort_order, read_at)",
+          "params": []
+        },
+        {
+          "sql": "DROP TRIGGER IF EXISTS pf_paper_cascade",
+          "params": []
+        },
+        {
+          "sql": "CREATE TRIGGER pf_paper_cascade\n    AFTER DELETE ON papers\n    BEGIN\n      DELETE FROM llm_jobs WHERE paper_id = OLD.id;\n      DELETE FROM paper_parse WHERE paper_id = OLD.id;\n      DELETE FROM notes WHERE paper_id = OLD.id;\n      DELETE FROM paper_authors WHERE paper_id = OLD.id;\n      DELETE FROM paper_rereads WHERE paper_id = OLD.id;\n    END",
+          "params": []
+        },
+        {
+          "sql": "PRAGMA user_version = 7",
+          "params": []
+        }
+      ]
+    }
+  ],
   "after": [
     {
       "table": "app_meta",
@@ -429,8 +472,13 @@
       ]
     },
     {
+      "table": "paper_rereads",
+      "sql": "SELECT \"id\", \"note\", \"paper_id\", \"read_at\", \"sort_order\" FROM paper_rereads ORDER BY id",
+      "rows": []
+    },
+    {
       "table": "papers",
-      "sql": "SELECT \"abstract\", \"arxiv_id\", \"author_replace\", \"code_open_source\", \"code_url\", \"created_at\", \"doi\", \"domain_id\", \"field_providers\", \"field_sources\", \"id\", \"labs\", \"llm_prepared_at\", \"meta_confidence\", \"meta_rev\", \"mineru_cred_fingerprint\", \"mineru_doc_ref\", \"mineru_error\", \"mineru_job_id\", \"mineru_parse_id\", \"mineru_parse_ids\", \"mineru_provider\", \"mineru_status\", \"notes_drafted_by_llm\", \"pdf_original_path\", \"pdf_path\", \"pdf_url\", \"project_page\", \"read_at\", \"reading_status\", \"tags\", \"title\", \"title_zh\", \"updated_at\", \"user_meta_touched\", \"user_notes_touched\", \"venue\", \"year\" FROM papers ORDER BY id",
+      "sql": "SELECT \"abstract\", \"arxiv_id\", \"author_replace\", \"code_open_source\", \"code_url\", \"created_at\", \"doi\", \"domain_id\", \"field_providers\", \"field_sources\", \"id\", \"labs\", \"llm_prepared_at\", \"meta_confidence\", \"meta_rev\", \"mineru_cred_fingerprint\", \"mineru_doc_ref\", \"mineru_error\", \"mineru_job_id\", \"mineru_parse_id\", \"mineru_parse_ids\", \"mineru_provider\", \"mineru_status\", \"notes_drafted_by_llm\", \"pdf_original_path\", \"pdf_path\", \"pdf_url\", \"project_page\", \"read_at\", \"reading_since\", \"reading_status\", \"tags\", \"title\", \"title_zh\", \"updated_at\", \"user_meta_touched\", \"user_notes_touched\", \"venue\", \"year\" FROM papers ORDER BY id",
       "rows": [
         {
           "abstract": "We present a residual learning framework.",
@@ -462,6 +510,7 @@
           "pdf_url": "https://arxiv.org/pdf/1512.03385",
           "project_page": null,
           "read_at": "2026-09-03T10:00:00.000Z",
+          "reading_since": null,
           "reading_status": "read",
           "tags": "[\"backbone\",\"经典\"]",
           "title": "Deep Residual Learning for Image Recognition",
@@ -502,6 +551,7 @@
           "pdf_url": null,
           "project_page": null,
           "read_at": null,
+          "reading_since": null,
           "reading_status": "reading",
           "tags": "[]",
           "title": "attention-is-all-you-need",
@@ -542,6 +592,7 @@
           "pdf_url": null,
           "project_page": "https://example.org/gpt3",
           "read_at": null,
+          "reading_since": null,
           "reading_status": "unread",
           "tags": "[\"LLM\"]",
           "title": "Language Models are Few-Shot Learners",

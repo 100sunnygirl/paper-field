@@ -105,7 +105,7 @@ describe("JobsPanel", () => {
     expect(panel).toHaveAttribute("aria-modal", "false");
     expect(within(panel).getByText("空闲")).toBeInTheDocument();
     expect(within(panel).getByText("队列空闲")).toBeInTheDocument();
-    expect(within(panel).getByText("还没有结束的作业。")).toBeInTheDocument();
+    expect(within(panel).getByText("还没有结束的作业")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "关闭作业面板" }));
     expect(useField.getState().jobsOpen).toBe(false);
   });
@@ -414,7 +414,7 @@ describe("JobsPanel", () => {
     fireEvent.change(within(history).getByRole("searchbox", { name: "搜索结束作业" }), {
       target: { value: "不存在的标题" },
     });
-    expect(within(history).getByText("没有符合条件的结束作业。")).toBeInTheDocument();
+    expect(within(history).getByText("没有符合条件的作业")).toBeInTheDocument();
 
     // 回到全部：清除已完成只留失败项。
     fireEvent.click(within(history).getByRole("button", { name: "全部" }));
@@ -527,7 +527,7 @@ describe("JobsPanel", () => {
     expect(within(section).getByText(/2 篇 · 成功 1 · 失败 1/)).toBeInTheDocument();
     expect(within(section).getByText("已完成")).toBeInTheDocument();
     expect(within(section).getByText("应用退出中断")).toBeInTheDocument();
-    expect(within(section).getByText(/远端任务可能仍在解析/)).toBeInTheDocument();
+    expect(within(section).getByTitle("远端任务可能仍在解析")).toBeInTheDocument();
 
     // 导出走浏览器下载路径（jsdom 提供 createObjectURL）：给成功提示与文件名。
     fireEvent.click(within(section).getByRole("button", { name: "导出本机记录" }));
@@ -626,12 +626,12 @@ describe("排队总览与调度", () => {
     fireEvent.change(within(queue).getByRole("combobox", { name: "排队类型筛选" }), {
       target: { value: "meta" },
     });
-    expect(within(queue).getByText("没有符合条件的排队论文。")).toBeInTheDocument();
+    expect(within(queue).getByText("没有符合条件的论文")).toBeInTheDocument();
 
     fireEvent.change(within(queue).getByRole("searchbox", { name: "搜索排队论文标题" }), {
       target: { value: "" },
     });
-    expect(within(queue).getByText("没有符合条件的排队论文。")).toBeInTheDocument();
+    expect(within(queue).getByText("没有符合条件的论文")).toBeInTheDocument();
   });
 
   it("置顶 / 上移 / 下移换位与「清空其余」二次确认", async () => {

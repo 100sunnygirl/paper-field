@@ -77,10 +77,10 @@ describe("PaperSearch · 列表栏搜索框", () => {
     await waitFor(() => expect(repo.listDomains).toHaveBeenCalled());
   });
 
-  it("placeholder 提示可搜字段与 tag:/domain:/year: 语法", () => {
+  it("悬停提示可搜字段与 tag:/domain:/year: 语法", () => {
     useField.setState({ mode: "field" });
     render(<PaperSearch />);
-    const input = screen.getByPlaceholderText("搜索：标题、作者、DOI；支持 tag: domain: year:");
+    const input = screen.getByPlaceholderText("搜索论文");
     expect(input).toHaveAttribute("title", expect.stringContaining("tag:"));
   });
 
@@ -121,12 +121,12 @@ describe("PaperSearch · 跨领域搜索下拉", () => {
     await waitFor(() => expect(screen.queryByText(/全部领域共匹配/)).toBeNull());
   });
 
-  it("无命中时提示调整搜索词", async () => {
+  it("无命中时给出空态", async () => {
     vi.mocked(repo.searchAll).mockResolvedValue([]);
     useField.setState({ mode: "archive" });
     render(<PaperSearch />);
     fireEvent.change(screen.getByLabelText("搜索论文"), { target: { value: "不存在" } });
-    expect(await screen.findByText("没有匹配的论文。可以调整搜索词。")).toBeInTheDocument();
+    expect(await screen.findByText("没有匹配的论文")).toBeInTheDocument();
   });
 
   it("点击结果跳转到对应领域与论文", async () => {
@@ -189,11 +189,11 @@ describe("PaperSearch · 搜索范围显式化", () => {
     expect(localStorage.getItem("paper-field.search-scope")).toBe("all");
   });
 
-  it("沿用条件显式可见：下拉头写出搜索词与范围", async () => {
+  it("沿用条件显式可见：下拉头写出范围与命中数", async () => {
     vi.mocked(repo.searchAll).mockResolvedValue([searchItem("p1", "Vision Transformer", "多模态")]);
     useField.setState({ mode: "field" });
     render(<PaperSearch />);
     fireEvent.change(screen.getByLabelText("搜索论文"), { target: { value: "vision" } });
-    expect(await screen.findByText(/按「vision」检索 · 全部领域共匹配 1 篇/)).toBeInTheDocument();
+    expect(await screen.findByText("全部领域共匹配 1 篇")).toBeInTheDocument();
   });
 });

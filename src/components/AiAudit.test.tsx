@@ -58,7 +58,7 @@ describe("AiDiffDialog · AI 写入的变更查看与撤销", () => {
   it("无记录时给诚实的会话内说明", () => {
     useField.setState({ dialog: "ai-diff", dialogPaperId: "p1" });
     render(<AiDiffDialog />);
-    expect(screen.getByText(/还没有这篇论文的 AI 写入记录/)).toBeInTheDocument();
+    expect(screen.getByText("没有 AI 写入记录")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "撤销本次 AI 写入" })).toBeNull();
   });
 
@@ -115,7 +115,6 @@ describe("AiDiffDialog · AI 写入的变更查看与撤销", () => {
     const restoreButtons = screen.getAllByRole("button", { name: "恢复" });
     fireEvent.click(restoreButtons[0]);
     await waitFor(() => expect(restoreNoteVersion).toHaveBeenCalledWith("p1", "summary", "AI 草稿"));
-    expect(screen.getByText(/版本只保存在本次会话中/)).toBeInTheDocument();
   });
 });
 
@@ -148,7 +147,6 @@ describe("MetaPreviewDialog · 干跑预览确认", () => {
       dismissMetaPreview,
     });
     render(<MetaPreviewDialog />);
-    expect(screen.getByText(/还没有写库/)).toBeInTheDocument();
     expect(screen.getByText("英文标题")).toBeInTheDocument();
     expect(screen.getByText("来源：数据库 · Crossref")).toBeInTheDocument();
     expect(screen.getByText("来源：模型")).toBeInTheDocument();
@@ -209,7 +207,6 @@ describe("NotePreviewDialog · 草稿逐块采纳", () => {
     const applyNotePreview = vi.fn(async (_kinds: NoteKind[]) => undefined);
     useField.setState({ dialog: "ai-note-preview", dialogPaperId: "p1", notePreview: previewFixture(), applyNotePreview });
     render(<NotePreviewDialog />);
-    expect(screen.getByText(/逐块勾选要采纳的草稿/)).toBeInTheDocument();
     // 空块默认勾选（总结/亮点是空块且草稿非空）；弱检查：采纳 2 块。
     const button = screen.getByRole("button", { name: "采纳 2 块" });
     fireEvent.click(button);
