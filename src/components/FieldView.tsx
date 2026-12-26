@@ -38,12 +38,16 @@ import { PaperSearch } from "./PaperSearch";
 import { detailsMotion } from "../lib/motion";
 import { stageMotion, useListMotion, useRoomResize, useSection } from "./motion";
 import { ScrollArea } from "./ScrollArea";
-import { Button, Icon } from "./ui";
+import { Bone, PaperListSkeleton } from "./Skeleton";
+import { useDelayedFlag } from "./useDelayedFlag";
+import { Button, Icon, LoadError } from "./ui";
 
 const JOB_ROWS = { items: ".ef-job-row" };
 
 /** 搜索只改列表。进度和「本领域论文」沿用未过滤的领域论文，换领域后若搜索还在则补一次无搜索词的读取。 */
 let domainCensus: { domainId: string; items: PaperListItem[] } | null = null;
+/** 看过的领域记住头部那几个数：再切回来时先照旧显示，列表到了再换成新的。 */
+const domainHeads = new Map<string, { unread: number; reading: number; read: number }>();
 
 const ARCHIVE_FILTERS: Array<{ value: OpenSource | "all"; label: string }> = [
   { value: "all", label: "全部" },
@@ -413,6 +417,15 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const clearRestoreListTop = useField((s) => s.clearRestoreListTop);
   const revealPaperId = useField((s) => s.revealPaperId);
   const clearRevealPaper = useField((s) => s.clearRevealPaper);
+  const pendingView = useField((s) => s.pendingView);
+  const viewError = useField((s) => s.viewError);
+  const refresh = useField((s) => s.refresh);
+  // 列表还没到（首次读取 / 刚换领域）：占位，不把「还没读到」说成「还没有」。
+  const listPending = pendingView === "boot" || (mode === "field" && pendingView === "domain");
+  const listSkeleton = useDelayedFlag(listPending);
+  const listWaiting = listPending || listSkeleton;
+  // 旧结果留着，新条件的结果慢了才在计数行点一下。
+  const queryPending = useDelayedFlag(pendingView === "query");
   const [censusEpoch, setCensusEpoch] = useState(0);
   // 列表挂载后应用一次「回到上次位置」：ref 兜住滚动容器，双 rAF 等列表行渲染完成。
   const listWrapRef = useRef<HTMLDivElement | null>(null);
@@ -473,12 +486,12 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null;
   const readNextById = new Map(intake.map((p) => [p.id, p]));
 
-  if (mode === "field" && selectedDomainId && !search.trim()) {
+  if (mode === "field" && selectedDomainId && !search.trim() && !listPending) {
     domainCensus = { domainId: selectedDomainId, items: papers };
   }
 
   useEffect(() => {
-    if (mode !== "field" || !selectedDomainId || !search.trim()) return;
+    if (mode !== "field" || !selectedDomainId || !search.trim() || listPending) return;
     if (domainCensus?.domainId === selectedDomainId) return;
     let cancel = false;
     void repo
@@ -492,7 +505,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
     return () => {
       cancel = true;
     };
-  }, [mode, selectedDomainId, search]);
+  }, [mode, selectedDomainId, search, listPending]);
 
   const domain = domains.find((d) => d.id === selectedDomainId) ?? null;
   const list = mode === "archive" ? archive : mode === "intake" ? intake : papers;
@@ -698,7 +711,14 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const domainRead = domainPapers.filter((p) => p.readingStatus === "read").length;
   const domainReading = domainPapers.filter((p) => p.readingStatus === "reading").length;
   const domainUnread = domainPapers.length - domainRead - domainReading;
-  const fill = domainPapers.length ? domainRead / domainPapers.length : 0;
+  if (mode === "field" && selectedDomainId && !listPending) {
+    domainHeads.set(selectedDomainId, { unread: domainUnread, reading: domainReading, read: domainRead });
+  }
+  const head = listPending
+    ? (domainHeads.get(selectedDomainId ?? "") ?? null)
+    : { unread: domainUnread, reading: domainReading, read: domainRead };
+  const headTotal = head ? head.unread + head.reading + head.read : 0;
+  const fill = head && headTotal ? head.read / headTotal : 0;
   // 本周新增：领域内 created_at 在最近 7 天内的论文数（跨搜索过滤，按未过滤领域算）。
   const weekSince = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const domainNewThisWeek = domainPapers.filter(
@@ -746,11 +766,17 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </p>
           ) : null}
           {/* 三段化：未读 / 在读 / 已读一眼可见积压结构；本周新增标出活跃度。 */}
-          <div className="ef-progress-segments" role="img" aria-label={`未读 ${domainUnread} 篇，在读 ${domainReading} 篇，已读 ${domainRead} 篇`}>
-            <span className="seg-unread mono">未读 {domainUnread}</span>
-            <span className="seg-reading mono">在读 {domainReading}</span>
-            <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 {domainRead}</span>
-          </div>
+          {head ? (
+            <div className="ef-progress-segments" role="img" aria-label={`未读 ${head.unread} 篇，在读 ${head.reading} 篇，已读 ${head.read} 篇`}>
+              <span className="seg-unread mono">未读 {head.unread}</span>
+              <span className="seg-reading mono">在读 {head.reading}</span>
+              <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 {head.read}</span>
+            </div>
+          ) : (
+            <div className="ef-progress-segments">
+              <span>{listSkeleton ? <Bone width="150px" /> : "\u00a0"}</span>
+            </div>
+          )}
           <div className={`ef-progress${readPulse ? " is-read-pulse" : ""}`} aria-hidden="true">
             <i style={{ width: `${Math.round(fill * 100)}%` }} />
           </div>
@@ -771,6 +797,14 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               <span className="ef-last-read-label">继续阅读</span>
               <span className="ef-last-read-title">{lastRead.titleZh || lastRead.title}</span>
             </button>
+          ) : listPending && (!head || head.read > 0) ? (
+            // 「继续阅读」多半会出现：先留好这一行，列表到了不往下推。
+            <div className="ef-last-read is-waiting" aria-hidden="true" style={{ visibility: listSkeleton ? "visible" : "hidden" }}>
+              <span className="ef-last-read-label">继续阅读</span>
+              <span className="ef-last-read-title">
+                <Bone width="70%" />
+              </span>
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -1456,8 +1490,11 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         ) : (
           <>
             <span className="ef-list-head-right">
-              <span className="ef-count">{mode === "field" ? domainPapers.length : visible.length} 篇</span>
-              {visible.length ? (
+              <span className="ef-count" aria-busy={queryPending || undefined}>
+                {listWaiting ? "\u00a0" : `${mode === "field" ? domainPapers.length : visible.length} 篇`}
+                {queryPending ? <i className="ef-pulse is-trailing" aria-hidden="true" /> : null}
+              </span>
+              {visible.length && !listWaiting ? (
                 <Button
                   type="button"
                   size="sm"
@@ -1476,8 +1513,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         )}
       </div>
 
-      <div ref={listWrapRef} className="ef-list-wrap">
-      {visible.length === 0 ? (
+      {viewError ? (
+        <LoadError
+          text={`没能读取论文列表：${viewError}`}
+          onRetry={() => void refresh({ reselect: true }).catch(() => undefined)}
+        />
+      ) : null}
+      <div ref={listWrapRef} className={`ef-list-wrap${listWaiting ? ` is-waiting${headTotal ? "" : " is-filling"}` : ""}`}>
+      {listWaiting ? (
+        <PaperListSkeleton shown={listSkeleton} rows={headTotal || undefined} />
+      ) : viewError && visible.length === 0 ? null : visible.length === 0 ? (
         mode === "archive" && !search.trim() && archive.length === 0 ? (
           <ArchiveEmptyGuide />
         ) : mode === "intake" && !search.trim() && intake.length === 0 && activeJobs.length === 0 ? (

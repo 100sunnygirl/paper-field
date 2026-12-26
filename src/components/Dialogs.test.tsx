@@ -440,16 +440,21 @@ describe("PaperDialog · 导入执行与进度", () => {
     fireEvent.click(screen.getByRole("button", { name: "导入 2" }));
 
     expect(await screen.findByText(/正在导入 1\/2 · a\.pdf/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "导入中…" })).toBeDisabled();
+    // 文字不变、仍可聚焦，但按不动第二次。
+    const button = screen.getByRole("button", { name: "导入 2" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(importPdfs).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("progressbar", { name: "正在导入" })).toHaveAttribute("aria-valuenow", "50");
 
     release();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "导入 2" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "导入 2" })).not.toHaveAttribute("aria-disabled"),
     );
-    expect(screen.queryByText(/正在导入/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/正在导入/)).toBeNull());
   });
 
-  it("进度行显示已用时间；完成第一篇后按均值给预计剩余", async () => {
+  it("数据不足 1 秒先写正在估算，之后给已用与预计剩余", async () => {
     setupTwoPdfs();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -472,10 +477,9 @@ describe("PaperDialog · 导入执行与进度", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 2" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "导入 2" }));
 
-    const line = await screen.findByText(/正在导入 1\/2 · a\.pdf/);
-    // 已用时间（秒级，几秒内必然是「0 秒」或「1 秒」档）与均值预估剩余
-    expect(line.textContent).toMatch(/已用 \d+ 秒/);
-    expect(line.textContent).toMatch(/预计剩余 \d+ 秒/);
+    expect(await screen.findByText(/正在导入 1\/2 · a\.pdf/)).toBeInTheDocument();
+    expect(screen.getByText("正在估算剩余时间")).toBeInTheDocument();
+    expect(await screen.findByText(/已用 \d+ 秒 · 预计剩余 \d+ 秒/, undefined, { timeout: 2500 })).toBeInTheDocument();
 
     release();
     await waitFor(() => expect(screen.queryByText(/正在导入/)).toBeNull());
@@ -631,6 +635,20 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
     fireEvent.blur(pasteBox);
     expect(await screen.findByText("文献库没有查到")).toBeInTheDocument();
     expect(screen.getByLabelText("标题（必填）")).toHaveValue("");
+  });
+
+  it("文献库没连上时不说「没有查到」：写明失败，重试就地再查", async () => {
+    const empty = { meta: null, notices: [], openalexRemainingUsd: null, openalexLimitUsd: null };
+    vi.mocked(lookupPaper).mockResolvedValueOnce({ ...empty, error: "有文献库没有连上" });
+    render(<PaperDialog />);
+    const pasteBox = screen.getByLabelText("链接 / 标识符 / BibTeX");
+    fireEvent.change(pasteBox, { target: { value: "1706.03762" } });
+    fireEvent.blur(pasteBox);
+    expect(await screen.findByText("文献库查询失败：有文献库没有连上")).toBeInTheDocument();
+    expect(screen.queryByText("文献库没有查到")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByText("文献库没有查到")).toBeInTheDocument();
+    expect(pasteBox).toHaveValue("1706.03762");
   });
 
   it("没识别出标识符时提示可直接手填", () => {

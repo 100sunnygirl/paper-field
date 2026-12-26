@@ -144,6 +144,8 @@
   --pf-t-sweep: 1100ms var(--pf-ease-loop);
   /* 匀速爬行：作业面板「处理中」色块的斜纹，循环一周正好平移一个纹距，首尾无缝。 */
   --pf-t-crawl: 900ms linear;
+  /* 占位条上的亮带扫过一遍。 */
+  --pf-t-band: 1200ms linear;
   /* 模式切换：第一帧即可读，只做不超过 150ms 的轻微透明过渡。 */
   --pf-t-mode: 150ms var(--pf-ease-out);
   /* Press geometry: :active sinks 1px. */
@@ -434,6 +436,38 @@ kbd, code, pre {
   background: var(--pf-ink);
   color: var(--pf-on-dark);
 }
+/* 忙碌中：忙碌点放进左内边距；有图标的按钮放在图标位置。文字和宽度都不变。 */
+.ef-btn[aria-busy="true"] { cursor: default; }
+.ef-btn[aria-busy="true"]:active { transform: none; }
+.ef-btn > .ef-pulse {
+  position: absolute;
+  left: var(--pf-space-1);
+  margin: 0;
+}
+.ef-btn-sm > .ef-pulse { left: 3px; width: 6px; height: 6px; }
+.ef-btn-primary > .ef-pulse { background: var(--pf-ink); }
+.ef-btn-danger-solid > .ef-pulse { background: white; outline-color: white; }
+.ef-btn:has(> .ef-ico) > .ef-pulse { left: calc(var(--pf-space-4) + 4px); width: 8px; height: 8px; }
+.ef-btn-sm:has(> .ef-ico) > .ef-pulse { left: calc(var(--pf-space-3) + 4px); }
+.ef-btn.is-busy > .ef-ico { visibility: hidden; }
+/* 控件旁固定位置的保存状态。 */
+.ef-save-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+  margin-left: auto;
+  font-weight: 400;
+  font-size: var(--pf-fs-tag);
+  line-height: var(--pf-lh-tight);
+  color: var(--pf-muted);
+  white-space: nowrap;
+}
+.ef-save-mark .is-ok { color: var(--pf-success); }
+.ef-save-mark .is-error { color: var(--pf-danger); }
+.ef-save-mark button { padding: 0; color: var(--pf-ink); font-size: inherit; line-height: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.ef-os-label { display: flex; align-items: center; }
+.ef-order-save { display: flex; min-height: 1.2em; margin: 0 0 var(--pf-space-2); }
+.ef-edit-hint.is-error { color: var(--pf-danger); }
 .ef-icon-btn {
   width: 36px;
   min-height: 36px;
@@ -455,6 +489,50 @@ kbd, code, pre {
   height: 8px;
   border-radius: 50%;
 }
+/* 挂在文字后面的忙碌点：绝对定位，出现与消失都不挤动文字。 */
+.ef-pulse.is-trailing {
+  position: absolute;
+  margin: 0.45em 0 0 var(--pf-space-2);
+}
+/* 占位条：坐在真实行盒里（1em 高），亮带只移动背景，不改布局。 */
+.ef-bone {
+  display: inline-block;
+  max-width: 100%;
+  height: 1em;
+  vertical-align: middle;
+  border-radius: var(--pf-radius);
+  background: var(--pf-fill-hover) linear-gradient(90deg, transparent 0 25%, var(--pf-fill) 50%, transparent 75% 100%)
+    120% 0 / 300% 100% no-repeat;
+}
+.ef-shell .ef-bone,
+.ef-backdrop .ef-bone {
+  animation: pf-band var(--pf-t-band) infinite;
+}
+@keyframes pf-band {
+  from { background-position: 120% 0; }
+  to { background-position: -20% 0; }
+}
+/* 列表还没到：占满将来列表的高度，下方的「添加论文」不来回跳；多出的占位行裁掉。 */
+.ef-list-wrap.is-filling { flex: 1 1 100vh; }
+.ef-list-wrap.is-waiting .ef-paper-list { overflow: hidden; }
+.ef-bone-line { flex: 1; }
+.ef-row.is-skeleton { cursor: default; }
+.ef-row.is-skeleton:hover { background: transparent; }
+.ef-line-skeleton p { margin: 0 0 var(--pf-space-2); }
+/* 读取失败：留在内容原位，右侧是重试。 */
+.ef-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-3);
+  color: var(--pf-danger);
+  font-size: var(--pf-fs-ui);
+  line-height: var(--pf-lh-ui);
+}
+.ef-load-error > span { min-width: 0; overflow-wrap: anywhere; }
+.ef-load-error .ef-btn { flex: none; }
+.ef-nav > .ef-load-error { padding: var(--pf-space-2) var(--pf-nav-inset); }
+.ef-search-scope > .ef-load-error { padding: var(--pf-space-2) var(--pf-space-3); }
 @keyframes breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
@@ -1005,6 +1083,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
 }
 .ef-last-read:hover { background: var(--pf-hover-flat); }
+.ef-last-read.is-waiting { cursor: default; background: none; }
 .ef-last-read-label {
   flex: none;
   color: var(--pf-muted);
@@ -1048,15 +1127,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-height: 32px;
   flex: none;
 }
-/* 列表区占满导航栏剩余高度，超出的论文在 .ef-paper-list 里滚。 */
+/* 列表的外框：短列表按内容高，长列表收进剩余高度、由 .ef-paper-list 滚动，「添加论文」始终可见。 */
 .ef-list-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.ef-paper-list {
+  overflow: auto;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-.ef-paper-list {
-  overflow: auto;
   /* ↑↓ 选中的行滚进来时，不贴着边。 */
   scroll-padding-block: var(--pf-space-2);
   padding: 0 calc(var(--pf-nav-inset) - var(--pf-row-pad)) var(--pf-space-3);
@@ -3610,6 +3693,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
 }
 .ef-paste-recognized.is-miss { color: var(--pf-muted); }
+/* 查询中、结果、失败（带重试按钮）同高：换字时下面的字段不动。 */
+.ef-lookup-line { display: flex; align-items: center; min-height: 32px; margin-bottom: var(--pf-space-2); }
+.ef-dialog .ef-dialog-body .ef-lookup-line > * { flex: 1; min-width: 0; margin: 0; }
 /* 「将导入到：领域名」：导入对话框顶部与 INTAKE 页头部共用的目标领域选择器。
    下拉清单浮在内容之上，宽度不超过父容器；当前目标加侧标强调。 */
 .ef-import-target {
@@ -4963,6 +5049,43 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   font-weight: 600;
 }
+/* 长操作的进度：一行内容、一条进度、一行时间；行数固定，数字变化不挤动别处。 */
+.ef-task { min-width: 0; font-size: var(--pf-fs-caption); line-height: var(--pf-lh-ui); color: var(--pf-muted); }
+.ef-task > .ef-task-line,
+.ef-notices .ef-notice .ef-task-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-3);
+  min-height: 24px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ef-task-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pf-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ef-task .ef-btn { min-height: 24px; margin-right: calc(-1 * var(--pf-space-2)); padding: 0 var(--pf-space-2); font-size: inherit; }
+.ef-task .ef-btn > .ef-pulse { left: -4px; }
+.ef-task-bar { position: relative; height: 4px; overflow: hidden; background: var(--pf-fill-hover); }
+.ef-task-bar > i { display: block; height: 100%; background: var(--pf-ink); transition: width var(--pf-t-settle); }
+/* 数不出总量：沿用加载条的扫动，不假装有比例。 */
+.ef-task-bar.is-open > i { width: 36%; }
+.ef-shell .ef-task-bar.is-open > i,
+.ef-backdrop .ef-task-bar.is-open > i { animation: calSweep var(--pf-t-sweep) infinite; }
+.ef-notice.is-task { --tone: var(--pf-ink); }
+.ef-notice.is-task.is-ok { --tone: var(--pf-success); }
+.ef-notice.is-task.is-warn { --tone: var(--pf-signal); }
+.ef-notice.is-task.is-error { --tone: var(--pf-danger); }
+/* 比按钮高出的 12px 用负边距收回：进度出现时对话框不长高。 */
+.ef-dialog-foot > .ef-task { flex: 1; margin-block: -6px; }
+.ef-dialog-foot > .ef-task ~ .ef-btn { align-self: center; flex: none; }
+.ef-dialog-status { flex: 1; align-self: center; margin: 0; color: var(--pf-muted); font-size: var(--pf-fs-caption); }
+.ef-backup-lines { min-height: 61px; margin-bottom: var(--pf-space-3); }
+.ef-backup-lines > :last-child { margin-bottom: 0; }
 /* 未读通知数：状态条作业入口；窄屏没有状态条，挂在「入库」上。 */
 .ef-notice-count {
   display: inline-flex;
@@ -5923,6 +6046,7 @@ html[data-receded] body { background: var(--pf-canvas); }
   background: var(--pf-ink);
   overflow: hidden;
 }
+.loading-cal .bar.is-waiting { visibility: hidden; }
 .loading-cal .bar i {
   display: block;
   height: 100%;

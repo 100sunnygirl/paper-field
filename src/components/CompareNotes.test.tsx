@@ -80,7 +80,9 @@ describe("CompareNotesDialog · 五块笔记对照表", () => {
     useField.setState({ dialog: "compare-notes", dialogPaperIds: ["p1", "p2"] });
     render(<CompareNotesDialog />);
 
-    expect(screen.getByText("正在读取选中的论文与笔记…")).toBeInTheDocument();
+    // 300ms 内读完的等待不显示加载文案，只留出位置。
+    expect(screen.queryByText(/正在读取/)).toBeNull();
+    expect(document.querySelector(".ef-line-skeleton")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByTitle("回到总结")).toBeInTheDocument();
     });
@@ -140,5 +142,9 @@ describe("CompareNotesDialog · 五块笔记对照表", () => {
     await waitFor(() => {
       expect(screen.getByText("读取笔记失败，请稍后重试。")).toBeInTheDocument();
     });
+    // 失败留在原位，重试就地重读。
+    vi.spyOn(repo, "getPaper").mockResolvedValue(detail("p1", "CLIP"));
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByText("CLIP")).toBeInTheDocument();
   });
 });

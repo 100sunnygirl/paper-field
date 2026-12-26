@@ -268,6 +268,12 @@ export function endProgress(key: string): void {
   if (target) dismiss(target.id, "manual");
 }
 
+/** 重新尝试时收起上一次的失败：同一件事只有一处在说。 */
+export function dismissError(key: string): void {
+  const target = items.find((item) => item.key === key && item.tone === "error");
+  if (target) dismiss(target.id, "manual");
+}
+
 /** 关闭一条通知；reason 区分自动消退（auto）与手动 / 编程式关闭（manual）。 */
 export function dismiss(id: number, reason: ToastLogEvent["reason"] = "manual"): void {
   const target = items.find((item) => item.id === id);

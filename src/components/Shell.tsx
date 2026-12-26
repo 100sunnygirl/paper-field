@@ -291,8 +291,13 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                   >
                     {meta.title}
                   </button>
-                ) : (
+                ) : meta === null ? (
                   <span className="ef-drafts-paper is-missing">论文已不存在（草稿残留）</span>
+                ) : (
+                  // 标题还没读到：只留位置，不说「已不存在」。
+                  <span className="ef-drafts-paper" aria-hidden="true">
+                    {"\u00a0"}
+                  </span>
                 )}
                 <span className="ef-drafts-block-count mono">{blocks.length} 块</span>
                 {meta ? (
@@ -352,6 +357,8 @@ export function StatusStrip() {
   const mineruHealth = useField((s) => s.mineruHealth);
   const effectiveProvider = useField((s) => s.effectiveProvider);
   const mineruProbing = useField((s) => s.mineruProbing);
+  // 首次读取完成前不知道有多少篇：不写 0。
+  const booting = useField((s) => s.pendingView === "boot");
   // 标已读时状态条的已读计数做一次轻量跳动（与领域进度条同一脉冲源）。
   const readPulse = useReadPulse();
   // 五态：未配置 / 尚未探测 / 探测中 / 可用 / 暂不可用。探测窗口期不再误显「不可用」。
@@ -367,10 +374,10 @@ export function StatusStrip() {
   return (
     <footer className="ef-status">
       <span>
-        已读 <b className={readPulse ? "is-read-pulse" : ""}>{stats.read}</b> / {stats.total}
+        已读 <b className={readPulse ? "is-read-pulse" : ""}>{booting ? "–" : stats.read}</b> / {booting ? "–" : stats.total}
       </span>
       <span className="ok">
-        开源 <b>{stats.openSource}</b>
+        开源 <b>{booting ? "–" : stats.openSource}</b>
       </span>
       <JobsToggle />
       <DraftsEntry />

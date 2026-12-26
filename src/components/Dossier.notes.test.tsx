@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 describe("ReadingStage · 笔记保存快捷键与 Esc 保留草稿", () => {
-  it("编辑框内 ⌘S 保存当前块：落库、清草稿、给出保存提示", async () => {
+  it("编辑框内 ⌘S 保存当前块：落库、清草稿，块头显示已保存", async () => {
     const detail = paper();
     useField.setState({ mode: "field", paper: detail, selectedPaperId: "p1" });
     renderStage();
@@ -89,7 +89,9 @@ describe("ReadingStage · 笔记保存快捷键与 Esc 保留草稿", () => {
     fireEvent.keyDown(textarea, { key: "s", metaKey: true, bubbles: true, cancelable: true });
     await waitFor(() => expect(repo.updateNote).toHaveBeenCalledWith("p1", "summary", "用一句话总结这篇论文。", "manual", true));
     await waitFor(() => expect(useField.getState().drafts.p1).toBeUndefined());
-    expect(useField.getState().flash?.tone).toBe("ok");
+    expect(await screen.findByText("已保存")).toBeInTheDocument();
+    // 状态就在笔记旁边，不再另弹一条通知。
+    expect(useField.getState().flash).toBeNull();
   });
 
   it("Esc 只收起编辑器：草稿保留、出现「继续编辑」入口与提示", () => {
@@ -188,7 +190,7 @@ describe("ReadingStage · 笔记失焦自动落库", () => {
     expect(screen.getByText("原来的内容")).toBeInTheDocument();
   });
 
-  it("自动保存失败：草稿保留，失败提示可见", async () => {
+  it("自动保存失败：草稿保留，失败写在编辑框旁，再按一次就重试", async () => {
     vi.mocked(repo.updateNote).mockRejectedValueOnce(new Error("写入失败"));
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
@@ -196,9 +198,11 @@ describe("ReadingStage · 笔记失焦自动落库", () => {
     const textarea = screen.getByLabelText("总结内容");
     fireEvent.change(textarea, { target: { value: "会保存失败的内容" } });
     fireEvent.blur(textarea);
-    await waitFor(() => expect(useField.getState().flash?.tone).toBe("error"));
+    expect(await screen.findByText("没有保存，输入已保留。")).toHaveAttribute("title", "写入失败");
     expect(useField.getState().drafts.p1?.summary).toBe("会保存失败的内容");
-    expect(await screen.findByText("保存失败，输入已保留，可重试。")).toBeInTheDocument();
+    expect(useField.getState().flash).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重新保存" }));
+    await waitFor(() => expect(useField.getState().drafts.p1).toBeUndefined());
   });
 });
 

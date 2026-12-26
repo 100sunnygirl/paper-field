@@ -701,6 +701,7 @@ pub async fn restore_library_backup(app: AppHandle) -> Result<Option<BackupSumma
     let Some(src) = crate::platform::pick_path(&app, "恢复文库", kind).await? else {
         return Ok(None);
     };
+    crate::job_progress::Reporter::begin(&app, "restore");
     stage_restore(&app_config_dir(&app)?, &src).await.map(Some)
 }
 

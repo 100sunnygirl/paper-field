@@ -91,7 +91,7 @@ export function DomainTrashCard() {
                       type="button"
                       size="sm"
                       variant="danger"
-                      disabled={busyId === row.id}
+                      busy={busyId === row.id}
                       onClick={() => void purge(row.id)}
                     >
                       确认彻底删除
@@ -106,10 +106,10 @@ export function DomainTrashCard() {
                       type="button"
                       size="sm"
                       variant="primary"
-                      disabled={busyId === row.id}
+                      busy={busyId === row.id}
                       onClick={() => void restore(row.id)}
                     >
-                      {busyId === row.id ? "恢复中…" : "恢复领域"}
+                      恢复领域
                     </Button>
                     <Button type="button" size="sm" variant="text" onClick={() => setConfirmPurge(row.id)}>
                       彻底删除…

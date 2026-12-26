@@ -2323,12 +2323,14 @@ export const repo = {
     };
   },
 
-  async papersForExport(domainId: string): Promise<PaperDetail[]> {
+  /** onRead 每读完一篇调用一次；返回 false 表示用户取消，立即停下。 */
+  async papersForExport(domainId: string, onRead?: (done: number, total: number) => boolean): Promise<PaperDetail[]> {
     const papers = await this.listPapers(domainId);
     const details: PaperDetail[] = [];
-    for (const paper of papers) {
+    for (const [index, paper] of papers.entries()) {
       const detail = await this.getPaper(paper.id);
       if (detail) details.push(detail);
+      if (onRead && !onRead(index + 1, papers.length)) throw new Error("EXPORT_CANCELLED");
     }
     return details;
   },
