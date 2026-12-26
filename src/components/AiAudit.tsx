@@ -3,6 +3,7 @@ import { latestAiWrite, noteVersions, type AiWriteRecord, type NoteVersion } fro
 import { BIBLIO_PROVIDER_LABELS, META_FIELD_LABELS, NOTE_DISPLAY_ORDER, NOTE_LABELS, type NoteKind } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { useField } from "../store";
+import { ScrollArea } from "./ScrollArea";
 import { Button, Dialog, Icon } from "./ui";
 
 /** diff 行里旧值 / 新值的显示上限：够认出内容即可，整段对照在正文里看。 */
@@ -309,7 +310,7 @@ export function NotePreviewDialog() {
         《{notePreview.paperTitle}》
       </p>
       {hasDraftDiff ? (
-        <ul className="ef-confirm-list ef-draft-list">
+        <ScrollArea as="ul" lane="list" className="ef-confirm-list ef-draft-list">
           {notePreview.kinds.map((kind) => {
             const change = notePreview.changes.find((item) => item.kind === kind);
             const current = drafts[paperId]?.[kind] ?? notePreview.before[kind]?.content ?? "";
@@ -350,7 +351,7 @@ export function NotePreviewDialog() {
               </li>
             );
           })}
-        </ul>
+        </ScrollArea>
       ) : (
         <p>没有变化</p>
       )}

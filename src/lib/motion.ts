@@ -331,6 +331,13 @@ function follow(items: Iterable<Element>, { x = 0, y = 0, dim = 0, stagger = 0, 
   }
 }
 
+/** 浮层里依次跟上的内容。滚动区（ScrollArea）多出的外壳和滚动条不算，取它里面的。 */
+function contents(el: HTMLElement): Iterable<Element> {
+  const only = el.childElementCount === 1 ? el.firstElementChild! : el;
+  const box = [el, only].find((node) => node.classList.contains("ef-scroll"));
+  return (box?.firstElementChild ?? el).children;
+}
+
 // ---- 各类入场 ----
 
 type Plan = {
@@ -439,7 +446,7 @@ export function menuEntrance(side: Side, align: "left" | "right" | "center", sof
       origin: vertical ? `${align} ${near}` : `${near} center`,
       curve: kindCurve("menu"),
       fade: readToken(MOTION.menu.fade) * factor,
-      content: (el) => follow(el.children, { x: -6, curve: bezier(220 * factor, 0.22, 1, 0.36, 1), stagger: soft < 1 ? 0 : 20 }),
+      content: (el) => follow(contents(el), { x: -6, curve: bezier(220 * factor, 0.22, 1, 0.36, 1), stagger: soft < 1 ? 0 : 20 }),
     };
   };
 }
@@ -565,7 +572,7 @@ const dialogPlan: Entrance = () => {
     origin: "center",
     curve: kindCurve("panel"),
     fade: readToken(MOTION.panel.fade) * factor,
-    content: (panel) => follow(panel.children, { x: -8, dim: 0.72, curve: bezier(220 * factor, 0.22, 1, 0.36, 1) }),
+    content: (panel) => follow(contents(panel), { x: -8, dim: 0.72, curve: bezier(220 * factor, 0.22, 1, 0.36, 1) }),
   };
 };
 

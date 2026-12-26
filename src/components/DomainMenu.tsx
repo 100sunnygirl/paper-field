@@ -5,6 +5,7 @@ import { domainAccentVar } from "../lib/domainExtras";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { menuDownLeft } from "./motion";
+import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 
 /**
@@ -72,7 +73,7 @@ export function DomainMenu() {
         </span>
       </button>
       {open ? (
-        <div ref={menuDownLeft} className="ef-domain-menu" role="menu" aria-label="领域快捷切换">
+        <ScrollArea rootRef={menuDownLeft} className="ef-domain-menu-view" rootClassName="ef-domain-menu" lane="menu" role="menu" aria-label="领域快捷切换">
           {domains.map((item, index) => {
             const stat = census?.[item.id] ?? null;
             const read = stat?.read ?? 0;
@@ -136,7 +137,7 @@ export function DomainMenu() {
               <Icon name="right" />
             </button>
           </div>
-        </div>
+        </ScrollArea>
       ) : null}
     </div>
   );

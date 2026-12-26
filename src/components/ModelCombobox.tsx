@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { menuEntrance } from "../lib/motion";
 import { useOverlayToggle } from "./motion";
+import { ScrollArea } from "./ScrollArea";
 
 const LIST_MOTION = menuEntrance("down", "center");
 
@@ -67,7 +68,7 @@ export function ModelCombobox({
     }
   };
 
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   useOverlayToggle(listRef, expanded, LIST_MOTION);
 
   return (
@@ -105,7 +106,17 @@ export function ModelCombobox({
       >
         ▾
       </button>
-      <ul ref={listRef} id={listId} role="listbox" aria-label="候选模型" className="ef-combobox-list" hidden={!expanded}>
+      <ScrollArea
+        as="ul"
+        rootRef={listRef}
+        id={listId}
+        role="listbox"
+        aria-label="候选模型"
+        className="ef-combobox-view"
+        rootClassName="ef-combobox-list"
+        lane="menu"
+        hidden={!expanded}
+      >
         {shown.map((model, i) => (
           <li
             key={model}
@@ -119,7 +130,7 @@ export function ModelCombobox({
             {model}
           </li>
         ))}
-      </ul>
+      </ScrollArea>
     </span>
   );
 }

@@ -42,6 +42,7 @@ import { pad2, shortcut } from "../lib/util";
 import { useField } from "../store";
 import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
+import { ScrollArea } from "./ScrollArea";
 import { Button, Icon } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
@@ -228,7 +229,7 @@ function JobsPanelBody() {
         </div>
       </dl>
 
-      <div className="ef-jobs-scroll">
+      <ScrollArea className="ef-jobs-scroll" rootClassName="ef-fill">
         <NoticeList />
 
         {view.batch ? <BatchCard batch={view.batch} onJump={jump} /> : null}
@@ -267,7 +268,7 @@ function JobsPanelBody() {
         <JournalSection />
 
         <NotifyPrefsBar />
-      </div>
+      </ScrollArea>
     </section>
   );
 }
@@ -528,7 +529,7 @@ function BatchCard({
       </div>
 
       {view === "list" ? (
-        <ol className="ef-seglist" aria-label={`逐篇列表：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}>
+        <ScrollArea as="ol" lane="list" className="ef-seglist" aria-label={`逐篇列表：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}>
           {batch.segments.map((segment, index) => (
             <li key={segment.paperId} className={`is-${segment.state}`}>
               <button
@@ -544,7 +545,7 @@ function BatchCard({
               {segment.note ? <span className="ef-seglist-note">{segment.note}</span> : null}
             </li>
           ))}
-        </ol>
+        </ScrollArea>
       ) : batch.total <= SEGMENT_LIMIT ? (
         <ol
           className="ef-segments"

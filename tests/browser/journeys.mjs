@@ -264,6 +264,89 @@ async function exportJson(page, capture) {
   }
 }
 
+/** 滚动区：长列表能滚到底、细条不占宽度；宽表横向滚动且条吸在可视区底部；轨道上的命中与小节点了就到。 */
+async function scrollAreas(page, capture) {
+  await openWorkstation(page);
+  const title = "滚动区验收长文";
+  await page.evaluate(async (name) => {
+    const { repo } = await import("/src/lib/repo.ts");
+    const [domain] = await repo.listDomains();
+    for (let i = 1; i <= 24; i += 1) await repo.createPaper({ domainId: domain.id, title: `列表占位 ${i}` });
+    const paper = await repo.createPaper({ domainId: domain.id, title: name });
+    const columns = Array.from({ length: 16 }, (_, i) => `Metric${i + 1}`);
+    const row = (cells) => `| ${cells.join(" | ")} |`;
+    const table = [row(columns), row(columns.map(() => "---"))]
+      .concat(Array.from({ length: 60 }, (_, r) => row(columns.map((_, c) => `value${r}.${c}`))))
+      .join("\n");
+    const prose = "Attention relates positions of a sequence. ".repeat(40);
+    const sections = Array.from({ length: 8 }, (_, i) => `## Part ${i + 1}\n\n${prose}\n\n${i === 2 ? table : prose}`);
+    await repo.saveParsedMarkdown(paper.id, `${sections.join("\n\n")}\n\nThe needle sits here.`);
+  }, title);
+  await page.waitForTimeout(300);
+  await page.reload({ waitUntil: "domcontentloaded" });
+
+  const list = paperList(page);
+  await list.getByRole("button", { name: /列表占位 24/ }).waitFor({ timeout: 45000 });
+  await list.hover();
+  await page.mouse.wheel(0, 20000);
+  await page.waitForFunction(() => {
+    const el = document.querySelector(".ef-paper-list");
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  await list.evaluate((el) => {
+    if (el.offsetWidth !== el.clientWidth) throw new Error("the paper list lost width to a scroll bar");
+  });
+  await page.mouse.wheel(0, -20000);
+
+  // ↑↓ 选到列表外的论文时，列表跟过去。
+  const selectedInView = () =>
+    page.waitForFunction(() => {
+      const view = document.querySelector(".ef-paper-list").getBoundingClientRect();
+      const row = document.querySelector('.ef-paper-list [aria-current="true"]')?.getBoundingClientRect();
+      return row && row.top >= view.top && row.bottom <= view.bottom;
+    });
+  for (let i = 0; i < 16; i += 1) await page.keyboard.press("ArrowDown");
+  await selectedInView();
+  if (!(await list.evaluate((el) => el.scrollTop))) throw new Error("16 presses of ArrowDown never scrolled the list");
+  for (let i = 0; i < 16; i += 1) await page.keyboard.press("ArrowUp");
+  await selectedInView();
+  await page.mouse.wheel(0, -20000);
+
+  await list.getByRole("button", { name: new RegExp(title) }).click();
+  await page.getByRole("heading", { name: title, level: 1 }).waitFor();
+  await page.locator("#fulltext > summary").click();
+  await page.locator("#fulltext table").evaluate((table) => {
+    table.scrollIntoView({ block: "start" });
+    if (table.scrollWidth <= table.clientWidth) throw new Error("a 16-column table was squeezed instead of scrolling");
+  });
+  await page.locator(".ef-md-wide > .ef-scroll-bar[data-stuck]").waitFor({ state: "attached" });
+  await capture("wide-table");
+
+  await page.getByRole("searchbox", { name: "检索解析全文" }).fill("needle");
+  const match = page.locator("#read-scroll ~ .ef-scroll-bar > .is-match");
+  await match.waitFor();
+  const at = await match.boundingBox();
+  await page.mouse.move(at.x + 6, at.y + 2);
+  await page.locator(".ef-scroll-card").filter({ hasText: "The needle sits here." }).waitFor();
+  await capture("match-card");
+  await page.mouse.click(at.x + 6, at.y + 2);
+  await page.waitForFunction(() => {
+    const view = document.querySelector("#read-scroll").getBoundingClientRect();
+    const hit = document.querySelector("mark.ef-ft-hit").getBoundingClientRect();
+    return hit.top >= view.top && hit.bottom <= view.bottom;
+  });
+
+  const tick = await page.locator("#read-scroll ~ .ef-scroll-bar > .is-landmark").nth(1).boundingBox();
+  const right = await page.locator("#read-scroll").evaluate((el) => el.getBoundingClientRect().right);
+  await page.mouse.move(right - 15, tick.y + 1);
+  await page.locator(".ef-scroll-card").filter({ hasText: "Part 2" }).waitFor();
+  await page.mouse.click(right - 15, tick.y + 1);
+  await page.waitForFunction(() => {
+    const view = document.querySelector("#read-scroll").getBoundingClientRect();
+    return Math.abs(document.querySelector("#ft-sec-1").getBoundingClientRect().top - view.top - 24) < 2;
+  });
+}
+
 /** 入场退场是 Web Animations，jsdom 里不播：连续开合后不能留下残影、半透明或错位。 */
 async function interruptedMotion(page) {
   await openWorkstation(page);
@@ -358,6 +441,13 @@ export const journeys = [
     proves: "导出一个可直接解析的 .json，含阅读状态、已读时间与笔记",
     sources: ["src/lib/export.ts", "src/components/SystemView.tsx", "src/store.ts"],
     run: exportJson,
+  },
+  {
+    name: "scroll-areas",
+    entry: "阅读 → 滚动论文列表 → 打开长文 → 展开解析全文 → 检索全文",
+    proves: "列表能滚到底、不丢宽度、跟随 ↑↓ 选中，宽表横向滚动，轨道上的命中与小节可指可点",
+    sources: ["src/components/ScrollArea.tsx", "src/lib/scrollTrack.ts", "src/lib/fulltextTrack.ts"],
+    run: scrollAreas,
   },
   {
     name: "interrupted-motion",

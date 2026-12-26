@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { MINERU_STATUS_LABELS, READING_STATUS_LABELS, type FieldSource, type PaperListItem } from "../lib/types";
 import { hasDraft as paperHasDraft, useField } from "../store";
 import { useListMotion } from "./motion";
+import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 
 /** 批量模式与「全选」共用的复选方块：行首替代序号出现，视觉与状态徽标同源。 */
@@ -138,10 +139,10 @@ export function PaperMatrix({
   rowExtra?: (paper: PaperListItem) => ReactNode;
   compact?: boolean;
 }) {
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
   useListMotion(listRef);
   return (
-    <div ref={listRef} className="ef-paper-list" role="listbox" aria-label="论文列表">
+    <ScrollArea ref={listRef} className="ef-paper-list" rootClassName="ef-fill" role="listbox" aria-label="论文列表">
       {papers.map((paper) => (
         <PaperRow
           key={paper.id}
@@ -154,6 +155,6 @@ export function PaperMatrix({
           extra={rowExtra?.(paper)}
         />
       ))}
-    </div>
+    </ScrollArea>
   );
 }
