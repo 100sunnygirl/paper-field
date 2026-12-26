@@ -19,9 +19,8 @@ import { hasUsableProvider } from "../lib/settings";
 import { biblioEmailConfigured } from "../lib/biblio";
 import { deferredPaperIds, deferPaper, undeferPaper } from "../lib/deferredPapers";
 import { readNextAdd, readNextList, readNextMove, readNextRemove } from "../lib/readNext";
-import { pad2, shortcut } from "../lib/util";
+import { shortcut } from "../lib/util";
 import { domainAccentVar } from "../lib/domainExtras";
-import { formatDate } from "../lib/util";
 import {
   DEFAULT_INTAKE_VIEW,
   useField,
@@ -223,27 +222,25 @@ export function IntakeIdleCapabilities() {
   const capabilities = [
     {
       key: "mineru",
-      name: "PDF 解析（MinerU）",
+      name: "PDF 解析",
       ok: mineru.configured,
       detail: mineru.configured
-        ? `已配置，首选 ${providerLabel(mineru.order[0])}`
-        : "未配置——没有可用解析源时论文只入库不解析",
+        ? providerLabel(mineru.order[0])
+        : "未配置",
       anchor: "mineru",
     },
     {
       key: "biblio",
       name: "文献库查询",
       ok: biblioEmailConfigured(biblio.email),
-      detail: biblioEmailConfigured(biblio.email)
-        ? "已填联系邮箱（走礼貌池）；不配置也能查，只是走公共池"
-        : "未配置邮箱——不影响查询，只是走公共额度池",
+      detail: biblioEmailConfigured(biblio.email) ? "已配置" : "未配置",
       anchor: "biblio",
     },
     {
       key: "llm",
-      name: "模型补全（AI）",
+      name: "AI 补全",
       ok: hasUsableProvider(settings),
-      detail: hasUsableProvider(settings) ? "已配置可用的 AI 服务" : "未配置——著录与笔记仍可全手动录入",
+      detail: hasUsableProvider(settings) ? "已配置" : "未配置",
       anchor: "llm",
     },
   ];
@@ -255,7 +252,7 @@ export function IntakeIdleCapabilities() {
           <b>{item.name}</b>
           <span className="ef-idle-detail">{item.detail}</span>
           <button type="button" onClick={() => openSystemCard(item.anchor)}>
-            {item.ok ? "去设置查看" : "去设置"}
+            设置
           </button>
         </div>
       ))}
@@ -268,7 +265,7 @@ export function IntakeIdleCapabilities() {
   return (
     <div className="ef-empty-guide ef-intake-cleared">
       <p className="no-results" role="status">
-        队列已清空——没有待处理的论文，也没有进行中的作业。处理完的论文在归档里。
+        队列已清空
       </p>
       <div className="ef-guide-actions">
         <Button type="button" size="sm" variant="primary" onClick={() => void setMode("archive")}>
@@ -291,14 +288,7 @@ export function ArchiveEmptyGuide() {
     intake.find((p) => p.readingStatus !== "read") ?? papers.find((p) => p.readingStatus !== "read") ?? null;
   return (
     <div className="ef-empty-guide">
-      <p className="no-results">还没有手动标记已读的论文。</p>
-      <ol className="ef-guide-steps">
-        <li>在「现场」或「入库」打开一篇论文，点「打开 PDF」开始阅读。</li>
-        <li>边读边写下五块现场笔记：总结 / 亮点 / 不足 / 启示 / 备注。</li>
-        <li>
-          读完按 <kbd>{shortcut("R")}</kbd> 或在资料栏把阅读状态改为「已读」，论文就会进入这里。
-        </li>
-      </ol>
+      <p className="no-results">还没有已读论文</p>
       <div className="ef-guide-actions">
         <Button
           type="button"
@@ -729,30 +719,17 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           className="ef-nav-head"
           style={domainAccentVar(domain?.accent) ? ({ "--pf-domain-accent": domainAccentVar(domain!.accent) } as CSSProperties) : undefined}
         >
-          <div className="ef-overline">
-            <span>研究领域</span>
-            {domain?.code ? <span className="ef-code">{domain.code}</span> : null}
-          </div>
           <DomainMenu />
-          <p className="ef-nav-sum">{domain?.summary ?? "选择或创建领域，开始组织论文。"}</p>
           {domain?.keyQuestion ? (
             <p className="ef-domain-question" title={domain.keyQuestion}>
-              <span className="ef-domain-question-label">关键问题</span>
               {domain.keyQuestion}
             </p>
           ) : null}
-          <div className="ef-progress-label">
-            <span>阅读进度</span>
-            <span className="ef-progress-value">
-              已读 <b className={`mono${readPulse ? " is-read-pulse" : ""}`}>{domainRead}</b>
-              <span className="mono"> / {domainPapers.length}</span>
-            </span>
-          </div>
           {/* 三段化：未读 / 在读 / 已读一眼可见积压结构；本周新增标出活跃度。 */}
           <div className="ef-progress-segments" role="img" aria-label={`未读 ${domainUnread} 篇，在读 ${domainReading} 篇，已读 ${domainRead} 篇`}>
             <span className="seg-unread mono">未读 {domainUnread}</span>
             <span className="seg-reading mono">在读 {domainReading}</span>
-            <span className="seg-read mono">已读 {domainRead}</span>
+            <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 {domainRead}</span>
           </div>
           <div className={`ef-progress${readPulse ? " is-read-pulse" : ""}`} aria-hidden="true">
             <i style={{ width: `${Math.round(fill * 100)}%` }} />
@@ -770,9 +747,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               title={`继续阅读：${lastRead.titleZh || lastRead.title}`}
               onClick={() => void selectPaper(lastRead.id)}
             >
-              <span className="ef-last-read-label">上次阅读</span>
+              <span className="ef-last-read-label">继续阅读</span>
               <span className="ef-last-read-title">{lastRead.titleZh || lastRead.title}</span>
-              <span className="mono">{formatDate(lastRead.readAt)}</span>
             </button>
           ) : null}
         </div>
@@ -780,13 +756,9 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
 
       {mode === "archive" ? (
         <div className="ef-nav-head">
-          <div className="ef-overline">
-            <span>全部领域 · 已读</span>
-          </div>
           <div className="ef-domain-picker">
             <h2>归档</h2>
           </div>
-          <p className="ef-nav-sum">只有你手动标记已读的论文会出现在这里。AI 不会自动标记已读。</p>
           {!statsDismissed && archive.length ? (
             <ArchiveStatsCard
               items={archive}
@@ -801,13 +773,9 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
 
       {mode === "intake" ? (
         <div className="ef-nav-head">
-          <div className="ef-overline">
-            <span>全部领域 · 未手动标为已读</span>
-          </div>
           <div className="ef-domain-picker">
             <h2>入库</h2>
           </div>
-          <p className="ef-nav-sum">未手动标为已读的论文，以及 MinerU 解析和 AI 补全作业。</p>
           {/* 从入库页发起的导入默认落进当前选中领域却不可见：常驻「将导入到」可就地更换或新建。 */}
           <ImportTarget />
           {importFailures.length ? (
@@ -836,7 +804,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                   </li>
                 ))}
               </ul>
-              <p className="ef-nav-sum">重试按失败时选定的目标领域导入；成功或确认重复后自动移出清单。</p>
             </div>
           ) : null}
           {/* 首次导入引导卡：只出现一次（可收起），给出两条下一步。 */}
@@ -845,7 +812,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           localStorage.getItem("paper-field.has-imported") === "1" &&
           intake.length ? (
             <div className="ef-intake-guide" aria-label="首次导入引导">
-              <p>第一次导入完成。论文正在排队解析；解析完成后就可以开始读。</p>
               <div className="ef-guide-actions">
                 <Button
                   type="button"
@@ -973,7 +939,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             <div className="ef-import-retry is-title-review">
               <div className="ef-import-retry-head">
                 <span>标题待确认 · {titlePending.length} 篇</span>
-                <span className="ef-nav-sum">标题仍是文件名</span>
               </div>
               <ul className="ef-import-retry-list">
                 {titlePending.slice(0, 4).map((paper) => (
@@ -1009,7 +974,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 ))}
               </ul>
               {titlePending.length > 4 ? (
-                <p className="ef-nav-sum">其余 {titlePending.length - 4} 篇在上方列表里逐篇处理。</p>
+                <p className="ef-nav-sum">另有 {titlePending.length - 4} 篇</p>
               ) : null}
             </div>
           ) : null}
@@ -1047,7 +1012,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 ))}
               </ul>
               {importSummary.failed.length > 6 ? (
-                <p className="ef-nav-sum">其余 {importSummary.failed.length - 6} 个失败文件见入库页「导入待重试」清单。</p>
+                <p className="ef-nav-sum">另有 {importSummary.failed.length - 6} 个</p>
               ) : null}
               <div className="ef-import-summary-actions">
                 <Button type="button" size="sm" onClick={() => void retryImportFailures()}>
@@ -1134,35 +1099,37 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               ))}
             </select>
           </label>
-          <Button
-            type="button"
-            size="sm"
-            className={archiveView.groupByDomain ? "is-active" : ""}
-            aria-pressed={archiveView.groupByDomain}
-            onClick={() => setArchiveView({ groupByDomain: !archiveView.groupByDomain })}
-          >
-            按领域分组
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className={archiveView.searchNotes ? "is-active" : ""}
-            aria-pressed={archiveView.searchNotes}
-            title="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
-            onClick={() => setArchiveView({ searchNotes: !archiveView.searchNotes })}
-          >
-            含笔记
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className={archiveView.searchFulltext ? "is-active" : ""}
-            aria-pressed={archiveView.searchFulltext}
-            title="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
-            onClick={() => setArchiveView({ searchFulltext: !archiveView.searchFulltext })}
-          >
-            含全文
-          </Button>
+          <div className="ef-tool-actions">
+            <Button
+              type="button"
+              size="sm"
+              className={archiveView.groupByDomain ? "is-active" : ""}
+              aria-pressed={archiveView.groupByDomain}
+              onClick={() => setArchiveView({ groupByDomain: !archiveView.groupByDomain })}
+            >
+              按领域分组
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className={archiveView.searchNotes ? "is-active" : ""}
+              aria-pressed={archiveView.searchNotes}
+              title="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
+              onClick={() => setArchiveView({ searchNotes: !archiveView.searchNotes })}
+            >
+              含笔记
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className={archiveView.searchFulltext ? "is-active" : ""}
+              aria-pressed={archiveView.searchFulltext}
+              title="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
+              onClick={() => setArchiveView({ searchFulltext: !archiveView.searchFulltext })}
+            >
+              含全文
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -1230,15 +1197,17 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               {intake.some((p) => !p.mineruProvider) ? <option value="__none__">未记录来源</option> : null}
             </select>
           </label>
-          <Button
-            type="button"
-            size="sm"
-            variant="text"
-            title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
-            onClick={() => setIntakeView(DEFAULT_INTAKE_VIEW)}
-          >
-            清空条件
-          </Button>
+          <div className="ef-tool-actions">
+            <Button
+              type="button"
+              size="sm"
+              variant="text"
+              title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
+              onClick={() => setIntakeView(DEFAULT_INTAKE_VIEW)}
+            >
+              清空条件
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -1287,13 +1256,10 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </Button>
           ) : null}
           {activeJobs.length === 0 ? (
-            <>
-              <p className="ef-nav-sum">当前没有进行中的 AI 作业。</p>
-              <IntakeIdleCapabilities />
-            </>
+            <IntakeIdleCapabilities />
           ) : null}
           <Button type="button" variant="link" className="ef-jobs-link" onClick={() => setJobsOpen(true)}>
-            在作业面板查看阶段与进度
+            作业面板
             <Icon name="right" />
           </Button>
         </div>
@@ -1302,7 +1268,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       <div className="ef-nav-search">
         {restoredSearchFor && restoredSearchFor === selectedDomainId ? (
           <p className="ef-restored-search" aria-live="polite">
-            已恢复这个领域上次的搜索「{search}」
+            已恢复搜索「{search}」
             <button
               type="button"
               onClick={() => {
@@ -1321,7 +1287,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       {mode === "field" && search.trim() && searchCarried ? (
         <div className="ef-search-carry" role="note">
           <span>
-            已切换领域，列表仍按此前的搜索词「{search.trim()}」过滤（本领域 {list.length} 篇命中）
+            「{search.trim()}」{list.length} 篇命中
           </span>
           <Button type="button" size="sm" variant="text" onClick={() => void setSearch("")}>
             清空搜索
@@ -1468,11 +1434,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           </>
         ) : (
           <>
-            <span className="ef-list-title">
-              {mode === "archive" ? "已读归档" : mode === "intake" ? "待处理论文" : "本领域论文"}
-            </span>
             <span className="ef-list-head-right">
-              <span className="ef-count mono">{pad2(mode === "field" ? domainPapers.length : visible.length)}</span>
+              <span className="ef-count">{mode === "field" ? domainPapers.length : visible.length} 篇</span>
               {visible.length ? (
                 <Button
                   type="button"
@@ -1502,21 +1465,21 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <p className="no-results">
             {search.trim() ? (
               <>
-                没有符合条件的论文。可以调整搜索词或切换领域。
+                没有符合条件的论文
                 <Button type="button" size="sm" variant="text" className="ef-carry-clear" onClick={() => void setSearch("")}>
                   清空搜索查看全部
                 </Button>
               </>
             ) : mode === "archive" ? (
               archive.length
-                ? "没有符合条件的已读论文。可以调整上方的领域 / 年份筛选或开源状态。"
-                : "还没有手动标记已读的论文。"
+                ? "没有符合条件的论文"
+                : "还没有已读论文"
             ) : mode === "intake" ? (
               intake.length
-                ? "当前筛选下没有论文。可以切换上方的解析状态分组或调整搜索词。"
-                : "没有待处理论文。"
+                ? "没有符合条件的论文"
+                : "没有待处理论文"
             ) : (
-              "此领域还没有论文。"
+              "还没有论文"
             )}
           </p>
         )

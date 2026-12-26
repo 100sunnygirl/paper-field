@@ -92,9 +92,6 @@ export function MergeDomainDialog() {
         </>
       }
     >
-      <p>
-        把一个领域的全部论文（含笔记、解析全文与作者）完整并入另一个领域，然后删除来源领域。同名论文不会自动去重，预览里会列出来供你确认。
-      </p>
       <div className="ef-merge-selects">
         <Field label="来源领域（合并后删除）">
           <select
@@ -133,13 +130,13 @@ export function MergeDomainDialog() {
       {preview ? (
         <div className="ef-merge-preview">
           <p aria-live="polite">
-            「{preview.fromName}」<strong>{preview.fromCount}</strong> 篇 → 「{preview.intoName}」（现,{" "}
+            「{preview.fromName}」<strong>{preview.fromCount}</strong> 篇 → 「{preview.intoName}」（现有{" "}
             <strong>{preview.intoCount}</strong> 篇）
           </p>
           {preview.duplicates.length ? (
             <>
               <p className="ef-merge-dup-head">
-                两边有 {preview.duplicates.length} 篇同名论文（合并后同名共存，可自行批量删除）：
+                两边有 {preview.duplicates.length} 篇同名论文
               </p>
               <ul className="ef-merge-dups">
                 {preview.duplicates.slice(0, 8).map((item) => (
@@ -147,11 +144,11 @@ export function MergeDomainDialog() {
                 ))}
               </ul>
               {preview.duplicates.length > 8 ? (
-                <p className="ef-field-hint">另有 {preview.duplicates.length - 8} 篇同名论文未逐条列出。</p>
+                <p className="ef-field-hint">另有 {preview.duplicates.length - 8} 篇</p>
               ) : null}
             </>
           ) : (
-            <p className="ef-field-hint">两边没有同名论文。</p>
+            <p className="ef-field-hint">没有同名论文</p>
           )}
         </div>
       ) : fromId && intoId && fromId !== intoId ? (

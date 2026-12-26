@@ -84,12 +84,12 @@ export function AiDiffDialog() {
       }
     >
       {!record ? (
-        <p>这次会话里还没有这篇论文的 AI 写入记录。快照与版本只保存在本次会话中，重启后会清空。</p>
+        <p>没有 AI 写入记录</p>
       ) : (
         <>
           <p>
             {record.kind === "meta" ? "补全论文信息" : "起草阅读笔记"} · {formatDate(new Date(record.at).toISOString())} ·
-            《{record.paperTitle}》。AI 写入之后你又改过的字段 / 笔记块不会被撤销覆盖。
+            《{record.paperTitle}》
           </p>
           {record.meta ? (
             <section className="ef-diff-block" aria-label="字段变更">
@@ -126,11 +126,7 @@ export function AiDiffDialog() {
             </section>
           ) : null}
           <section className="ef-diff-block" aria-label="笔记版本">
-            <h3>笔记版本（本次会话）</h3>
-            <p className="ef-diff-note">
-              AI 写入与手动保存都会记一个版本；点击「恢复」把该块写回所选版本（作为手动保存落库）。
-              版本只保存在本次会话中，重启后清空。
-            </p>
+            <h3>笔记版本</h3>
             {NOTE_DISPLAY_ORDER.filter((kind) => (versionsByKind[kind]?.length ?? 0) > 0).map((kind) => (
               <div className="ef-diff-versions" key={kind}>
                 <h4>{NOTE_LABELS[kind].zh}</h4>
@@ -213,8 +209,7 @@ export function MetaPreviewDialog() {
       }
     >
       <p>
-        《{metaPreview.paperTitle}》· 这次补全只做了查询与生成，还没有写库。下面是确认后将写入的字段；
-        预览期间你手动改过的内容在写入时仍会保留。
+        《{metaPreview.paperTitle}》
       </p>
       {metaPreview.changes.length ? (
         <section className="ef-diff-block" aria-label="将写入的字段">
@@ -237,7 +232,7 @@ export function MetaPreviewDialog() {
           </ul>
         </section>
       ) : (
-        <p>没有需要写入的字段：空白已补齐或你手动改过的内容都保留原样。</p>
+        <p>没有需要写入的字段</p>
       )}
     </Dialog>
   );
@@ -310,8 +305,7 @@ export function NotePreviewDialog() {
       }
     >
       <p>
-        《{notePreview.paperTitle}》· AI 已起草，还没有写库。逐块勾选要采纳的草稿；
-        未勾选与起草期间你再改过的块都不会被写入。默认只勾选空块。
+        《{notePreview.paperTitle}》
       </p>
       {hasDraftDiff ? (
         <ul className="ef-confirm-list ef-draft-list">
@@ -357,7 +351,7 @@ export function NotePreviewDialog() {
           })}
         </ul>
       ) : (
-        <p>这次起草没有产生变化，无需采纳。</p>
+        <p>没有变化</p>
       )}
     </Dialog>
   );

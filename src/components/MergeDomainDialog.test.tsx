@@ -60,7 +60,7 @@ describe("MergeDomainDialog · 合并领域", () => {
       mergeDomains,
     });
     render(<MergeDomainDialog />);
-    await screen.findByText(/两边没有同名论文/);
+    await screen.findByText("没有同名论文");
     const confirm = screen.getByRole("button", { name: "确认合并" });
     fireEvent.click(confirm);
     await waitFor(() => expect(mergeDomains).toHaveBeenCalledWith("d-1", "d-2"));
@@ -82,6 +82,6 @@ describe("MergeDomainDialog · 合并领域", () => {
     }));
     useField.setState({ dialog: "merge-domain", domains: DOMAINS, selectedDomainId: "d-1", previewDomainMerge });
     render(<MergeDomainDialog />);
-    expect(await screen.findByText(/另有 2 篇同名论文未逐条列出/)).toBeInTheDocument();
+    expect(await screen.findByText("另有 2 篇")).toBeInTheDocument();
   });
 });

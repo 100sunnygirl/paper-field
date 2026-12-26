@@ -69,7 +69,6 @@ export function Dock() {
       <div className="ef-brand">
         <span className="ef-mark" aria-hidden="true" />
         <strong>PAPER FIELD</strong>
-        <small>论文阅读工作台</small>
       </div>
     </header>
   );

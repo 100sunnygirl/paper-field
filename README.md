@@ -6,9 +6,9 @@ Local-first research-paper notes for macOS and Windows. Organize papers by resea
 
 ## Reading-workstation UI pass / 阅读工作台改版
 
-The product chrome is a **reading workstation**: charcoal top bar, pale mode rail, paper list, document stage, and a quiet context rail. Signal yellow (`#FFFA00`) is reserved for **打开 PDF** and small selection cues — not every button. Body text uses `#30332F` on canvas `#F2F2F0` / surface `#FFFFFF`, with muted `#686B64`. UI type is a single stack (`Inter / Noto Sans SC / PingFang SC`); monospace is only for indices and identifiers.
+The product chrome is a **reading workstation**: charcoal top bar, pale mode rail, paper list, document stage, and a quiet context rail. Signal yellow (`#FFFA00`) is reserved for **打开 PDF** and small selection cues — not every button. Body text uses `#30332F` on surface `#FFFFFF`, with muted `#686B64`; the mode rail and paper list sit on slightly darker tones instead of behind rules. There are no divider lines and no nested cards: grouping comes from distance (more space above a heading than below it) and one shared left edge per column. Only form controls carry an outline, and only floating layers carry a shadow. UI type is a single stack (`Inter / PingFang SC / Noto Sans CJK SC`) on an 11 / 13 / 14 / 15 / 18 / 26px scale; numbers use tabular figures, and monospace is only for code, shortcuts and logs. The reading column holds 40 CJK characters per line and scales with the body size.
 
-产品界面是阅读工作台：炭黑顶栏、浅色模式轨、论文列表、正文舞台和安静的资料栏。信号黄只用于「打开 PDF」和少量选中提示。现场笔记顺序为总结 → 亮点 → 不足 → 启示 → 备注。
+产品界面是阅读工作台：炭黑顶栏、浅色模式轨、论文列表、正文舞台和安静的资料栏。信号黄只用于「打开 PDF」和少量选中提示。界面不用分割线，也不套卡片：归属靠间距（标题上方的留白大于下方）和每栏统一的左对齐线，只有表单控件有描边、只有浮层有投影。界面字号走 11 / 13 / 14 / 15 / 18 / 26px，正文每行 40 个汉字、随字号一起缩放。界面上不放说明文字，用法与数据去向写在本文档。现场笔记顺序为总结 → 亮点 → 不足 → 启示 → 备注。
 
 ## Phase 1 scope
 
@@ -89,7 +89,7 @@ Without a key, add papers and edit every field by hand. Sample domains (多模�
 
 **清除已保存的 Key**：系统页 AI 服务设置卡在已保存 Key 时显示「清除已保存的 Key…」，二段确认后 Keychain（或 Linux 上的 `secrets.json`）中的 Key 即被删除（`tauri-plugin-store` 里的历史镜像也会一并清掉），状态条回到「未配置 AI」。
 
-**文献库著录**：不配置也能查。系统页「文献库」里的联系邮箱、OpenAlex Key、Semantic Scholar Key 都是可选项，只改变请求走公共池还是礼貌池 / 个人额度，不改变查哪些库、按什么顺序查。联系邮箱只发给 Crossref（`mailto` 和 User-Agent），不会发给 OpenAlex。两个 Key 进系统钥匙串（Linux 上是 `secrets.json`），不会写进设置 JSON。
+**文献库著录**：不配置也能查。系统页「文献库」里的联系邮箱、OpenAlex Key、Semantic Scholar Key 都是可选项，只改变请求走公共池还是礼貌池 / 个人额度，不改变查哪些库、按什么顺序查。论文标题和 DOI 会发送到这些服务，OpenAlex 会把请求日志保留 90 天。OpenAlex 的 Key 同时是 openalex.org 的登录密码，请妥善保管。联系邮箱只发给 Crossref（`mailto` 和 User-Agent），不会发给 OpenAlex。两个 Key 进系统钥匙串（Linux 上是 `secrets.json`），不会写进设置 JSON。
 
 查询顺序固定：有 arXiv id 时先问 arXiv，再用 Semantic Scholar 补 DOI 和期刊；有 DOI 时先问 Crossref，再问 OpenAlex 的单条 DOI（这条不占搜索额度）；只有标题时先问 OpenAlex 搜索，再问 Semantic Scholar 的标题匹配，最后问 Crossref。标题先做 NFKC、大小写和标点归一；归一后完全相同时，还要有相同标识符、年份相差不超过一年、前两位作者姓氏重合，或标题本身够独特（拉丁文 ≥4 个词或 ≥24 个字符、中日韩 ≥8 个字）之一佐证；不完全相同时，字符 3-gram Dice 与归一化编辑距离要一个 ≥0.90、另一个 ≥0.70，长度比 ≥0.85，并且必须有年份或作者佐证。标识符或年份冲突的候选直接丢掉。返回的 DOI 或 arXiv id 必须和请求的一致，对不上就记一笔原因并继续下一个来源，不会因为 429、403 或断网停掉整次查询。全部落空之后才把仍然空白的字段交给模型。来源徽章会写成「数据库 · Crossref」这样的具体库名。某个库因为没配置而失败时，结果旁边有一行说明，并链到设置里的文献库。
 

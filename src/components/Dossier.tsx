@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { getActivity, subscribeActivity, type JobStage } from "../lib/activity";
-import { bindingLabel, currentKeymap, eventMatchesBinding } from "../lib/keymap";
+import { currentKeymap, eventMatchesBinding } from "../lib/keymap";
 import {
   FONT_STEPS,
   FONT_STEP_LABELS,
@@ -49,7 +49,7 @@ import {
 } from "../lib/parseCorrections";
 import { clearReparseSnapshot, fulltextStats, getReparseRecord } from "../lib/reparse";
 import { repo } from "../lib/repo";
-import { isNoteHintDismissed, NOTE_HINT_QUESTIONS, setNoteHintDismissed } from "../lib/noteHints";
+import { NOTE_HINT_QUESTIONS } from "../lib/noteHints";
 import { loadNoteLayout, moveNoteKind as moveNoteKindInOrder, saveNoteLayout, type NoteLayout } from "../lib/noteLayout";
 import { loadReadingSpots, saveReadingSpot } from "../lib/readingSpot";
 import { clearReReads, listReReads, recordReRead } from "../lib/reReads";
@@ -71,7 +71,7 @@ import {
 import { hasUsableProvider, LLM_PRESETS } from "../lib/settings";
 import type { LlmSettings } from "../lib/types";
 import { arxivAbsUrl, arxivPdfUrl, doiUrl, normalizeArxivId, normalizeDoi, openExternal, safeHttpUrl } from "../lib/urls";
-import { formatDate, isTauri, modLabel, pad2 } from "../lib/util";
+import { formatDate, isTauri } from "../lib/util";
 import { diffStage, type StageField } from "../lib/readingHolds";
 import { useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
@@ -98,14 +98,13 @@ function ReReadBlock({ paperId, firstReadAt }: { paperId: string; firstReadAt: s
     <div className="ef-reread">
       <p className="ef-reread-summary">
         {firstReadAt ? `首次读完 ${formatDate(firstReadAt)}` : "首次读完时间未知"}
-        {records.length ? ` · 复读 ${records.length} 次（最近 ${formatDate(last!.at)}）` : " · 尚未记录复读"}
-        <span className="ef-reread-hint">本机记录</span>
+        {records.length ? ` · 复读 ${records.length} 次（最近 ${formatDate(last!.at)}）` : ""}
       </p>
       <div className="ef-reread-actions">
         <input
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="复读备注（可选）"
+          placeholder="复读备注"
           aria-label="复读备注"
         />
         <Button type="button" size="sm" onClick={() => {
@@ -185,7 +184,6 @@ function readingDayLine(paperId: string, createdAt: string): string {
 
 function NoteEditor({
   kind,
-  index,
   paper,
   proseText,
   changed,
@@ -199,7 +197,6 @@ function NoteEditor({
   canMoveDown,
 }: {
   kind: NoteKind;
-  index: number;
   paper: PaperDetail;
   proseText: string;
   changed: boolean;
@@ -231,8 +228,6 @@ function NoteEditor({
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // 空块的研究问题提示：可关闭（本机记住，按块独立）。
-  const [hintDismissed, setHintDismissed] = useState(() => isNoteHintDismissed(kind));
 
   useEffect(() => {
     if (editing) textareaRef.current?.focus();
@@ -245,7 +240,6 @@ function NoteEditor({
   }, [hasDraft]);
 
   const label = NOTE_LABELS[kind];
-  const saveHint = `${bindingLabel(currentKeymap().saveNote)} 保存 · ${modLabel()}+Enter 写下一块 · 失焦自动保存 · Esc 收起`;
 
   async function commit(): Promise<boolean> {
     if (saving) return false;
@@ -348,9 +342,6 @@ function NoteEditor({
             <Icon name="down" />
           </button>
         )}
-        <span className="ef-note-number" aria-hidden="true">
-          {pad2(index + 1)}
-        </span>
         <h3>{label.zh}</h3>
         {/* Esc 收起后草稿仍在：块头常驻一枚提示，避免忘掉没写完的内容。 */}
         {hasDraft && !editing ? <span className="ef-note-draft-chip">草稿保留中</span> : null}
@@ -405,6 +396,7 @@ function NoteEditor({
             onKeyDown={onEditorKeyDown}
             onBlur={() => void autosaveOnBlur()}
             aria-label={`${label.zh}内容`}
+            placeholder={NOTE_HINT_QUESTIONS[kind]}
           />
           <div className="ef-edit-actions">
             <span className="ef-edit-hint">
@@ -412,7 +404,7 @@ function NoteEditor({
                 ? "保存中…"
                 : failed
                   ? "保存失败，输入已保留，可重试。"
-                  : `编辑中 · 尚未保存 · ${saveHint}`}
+                  : "编辑中 · 尚未保存"}
             </span>
             {/* 按住焦点再动作（onMouseDown preventDefault）：这三个按钮不触发失焦自动保存，
                 「放弃修改」才能真正丢掉未保存的内容，插入引用也不会被自动保存清掉。 */}
@@ -446,7 +438,7 @@ function NoteEditor({
       ) : collapsed ? (
         // 折叠态只留块头：一行字数提示，点折叠开关展开。
         <p className="ef-note-collapsed-hint">
-          {value.trim() ? `${[...value.trim()].length} 字 · 已折叠` : "未写 · 已折叠"}
+          {value.trim() ? `${[...value.trim()].length} 字` : "未写"}
         </p>
       ) : value.trim() ? (
         <div
@@ -456,29 +448,10 @@ function NoteEditor({
         />
       ) : (
         // 空块本身就是入口：点这里就地开写，不必去工具条或右上角找按钮。
-        // 上方一行可关闭的研究问题，给「不知从哪下笔」一个切入点。
-        <div className="ef-note-empty">
-          {!hintDismissed && !hasDraft ? (
-            <p className="ef-note-question">
-              <span>{NOTE_HINT_QUESTIONS[kind]}</span>
-              <button
-                type="button"
-                aria-label={`收起${label.zh}的提示问题`}
-                title="收起这条提示（之后不再显示）"
-                onClick={() => {
-                  setHintDismissed(true);
-                  setNoteHintDismissed(kind, true);
-                }}
-              >
-                <Icon name="close" />
-              </button>
-            </p>
-          ) : null}
-          <button type="button" className="ef-note-start" onClick={onStart}>
-            <Icon name="plus" />
-            写{label.zh}
-          </button>
-        </div>
+        <button type="button" className="ef-note-start" onClick={onStart}>
+          <Icon name="plus" />
+          写{label.zh}
+        </button>
       )}
     </section>
   );
@@ -528,14 +501,14 @@ function ReparseCompareNote({ paper }: { paper: PaperDetail }) {
     // 重解析还在进行：旧版全文就是当前显示的内容，先给一句确定性。
     return (
       <p className="ef-reparse-note" role="note">
-        正在重新解析：这里显示的仍是上一版全文，新结果完成后可在两版之间选择。
+        正在重新解析
       </p>
     );
   }
   return (
     <div className="ef-reparse-note is-compare" role="note" aria-label="新旧版本对照">
       <p>
-        <b>重新解析完成，新旧版本对照</b>
+        <b>重新解析完成</b>
         <br />
         旧版（{providerLabel(record.prev.provider)}）约 {prevStats.chars.toLocaleString("zh-Hans-CN")} 字 ·{" "}
         {prevStats.sections} 节 → 新版（{providerLabel(record.next.provider)}）约{" "}
@@ -547,7 +520,7 @@ function ReparseCompareNote({ paper }: { paper: PaperDetail }) {
           恢复旧版
         </Button>
         <Button type="button" size="sm" variant="primary" onClick={adoptNew}>
-          采用新版（当前显示）
+          采用新版
         </Button>
       </p>
     </div>
@@ -802,7 +775,7 @@ function FulltextDoc({
       {correctionRecord?.corrections.length ? (
         <p className="ef-corrections-bar" role="note" aria-label="本地校正层">
           本机校正 {correctionRecord.corrections.length} 处（
-          {correctionRecord.corrections.map((item) => item.sectionLabel).join("、")}）· 只影响本机显示，原始结果保留
+          {correctionRecord.corrections.map((item) => item.sectionLabel).join("、")}）
           <Button
             type="button"
             size="sm"
@@ -931,10 +904,7 @@ function BiblioCacheRow({ paper }: { paper: PaperDetail }) {
   const mine = lookupOutcome?.paperId === paper.id;
   return (
     <div className="ef-biblio-cache">
-      <p>
-        文献库结果本地缓存约一天
-        {mine ? ` · 本会话上次查询：${new Date(lookupOutcome!.at).toLocaleTimeString()}` : " · 本会话还没有查询过"}
-      </p>
+      {mine ? <p>上次查询 {new Date(lookupOutcome!.at).toLocaleTimeString()}</p> : null}
       {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
         <p className="ef-biblio-cache-why">
           {lookupHint.notices.map((notice) => notice.message).join(" ")}
@@ -991,7 +961,7 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
 
   return (
     <div className="ef-lookup-retry">
-      <p>文献库没有查到这篇论文。补充或更正标识符后立即重查：</p>
+      <p>文献库没有查到这篇论文</p>
       <div className="ef-lookup-retry-fields">
         <label>
           arXiv
@@ -1134,10 +1104,6 @@ function AiOnboardingCard() {
 
   return (
     <div className="ef-ai-onboard">
-      <p>
-        <b>粘贴 Key 即测</b>
-        ：选一个服务，把 API Key 粘进下面，点「保存并测试」。Key 存进系统钥匙串，不会回显。
-      </p>
       <div className="ef-ai-onboard-row">
         <select
           aria-label="选择 AI 服务"
@@ -1164,7 +1130,6 @@ function AiOnboardingCard() {
           {busy ? "保存中…" : "保存并测试"}
         </Button>
       </div>
-      <p className="ef-ai-onboard-note">保存后可用「先预览再写入」+「逐块采纳」控制 AI 写入；也可先只用量询文献库（不需要 Key）。</p>
     </div>
   );
 }
@@ -1252,7 +1217,6 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
           <Icon name="edit" />
           起草阅读笔记…
         </AiGateButton>
-        <small>按所选块起草草稿 · 用 Key · 大致十几秒到两分钟（视全文长度）</small>
       </div>
       {open ? (
         <div className="ef-draft-controls">
@@ -1262,7 +1226,6 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
               ? ` · 解析全文 ${scope.fulltextChars} 字${scope.truncated ? "（超出上限，只送前 12000 字）" : ""}`
               : " · 未解析全文"}
           </p>
-          <p>选择要起草的笔记块（可只起草总结一块）：</p>
           <div className="ef-draft-kinds">
             {NOTE_DISPLAY_ORDER.map((kind) => (
               <label key={kind}>
@@ -1297,7 +1260,7 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
               </select>
             </label>
             <label>
-              领域上下文（可删改）
+              领域上下文
               <textarea
                 aria-label="领域上下文"
                 value={contextTouched ? context : domainSummary}
@@ -1335,11 +1298,6 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
               起草选中 {kinds.size} 块
             </Button>
           </div>
-          <p className="ef-draft-note">
-            {previewFirst
-              ? "起草后先出逐块 diff 预览，勾选采纳才写入。"
-              : "起草期间你改过的块与「你改过」标记的块不会被覆盖；配合上方「先预览再写入」可逐块采纳。"}
-          </p>
         </div>
       ) : null}
     </>
@@ -1439,22 +1397,16 @@ function ContextPanel({
             : "未关联 PDF";
   const nextEmptyKind = noteOrder.find((kind) => !paper.notes[kind].content.trim());
   let nextAction: { label: string; run: () => void } | null;
-  let nextHint: string;
   if (!paper.pdfPath && !paper.pdfUrl) {
     nextAction = { label: "关联 PDF", run: () => openDialog("edit-paper", paper.id) };
-    nextHint = "先给这篇论文关联 PDF，才能解析全文。";
   } else if (parseFailed) {
     nextAction = { label: "重新解析", run: () => void retryMineru(paper.id) };
-    nextHint = "上一次解析没有成功，可重试。";
   } else if (parseRunning) {
     nextAction = { label: "查看作业进度", run: () => setJobsOpen(true) };
-    nextHint = "正在解析，稍候即可阅读全文。";
   } else if (!parseDone && paper.pdfPath && !mineru.configured) {
     nextAction = { label: "配置解析源", run: () => void setMode("system") };
-    nextHint = "配置 MinerU 解析源后可解析全文。";
   } else if (!parseDone && paper.pdfPath) {
     nextAction = { label: "发送到 MinerU 解析", run: () => void retryMineru(paper.id) };
-    nextHint = "解析出全文后，摘录与引用都更方便。";
   } else if (metaDone < metaFlags.length) {
     nextAction = hasUsableProvider(settings)
       ? {
@@ -1466,18 +1418,14 @@ function ContextPanel({
           },
         }
       : { label: "补著录信息", run: () => openDialog("edit-paper", paper.id) };
-    nextHint = `著录还缺 ${metaFlags.length - metaDone} 项（摘要 / 年份 / 出处 / 标识符 / 作者）。`;
   } else if (nextEmptyKind) {
     // 「去补…」与笔记块自身的「写…」按钮区分开。可访问名按包含匹配：
     // 「去写总结」仍包含「写总结」，读屏和按名点击会同时命中就地编辑和只跳锚点的两个按钮。
     nextAction = { label: `去补${NOTE_LABELS[nextEmptyKind].zh}`, run: () => onJump(`note-${nextEmptyKind}`) };
-    nextHint = `笔记已写 ${notesWritten} / ${NOTE_DISPLAY_ORDER.length} 块。`;
   } else if (paper.readingStatus !== "read") {
     nextAction = { label: "标记已读", run: () => void markRead(paper.id) };
-    nextHint = "五块笔记已写满，读完由你亲手标记。";
   } else {
     nextAction = null;
-    nextHint = "解析、著录与五块笔记都已就绪。";
   }
 
   async function copySectionCitation(heading: (typeof fulltextHeadings)[number]) {
@@ -1541,7 +1489,6 @@ function ContextPanel({
           </li>
         </ul>
         <div className="ef-card-next">
-          <span className="ef-card-next-label">下一步</span>
           {nextAction ? (
             <button type="button" onClick={nextAction.run}>
               {nextAction.label}
@@ -1549,26 +1496,10 @@ function ContextPanel({
           ) : (
             <b className="is-done">本篇已完成</b>
           )}
-          <p>{nextHint}</p>
         </div>
       </section>
       <section className="ef-context-block">
         <h2 className="ef-context-title">阅读状态</h2>
-        {/* 三段状态条（未读 → 在读 → 已读）：核心仪式状态一眼可见；
-            修改仍走下面的原生 select（表单语义 / 键盘 / 读屏 / 旅程契约都保持）。 */}
-        <div className="ef-read-steps" aria-hidden="true">
-          {(["unread", "reading", "read"] as const).map((status, index) => {
-            const stage = ["unread", "reading", "read"].indexOf(paper.readingStatus);
-            return (
-              <span
-                key={status}
-                className={index === stage ? "is-current" : index < stage ? "is-reached" : ""}
-              >
-                {READING_STATUS_LABELS[status]}
-              </span>
-            );
-          })}
-        </div>
         <label className="ef-status-select">
           <Icon name={paper.readingStatus === "read" ? "check" : "file"} />
           <select
@@ -1583,13 +1514,11 @@ function ContextPanel({
             ))}
           </select>
         </label>
-        <p className="ef-read-date">
-          {paper.readingStatus === "read" && paper.readAt
-            ? `标记于 ${formatDate(paper.readAt)}`
-            : paper.readingStatus === "reading"
-              ? readingDayLine(paper.id, paper.createdAt)
-              : "阅读状态由你手动标记"}
-        </p>
+        {paper.readingStatus === "read" && paper.readAt ? (
+          <p className="ef-read-date">{`标记于 ${formatDate(paper.readAt)}`}</p>
+        ) : paper.readingStatus === "reading" ? (
+          <p className="ef-read-date">{readingDayLine(paper.id, paper.createdAt)}</p>
+        ) : null}
         {paper.readingStatus === "read" ? <ReReadBlock paperId={paper.id} firstReadAt={paper.readAt} /> : null}
       </section>
 
@@ -1742,8 +1671,8 @@ function ContextPanel({
                 下次将用：
                 {mineru.configured
                   ? effectiveProvider
-                    ? `${providerLabel(effectiveProvider)}（按回退顺序重选）`
-                    : "按回退顺序重选（当前探测均未通过，可先测试连接）"
+                    ? providerLabel(effectiveProvider)
+                    : "暂无可用解析源"
                   : "尚未配置解析源"}
               </p>
             ) : null}
@@ -1783,7 +1712,7 @@ function ContextPanel({
               onJump("abstract");
             }}
           >
-            <span className="mono">—</span>摘要
+            摘要
           </a>
           <a
             href="#fulltext"
@@ -1793,7 +1722,7 @@ function ContextPanel({
               onJump("fulltext");
             }}
           >
-            <span className="mono">—</span>解析全文
+            解析全文
           </a>
           {visibleHeadings.length ? (
             <div className="ef-toc-sections">
@@ -1823,11 +1752,11 @@ function ContextPanel({
                 </div>
               ))}
               {fulltextHeadings.length > TOC_SECTION_LIMIT ? (
-                <p className="ef-toc-more">另有 {fulltextHeadings.length - TOC_SECTION_LIMIT} 节，展开解析全文查看。</p>
+                <p className="ef-toc-more">另有 {fulltextHeadings.length - TOC_SECTION_LIMIT} 节</p>
               ) : null}
             </div>
           ) : null}
-          {noteOrder.map((kind, i) => (
+          {noteOrder.map((kind) => (
             <a
               key={kind}
               href={`#note-${kind}`}
@@ -1837,7 +1766,6 @@ function ContextPanel({
                 onJump(`note-${kind}`);
               }}
             >
-              <span className="mono">{pad2(i + 1)}</span>
               {NOTE_LABELS[kind].zh}
             </a>
           ))}
@@ -1899,16 +1827,10 @@ function ContextPanel({
               应用到所有论文
             </button>
           </div>
-          <p className="ef-appearance-hint">本篇调过的档位只记住这一篇；「应用到所有论文」改本机默认。</p>
         </div>
       </section>
 
-      <ContextBlock id="ai" title="AI 助手" icon="spark" className="ef-ai-context ef-dark-surface">
-        {hasUsableProvider(settings) ? (
-          <p>用于补全论文信息或起草阅读笔记。AI 不会自动把论文标成已读。</p>
-        ) : (
-          <p>尚未配置 AI 服务：「查询文献库」不需要 Key，可直接补标题、作者与标识符；模型补全与起草可稍后到设置页配置。</p>
-        )}
+      <ContextBlock id="ai" title="AI 助手" icon="spark" className="ef-ai-context">
         <AiChainPlan settings={settings} />
         <div className="ef-ai-buttons">
           <div className="ef-ai-action">
@@ -1922,7 +1844,6 @@ function ContextPanel({
               <Icon name="link" />
               查询文献库
             </Button>
-            <small>补标题、作者、标识符等著录 · 不用 Key · 大致几秒</small>
           </div>
           <AiGateButton
             gated={!hasUsableProvider(settings) || Boolean(active.length)}
@@ -1945,7 +1866,6 @@ function ContextPanel({
             <Icon name="file" />
             补全论文信息
           </AiGateButton>
-          <small className="ef-ai-action-note">文献库优先、模型只补空 · 用 Key · 大致几秒到一分钟</small>
           <label
             className={`ef-ai-preview-toggle${previewFirst ? " is-on" : ""}`}
             title="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
@@ -1988,7 +1908,7 @@ function ContextPanel({
           <>
             <AiOnboardingCard />
             <Button type="button" variant="link" onClick={() => void setMode("system")}>
-              更多服务与高级配置（Base URL / 模型 / 免 Key 本地服务）
+              更多服务
               <Icon name="right" />
             </Button>
           </>
@@ -2390,29 +2310,6 @@ export function ReadingStage({
             {emptyDomain ? (
               <div className="ef-first-steps pf-enter" aria-label="空领域第一步引导">
                 <h2 id="read-empty">从第一篇论文开始</h2>
-                <ol className="ef-first-steps-list">
-                  <li>
-                    <Icon name="file" />
-                    <div>
-                      <strong>导入 PDF</strong>
-                      <span>论文文件入库，文件名先当作标题</span>
-                    </div>
-                  </li>
-                  <li>
-                    <Icon name="spark" />
-                    <div>
-                      <strong>等解析与补全</strong>
-                      <span>MinerU 解析全文，文献库补著录信息</span>
-                    </div>
-                  </li>
-                  <li>
-                    <Icon name="edit" />
-                    <div>
-                      <strong>写五块笔记</strong>
-                      <span>总结 → 亮点 → 不足 → 启示 → 备注</span>
-                    </div>
-                  </li>
-                </ol>
                 <div className="ef-first-steps-actions">
                   <Button variant="primary" type="button" onClick={() => openDialog("paper")}>
                     <Icon name="plus" />
@@ -2432,7 +2329,7 @@ export function ReadingStage({
                         void submitQuickEntry();
                       }
                     }}
-                    placeholder="或粘贴 arXiv 链接 / DOI，回车快速建档"
+                    placeholder="arXiv 链接 / DOI"
                     aria-label="粘贴 arXiv 链接或 DOI 快速建档"
                   />
                   <Button type="button" disabled={!quickRaw.trim() || quickBusy} onClick={() => void submitQuickEntry()}>
@@ -2440,17 +2337,9 @@ export function ReadingStage({
                   </Button>
                 </div>
                 {quickError ? <p className="ef-error">{quickError}</p> : null}
-                <p className="ef-first-steps-hint">没有 PDF 也能先建档；拿到文件后在「编辑论文信息」里关联，或直接拖进正文舞台。</p>
               </div>
             ) : (
-              <Empty
-                title={searching ? "没有符合条件的论文" : "选择一篇论文"}
-                body={
-                  searching
-                    ? "可以调整搜索词，或清空搜索后继续阅读。"
-                    : "从左侧列表选择一篇论文，阅读摘要、撰写阅读笔记，或直接打开 PDF。"
-                }
-              />
+              <Empty title={searching ? "没有符合条件的论文" : "选择一篇论文"} />
             )}
           </div>
         </div>
@@ -2466,7 +2355,6 @@ export function ReadingStage({
   // 选中的论文只是被搜索或筛选挡在列表外时仍保持打开（不自动跳到别的论文），这里说明一下。
   const visibleList = mode === "archive" ? archive : mode === "intake" ? intake : papers;
   const outOfList = mode !== "system" && !visibleList.some((item) => item.id === paper.id);
-  const readingStatusLabel = READING_STATUS_LABELS[paper.readingStatus];
   const notesWritten = NOTE_DISPLAY_ORDER.filter((kind) => paper.notes[kind].content.trim()).length;
   const notesFull = notesWritten === NOTE_DISPLAY_ORDER.length;
   // 下一块空笔记（草稿优先于已存内容）：进度胶囊点击的落点。
@@ -2568,8 +2456,6 @@ export function ReadingStage({
             论文标题从下方滑入，标题离开视口时工具条仍保留「正在读哪篇」。 */}
         <span className="ef-toolbar-label">
           <span className="ef-toolbar-crumb">
-            <Icon name="file" />
-            论文详情<span className="ef-toolbar-sep">/</span>
             {/* 面包屑上的领域名即「移动到其他领域」的直达入口（高频动作不再藏进 ⋯ 菜单）。 */}
             <button
               type="button"
@@ -2625,7 +2511,6 @@ export function ReadingStage({
             {fulltextSplit ? "退出并读" : "全文并读"}
           </Button>
         ) : null}
-        <span className="ef-toolbar-divider" aria-hidden="true" />
         {paper.pdfPath ? (
           <Button
             type="button"
@@ -2690,7 +2575,6 @@ export function ReadingStage({
               <Icon name="edit" />
               <span className="ef-menu-text">
                 编辑论文信息
-                <small>标题、作者、摘要、PDF 与链接</small>
               </span>
             </button>
             <button
@@ -2757,35 +2641,9 @@ export function ReadingStage({
         ) : null}
         <div className="ef-reading-grid">
           <article className="ef-document" id="document" key={paper.id}>
-            <div className="ef-paper-category">
-              {paper.domain.code ? <span className="ef-code">{paper.domain.code}</span> : null}
-              <span>{paper.domain.name}</span>
-              <i className="ef-category-rule" aria-hidden="true" />
-              <span>{readingStatusLabel}</span>
-              {/* 常驻笔记进度胶囊：一眼看到整体完成度；点击跳到下一块空笔记开写。
-                  写满的那一刻做一次轻量庆祝（scale 弹一下，见 is-celebrate）。 */}
-              <button
-                type="button"
-                className={`ef-note-pill${notesFull ? " is-full" : ""}${noteCelebration ? " is-celebrate" : ""}`}
-                aria-label={
-                  notesFull
-                    ? "五块笔记已写满"
-                    : `本篇已完成 ${notesWritten} / ${NOTE_DISPLAY_ORDER.length} 块笔记，跳到下一块空笔记`
-                }
-                title={notesFull ? "五块笔记已写满" : "跳到下一块空笔记"}
-                onClick={() => {
-                  if (nextEmptyNote) startEdit(nextEmptyNote);
-                  else jump(`note-${noteLayout.order[0]}`);
-                }}
-              >
-                {notesFull ? <Icon name="check" /> : null}
-                笔记 {notesWritten}
-                <span className="mono">/{NOTE_DISPLAY_ORDER.length}</span>
-              </button>
-            </div>
             {outOfList ? (
               <p className="ef-out-of-list" role="note">
-                这篇论文不在当前列表中（搜索或筛选条件不匹配），仍可继续阅读与编辑。
+                不在当前列表中
               </p>
             ) : null}
             <div className="ef-read-title-line ef-title-row">
@@ -2821,13 +2679,12 @@ export function ReadingStage({
                   摘要
                   <SourceBadge source={paper.fieldSources?.abstract} provider={paper.fieldProviders?.abstract} detail={badgeDetail(paper, "摘要")} />
                 </span>
-                <i className="ef-section-rule" aria-hidden="true" />
               </h2>
               {(prose ? prose.abstract : paper.abstract) ? (
                 <p>{prose ? prose.abstract : paper.abstract}</p>
               ) : (
                 <p className="ef-empty-note">
-                  尚未填写摘要。摘要属于论文信息，不是笔记：
+                  尚未填写摘要
                   <Button type="button" variant="link" onClick={() => openDialog("edit-paper", paper.id)}>
                     编辑论文信息
                   </Button>
@@ -2837,11 +2694,26 @@ export function ReadingStage({
             <div className="ef-notes-heading">
               <h2 className="ef-section-label" id="notes-heading" tabIndex={-1}>
                 <span>阅读笔记</span>
-                <small>
-                  已写 {notesWritten} / {NOTE_DISPLAY_ORDER.length}
-                </small>
-                <i className="ef-section-rule" aria-hidden="true" />
               </h2>
+              {/* 笔记进度：点击跳到下一块空笔记开写；写满那一刻轻弹一下（is-celebrate）。 */}
+              <button
+                type="button"
+                className={`ef-note-pill${notesFull ? " is-full" : ""}${noteCelebration ? " is-celebrate" : ""}`}
+                aria-label={
+                  notesFull
+                    ? "五块笔记已写满"
+                    : `本篇已完成 ${notesWritten} / ${NOTE_DISPLAY_ORDER.length} 块笔记，跳到下一块空笔记`
+                }
+                title={notesFull ? "五块笔记已写满" : "跳到下一块空笔记"}
+                onClick={() => {
+                  if (nextEmptyNote) startEdit(nextEmptyNote);
+                  else jump(`note-${noteLayout.order[0]}`);
+                }}
+              >
+                {notesFull ? <Icon name="check" /> : null}
+                笔记 {notesWritten}
+                <span className="mono">/{NOTE_DISPLAY_ORDER.length}</span>
+              </button>
               {/* 有草稿时常驻统一出口：逐块保存不再需要挨个点。 */}
               {draftCount ? (
                 <Button
@@ -2856,12 +2728,10 @@ export function ReadingStage({
                 </Button>
               ) : null}
             </div>
-            <p className="ef-notes-caption">每块笔记都标注来源：手动笔记或 AI 起草；AI 不会静默覆盖你改过的笔记。</p>
             {noteLayout.order.map((kind, index) => (
               <NoteEditor
                 key={kind}
                 kind={kind}
-                index={index}
                 paper={paper}
                 proseText={prose ? prose.notes[kind] : paper.notes[kind].content}
                 changed={margin.includes(kind)}
@@ -2881,13 +2751,12 @@ export function ReadingStage({
                 <summary className="ef-section-label">
                   <span>解析全文</span>
                   <small>{fulltextStatus}</small>
-                  <i className="ef-section-rule" aria-hidden="true" />
                   <Icon name="right" />
                 </summary>
                 {paper.parsedMarkdown.trim() ? (
                   <FulltextDoc paper={paper} onPick={setFulltextPick} />
                 ) : (
-                  <p className="ef-empty-note">尚未解析出全文。导入 PDF 并启用解析源后，这里会显示解析结果。</p>
+                  <p className="ef-empty-note">尚未解析出全文</p>
                 )}
               </details>
             ) : null}

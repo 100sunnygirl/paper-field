@@ -252,11 +252,10 @@ export function Field({
   );
 }
 
-export function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+export function Empty({ title, action }: { title: string; action?: ReactNode }) {
   return (
     <div className="empty">
       <h2>{title}</h2>
-      <p>{body}</p>
       {action ? <div className="empty-action">{action}</div> : null}
     </div>
   );
@@ -332,13 +331,11 @@ function SourceBadgeDetails({ label, detail }: { label: string; detail: SourceBa
           <span>
             匹配分数：
             {typeof detail.confidence === "number" ? detail.confidence.toFixed(2) : "未记录"}
-            （整篇补全的置信度）
           </span>
           <span>
             最近一次模型补全：
             {detail.preparedAt ? formatDate(detail.preparedAt) : "未记录"}
           </span>
-          <em>单字段的查询时间与当时值（字段小史）暂未保存历史记录。</em>
         </span>
       ) : null}
     </span>

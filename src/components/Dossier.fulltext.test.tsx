@@ -108,7 +108,7 @@ describe("ReadingStage · 重新解析的两版对照", () => {
     saveReparseSnapshot({ paperId: "p1", markdown: "# 上一版", provider: "api" });
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
-    expect(screen.getByText(/正在重新解析：这里显示的仍是上一版全文/)).toBeInTheDocument();
+    expect(screen.getByText(/正在重新解析/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /恢复旧版/ })).toBeNull();
   });
 
@@ -117,11 +117,11 @@ describe("ReadingStage · 重新解析的两版对照", () => {
     completeReparseSnapshot("p1", { provider: "local", chars: 9999, sections: 4 });
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
-    expect(screen.getByText(/新旧版本对照/)).toBeInTheDocument();
+    expect(screen.getByText(/重新解析完成/)).toBeInTheDocument();
     expect(screen.getByText(/旧版（官方 API）/)).toBeInTheDocument();
     expect(screen.getByText(/新版（本地 CLI）/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /采用新版（当前显示）/ }));
-    expect(screen.queryByText(/新旧版本对照/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "采用新版" }));
+    expect(screen.queryByText(/重新解析完成/)).toBeNull();
   });
 
   it("「恢复旧版」把快照里的旧全文写回库并刷新", async () => {
@@ -141,7 +141,7 @@ describe("ReadingStage · 重新解析的两版对照", () => {
   it("没有快照时不渲染对照区", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
-    expect(screen.queryByRole("note", { name: "新旧版本对照" })).toBeNull();
+    expect(screen.queryByRole("note", { name: "重新解析完成" })).toBeNull();
     expect(screen.queryByText(/正在重新解析/)).toBeNull();
   });
 });
@@ -153,8 +153,8 @@ describe("ReadingStage · 解析完成的质量提示", () => {
     useField.setState({ mode: "field", paper: p2, selectedPaperId: "p1" });
     renderStage();
     const note = screen.getByRole("note", { name: "解析质量提示" });
-    expect(within(note).getByText(/没有正文，可能是空页/)).toBeInTheDocument();
-    expect(within(note).getByText(/只解析出部分页面/)).toBeInTheDocument();
+    expect(within(note).getByText(/标题之间没有正文/)).toBeInTheDocument();
+    expect(within(note).getByText(/正文很少/)).toBeInTheDocument();
     fireEvent.click(within(note).getByRole("button", { name: "收起质量提示" }));
     expect(screen.queryByRole("note", { name: "解析质量提示" })).toBeNull();
     expect(localStorage.getItem(`paper-field.parse-quality-dismissed:p1:${sparse.length}`)).toBe("1");
@@ -184,7 +184,6 @@ describe("ReadingStage · 解析结果的人工校正层", () => {
     // 展示层已替换
     expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段（已校正）。");
     expect(screen.getByRole("note", { name: "本地校正层" }).textContent).toContain("本机校正 1 处");
-    expect(screen.getByRole("note", { name: "本地校正层" }).textContent).toContain("原始结果保留");
     stub.restore();
   });
 
@@ -353,7 +352,7 @@ describe("本页目录 · 解析全文章节二级导航", () => {
     useField.setState({ mode: "field", paper: detail, selectedPaperId: "p1" });
     renderStage();
     expect(document.querySelectorAll(".ef-toc-section-row").length).toBe(30);
-    expect(screen.getByText("另有 5 节，展开解析全文查看。")).toBeInTheDocument();
+    expect(screen.getByText("另有 5 节")).toBeInTheDocument();
   });
 });
 
