@@ -3,6 +3,7 @@ import { repo } from "../lib/repo";
 import { READING_STATUS_LABELS, type PaperListItem } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
+import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 
 /** 搜索范围的本机偏好：domain = 只过滤当前领域列表；all = 额外跨领域检索（下拉）。 */
@@ -131,7 +132,7 @@ export function PaperSearch() {
         </div>
       ) : null}
       {scopeOpen && query ? (
-        <div className="ef-search-scope" aria-label="跨领域搜索结果">
+        <ScrollArea className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="跨领域搜索结果">
           <div className="ef-search-scope-head">
             <span>
               全部领域共匹配 {scopeSearching ? "…" : (scopeResults?.length ?? 0)} 篇
@@ -163,7 +164,7 @@ export function PaperSearch() {
           ) : (
             <p className="ef-search-scope-tip">没有匹配的论文</p>
           )}
-        </div>
+        </ScrollArea>
       ) : null}
     </div>
   );

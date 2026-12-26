@@ -765,12 +765,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   z-index: 12;
   background: var(--pf-surface);
   border-radius: var(--pf-radius);
-  padding: var(--pf-space-2);
-  max-height: min(60vh, 420px);
-  overflow: auto;
   left: calc(-1 * var(--pf-row-pad));
   right: calc(-1 * var(--pf-row-pad));
   box-shadow: var(--pf-elev-2);
+}
+.ef-domain-menu-view {
+  padding: var(--pf-space-2);
+  max-height: min(60vh, 420px);
+  overflow: auto;
 }
 .ef-domain-menu-item {
   display: flex;
@@ -996,14 +998,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-height: 32px;
   flex: none;
 }
-.ef-paper-list {
-  overflow: auto;
+/* 列表区占满导航栏剩余高度，超出的论文在 .ef-paper-list 里滚。 */
+.ef-list-wrap {
   flex: 1;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
+  display: flex;
+  flex-direction: column;
+}
+.ef-paper-list {
+  overflow: auto;
   padding: 0 calc(var(--pf-nav-inset) - var(--pf-row-pad)) var(--pf-space-3);
 }
+/* 滚动条占 16px 热区：行底色让出 4px，行内右侧少留 4px，文字仍对齐同一条右线。 */
+.ef-scroll[data-y] > .ef-paper-list { --pf-row-pad-end: var(--pf-space-2); padding-right: var(--pf-space-4); }
 .ef-nav-foot {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
@@ -1029,7 +1036,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   text-align: left;
   background: transparent;
   transition: background-color var(--pf-motion);
-  padding: var(--pf-space-2) var(--pf-row-pad);
+  padding: var(--pf-space-2) var(--pf-row-pad-end, var(--pf-row-pad)) var(--pf-space-2) var(--pf-row-pad);
   border-radius: var(--pf-radius);
 }
 .ef-row:hover { background: var(--pf-hover-flat); }
@@ -1222,7 +1229,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   text-align: left;
   cursor: pointer;
-  padding: var(--pf-space-3) var(--pf-row-pad) var(--pf-space-1);
+  padding: var(--pf-space-3) var(--pf-row-pad-end, var(--pf-row-pad)) var(--pf-space-1) var(--pf-row-pad);
 }
 .ef-row-group-head:hover { background: var(--pf-hover-flat); }
 .ef-row-group-head b { color: var(--pf-ink); font-weight: 600; }
@@ -1305,7 +1312,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pf-space-2) var(--pf-space-2);
-  padding: 0 var(--pf-row-pad) var(--pf-space-2);
+  padding: 0 var(--pf-row-pad-end, var(--pf-row-pad)) var(--pf-space-2) var(--pf-row-pad);
 }
 .ef-row-domain-badge {
   color: var(--pf-secondary);
@@ -1514,8 +1521,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-muted);
 }
 /* 「全部重试」影响预览清单：状态标注（失败/尚未提交）+ 标题 + 领域短码。 */
+.ef-retry-scroll { margin-top: var(--pf-space-2); }
 .ef-retry-list {
-  margin: var(--pf-space-2) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   max-height: 240px;
@@ -1877,7 +1885,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
     "scroll context";
   --pf-context-col: var(--pf-context-width);
 }
-.ef-read > .ef-system {
+.ef-read > .ef-system-scroll {
   grid-row: 1 / -1;
   grid-column: 1 / -1;
   height: auto;
@@ -2015,14 +2023,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 
 /* 阅读画布。 */
-.ef-read-scroll {
-  grid-area: scroll;
-  overflow-y: auto;
-  min-width: 0;
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
-}
+/* 网格位置归外层，滚动归里层。 */
+.ef-read-area { grid-area: scroll; }
+.ef-read-scroll { overflow-y: auto; }
 /* 正文栏：左缘与工具条对齐，行长 40 字，多余宽度留在两侧。 */
 .ef-reading-grid {
   width: 100%;
@@ -2440,26 +2443,35 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   vertical-align: baseline;
 }
 .ef-md th { color: var(--pf-ink); font-weight: 600; }
+/* 表格里不许在词中间断行（正文的 anywhere 会把宽表压成一列列碎字母），列宽至少四个汉字：
+   放不下就横向滚。 */
+.ef-md th,
+.ef-md td {
+  overflow-wrap: normal;
+  min-width: calc(4em + var(--pf-space-6));
+}
 
 /* ---- Context rail ---- a real right-hand column, flush with the window edge. */
 .ef-context {
   grid-area: context;
   min-width: 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   color: var(--pf-secondary);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #bcc1b3 transparent;
   font-size: var(--pf-fs-ui);
   border-left: var(--pf-edge);
   background: var(--pf-aside);
+}
+.ef-context-view {
+  overflow-y: auto;
   padding: 0 0 var(--pf-space-8);
 }
 .ef-context-block {
   padding: var(--pf-space-6);
   margin: 0;
 }
-.ef-context > * + * { border-top: var(--pf-edge); }
+.ef-context-view > * + * { border-top: var(--pf-edge); }
 /* 资料栏是窄栏：控件统一 32px 高。 */
 .ef-context .ef-btn:not(.ef-btn-link),
 .ef-context select,
@@ -2900,10 +2912,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 
 /* ---- System ---- */
 .ef-system {
-  height: 100%;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
   padding: var(--pf-space-12) clamp(32px, 3vw, 48px) calc(2 * var(--pf-space-12));
 }
 .ef-system-inner { max-width: 1100px; }
@@ -3586,12 +3595,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   top: calc(100% + 4px);
   left: 0;
   min-width: min(280px, 100%);
-  max-height: 240px;
-  overflow: auto;
-  padding: var(--pf-space-2);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-1);
+}
+.ef-import-target-view {
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--pf-space-2);
 }
 .ef-import-target-empty {
   margin: var(--pf-space-1) var(--pf-space-2);
@@ -3851,13 +3862,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-drafts-close .ef-ico { width: 16px; height: 16px; }
 .ef-drafts-close:hover { color: var(--pf-ink); }
 .ef-drafts-scroll {
-  flex: 1;
-  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
   padding: var(--pf-space-3) var(--pf-space-6) var(--pf-space-4);
   gap: var(--pf-space-6);
 }
@@ -3954,14 +3961,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-dialog {
   width: min(500px, 100%);
   max-height: min(85vh, 760px);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--pf-surface);
   color: var(--pf-ink);
   /* Dialogs sit at the top of the elevation ladder: elev-2, 1px ink edge kept. */
   box-shadow: var(--pf-elev-2);
   animation: pf-unfold var(--pf-t-unfold) backwards;
   border-radius: 8px;
+}
+/* 中间隔着定位层，底色和圆角要一路传到滚动层（吸顶的标题行也用它）。 */
+.ef-dialog > .ef-scroll { background: inherit; border-radius: inherit; }
+.ef-dialog-view {
+  overflow: auto;
   scroll-padding-block: 64px;
+  background: inherit;
+  border-radius: inherit;
 }
 .ef-dialog.is-wide { width: min(640px, 100%); }
 .ef-dialog-head {
@@ -4415,8 +4430,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 100%;
   background: transparent;
   border-left: 0;
-  padding: 0;
 }
+.ef-dialog.context-drawer .ef-context-view { overflow: visible; padding: 0; }
 
 .ef-field {
   display: flex;
@@ -5126,13 +5141,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 
 .ef-jobs-scroll {
-  flex: 1;
-  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
   padding: 0 var(--pf-space-6);
   gap: 0;
 }
@@ -5254,7 +5265,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
   max-height: 280px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 .ef-seglist-row {
   display: flex;
@@ -6119,9 +6129,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   animation: pf-unfold var(--pf-t-unfold) backwards;
   color: var(--pf-ink);
   z-index: 10;
+  border-radius: 6px;
+}
+.ef-search-scope-view {
   max-height: min(420px, 60vh);
   overflow: auto;
-  border-radius: 6px;
+  border-radius: inherit;
 }
 .ef-search-scope-head {
   display: flex;
@@ -6235,10 +6248,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow: hidden;
 }
 .ef-read.is-fulltext-split .ef-reading-grid {
-  min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
 }
 .ef-fulltext-panel {
   min-height: 0;
@@ -6290,10 +6300,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-fulltext-panel-toc select:hover { border-color: var(--pf-ink); }
 .ef-fulltext-panel-body {
-  min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #b1b5a9 transparent;
   padding: var(--pf-space-3) var(--pf-space-6) var(--pf-space-8) var(--pf-read-inset);
 }
 /* 面板正文行宽与文档一致，居中；长文的标题/段落沿用 .ef-md 排版。 */
@@ -6508,11 +6515,11 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 }
 .ef-combobox-toggle:disabled { opacity: 0.35; cursor: default; }
 .ef-combobox-list {
-  position: absolute; z-index: 20; top: 100%; left: 0; right: 0; margin: var(--pf-space-1) 0 0; padding: var(--pf-space-1) 0;
-  list-style: none; max-height: 220px; overflow-y: auto;
+  position: absolute; z-index: 20; top: 100%; left: 0; right: 0; margin: var(--pf-space-1) 0 0;
   background: var(--pf-surface); border-radius: 4px;
   box-shadow: var(--pf-elev-1);
 }
+.ef-combobox-view { margin: 0; padding: var(--pf-space-1) 0; list-style: none; max-height: 220px; overflow-y: auto; }
 .ef-combobox-list li { padding: var(--pf-space-1) var(--pf-space-2); cursor: pointer; color: var(--pf-ink); }
 .ef-combobox-list li[data-active], .ef-combobox-list li:hover { background: var(--pf-hover-flat); }
 .ef-combobox-list li[aria-selected="true"] { font-weight: 600; }
@@ -6819,3 +6826,171 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   color: var(--pf-body);
 }
 .ef-correction-actions { display: flex; gap: var(--pf-space-2); justify-content: flex-end; }
+
+/* ---- 滚动区 ----
+   滚动是原生的，这里只藏掉系统的条，在边上画一根不占宽度的细条（lib/scrollTrack.ts）。
+   外层 .ef-scroll 定位，里层 .ef-scroll-view 滚动。常显还是滚动时才显，跟随系统：
+   html[data-scrollbars]。 */
+.ef-scroll {
+  --pf-bar-surface: var(--pf-surface);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ef-scroll[hidden] { display: none; }
+.ef-fill { flex: 1; }
+.ef-domain-menu.ef-scroll,
+.ef-search-scope.ef-scroll,
+.ef-import-target-menu.ef-scroll,
+.ef-combobox-list.ef-scroll { position: absolute; }
+.ef-scroll-view {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  scrollbar-width: none;
+}
+/* 旧 WebKit（macOS 15.0 / 15.1 的系统 WebView）不认 scrollbar-width。 */
+@supports not (scrollbar-width: none) {
+  .ef-scroll-view::-webkit-scrollbar { display: none; }
+}
+.ef-scroll[data-lane][data-y] > .ef-scroll-view { padding-right: var(--pf-space-4); }
+.ef-scroll[data-lane][data-x] > .ef-scroll-view { padding-bottom: var(--pf-space-4); }
+
+.ef-scroll-bar {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ef-scroll-bar.is-y { top: 0; right: 0; bottom: 0; width: 16px; }
+.ef-scroll-bar.is-x { left: 0; right: 0; bottom: 0; height: 16px; }
+.ef-scroll[data-x][data-y] > .ef-scroll-bar.is-y { bottom: 16px; }
+.ef-scroll[data-x][data-y] > .ef-scroll-bar.is-x { right: 16px; }
+.ef-scroll:not([data-y]) > .ef-scroll-bar.is-y,
+.ef-scroll:not([data-x]) > .ef-scroll-bar.is-x { display: none; }
+.ef-scroll-bar > * { position: absolute; pointer-events: none; }
+
+.ef-scroll-rail,
+.ef-scroll-thumb { border-radius: 999px; }
+.ef-scroll-rail {
+  background: color-mix(in srgb, var(--pf-ink) 6%, transparent);
+  opacity: 0;
+  transition: opacity var(--pf-direct);
+}
+.is-y > .ef-scroll-rail { top: 3px; bottom: 3px; right: 3px; width: 8px; }
+.is-x > .ef-scroll-rail { left: 3px; right: 3px; bottom: 3px; height: 8px; }
+.ef-scroll-thumb {
+  background: color-mix(in srgb, var(--pf-ink) 40%, transparent);
+  opacity: 0;
+}
+.ef-scroll-bar[data-on] > .ef-scroll-thumb { opacity: 1; }
+/* 长度由脚本逐帧写，只过渡粗细、颜色和显隐。 */
+.is-y > .ef-scroll-thumb {
+  top: 0;
+  right: 3px;
+  width: 4px;
+  transition: width var(--pf-direct), right var(--pf-direct), background-color var(--pf-direct), opacity var(--pf-t-enter);
+}
+.is-x > .ef-scroll-thumb {
+  left: 0;
+  bottom: 3px;
+  height: 4px;
+  transition: height var(--pf-direct), background-color var(--pf-direct), box-shadow var(--pf-direct), opacity var(--pf-t-enter);
+}
+html[data-scrollbars="scrolling"] .ef-scroll-thumb { background: color-mix(in srgb, var(--pf-ink) 30%, transparent); }
+.ef-scroll-bar[data-hover] > .ef-scroll-rail,
+.ef-scroll-bar[data-drag] > .ef-scroll-rail { opacity: 1; }
+.is-y[data-hover] > .ef-scroll-thumb,
+.is-y[data-drag] > .ef-scroll-thumb { width: 8px; }
+.is-x[data-hover] > .ef-scroll-thumb,
+.is-x[data-drag] > .ef-scroll-thumb { height: 8px; }
+html .ef-scroll-bar[data-hover] > .ef-scroll-thumb { background: color-mix(in srgb, var(--pf-ink) 50%, transparent); }
+html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srgb, var(--pf-ink) 60%, transparent); }
+
+/* 菜单：滑块居中放在行底色与菜单边之间的 16px 里，两侧各 6px。 */
+[data-lane="menu"] > .is-y > .ef-scroll-thumb { right: 6px; }
+[data-lane="menu"] > .is-y[data-hover] > .ef-scroll-thumb,
+[data-lane="menu"] > .is-y[data-drag] > .ef-scroll-thumb,
+[data-lane="menu"] > .is-y > .ef-scroll-rail { right: 4px; }
+
+/* 正文里的宽表与代码块：条吸在可视区底部，块比屏幕高也够得着。 */
+.ef-md-wide { display: block; margin: 0 0 var(--pf-space-4); }
+.ef-md-wide > .ef-scroll-view { margin: 0; }
+.ef-md-wide[data-x] > .ef-scroll-view { padding-bottom: 20px; }
+.ef-md-wide > .ef-scroll-bar { position: sticky; bottom: 2px; margin-top: -16px; }
+.ef-fulltext-panel .ef-md-wide { --pf-bar-surface: var(--pf-panel); }
+/* 吸住时压在文字上：不透明浅灰加一圈底色，字不会透出来。 */
+.ef-scroll-bar[data-stuck]:not([data-hover]):not([data-drag]) > .ef-scroll-thumb {
+  background: color-mix(in srgb, var(--pf-ink) 18%, var(--pf-surface));
+  box-shadow: 0 0 0 2px var(--pf-bar-surface);
+}
+
+/* 轨道标记。命中贴边常驻，小节只在指到或拖动时出现。 */
+.ef-scroll-mark { top: 0; border-radius: 999px; }
+.ef-scroll-mark.is-match {
+  right: 1px;
+  width: 12px;
+  height: 4px;
+  background: var(--pf-signal-hover);
+  transition: width var(--pf-direct);
+}
+.ef-scroll-mark.is-match[data-current] { background: var(--pf-signal); box-shadow: 0 0 0 1px var(--pf-ink); z-index: 1; }
+.ef-scroll-mark.is-match[data-hover] { width: 16px; }
+.ef-scroll-mark.is-landmark {
+  right: 14px;
+  width: 8px;
+  height: 3px;
+  background: color-mix(in srgb, var(--pf-ink) 22%, transparent);
+  opacity: 0;
+  transition: opacity var(--pf-direct);
+}
+.ef-scroll-mark.is-landmark[data-current] { background: color-mix(in srgb, var(--pf-ink) 55%, transparent); }
+.ef-scroll-bar[data-hover] > .is-landmark,
+.ef-scroll-bar[data-drag] > .is-landmark { opacity: 1; transition-delay: calc(var(--pf-i, 0) * var(--pf-stagger)); }
+/* 小节刻度伸出条外：指着的时候把可点区放宽到盖住它们。 */
+.is-y[data-landmarks][data-hover] { width: 40px; }
+
+/* 悬停卡片：和其他浮层同一套投影与圆角。 */
+.ef-scroll-card {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: 44px;
+  width: min(330px, calc(100% - 60px));
+  padding: var(--pf-space-4);
+  border-radius: 8px;
+  background: var(--pf-surface);
+  box-shadow: var(--pf-elev-1);
+  color: var(--pf-body);
+  font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.ef-scroll-card p { margin: 0; }
+.ef-scroll-card strong { display: block; color: var(--pf-ink); font-size: var(--pf-fs-ui); font-weight: 600; }
+.ef-scroll-card strong + p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: var(--pf-space-1);
+}
+.ef-scroll-card mark { background: var(--pf-signal); color: var(--pf-ink); border-radius: 2px; }
+.ef-scroll-card small { display: block; margin-top: var(--pf-space-2); color: var(--pf-muted); font-size: var(--pf-fs-tag); }
+
+/* 触屏没有悬停：滚动时才显示，显示时可拖，热区放大，不出卡片。 */
+@media (hover: none) {
+  .ef-scroll-bar:not([data-on]) { pointer-events: none; }
+  .ef-scroll-bar.is-y { width: 28px; }
+  .ef-scroll-card { display: none; }
+}
+/* 高对比度：还原系统自己的条。 */
+@media (forced-colors: active) {
+  .ef-scroll-view { scrollbar-width: auto; }
+  .ef-scroll-bar.ef-scroll-bar,
+  .ef-scroll-card { display: none; }
+}

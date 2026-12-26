@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
+import { ScrollArea } from "./ScrollArea";
 
 export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "link";
 export type ButtonSize = "md" | "sm";
@@ -217,20 +218,22 @@ export function Dialog({
         aria-labelledby={titleId}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <header className="ef-dialog-head">
-          <h2 id={titleId}>{title}</h2>
-          <Button
-            type="button"
-            variant="text"
-            className="ef-icon-btn"
-            onClick={() => guardClose()}
-            aria-label="关闭对话框"
-          >
-            <Icon name="close" />
-          </Button>
-        </header>
-        <div className="ef-dialog-body">{children}</div>
-        {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        <ScrollArea className="ef-dialog-view">
+          <header className="ef-dialog-head">
+            <h2 id={titleId}>{title}</h2>
+            <Button
+              type="button"
+              variant="text"
+              className="ef-icon-btn"
+              onClick={() => guardClose()}
+              aria-label="关闭对话框"
+            >
+              <Icon name="close" />
+            </Button>
+          </header>
+          <div className="ef-dialog-body">{children}</div>
+          {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        </ScrollArea>
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ import {
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { useUnreadNotices } from "./Notices";
+import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 import { useReadPulse } from "./useReadPulse";
 
@@ -272,7 +273,7 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
           <Icon name="close" />
         </button>
       </header>
-      <div className="ef-drafts-scroll">
+      <ScrollArea className="ef-drafts-scroll" rootClassName="ef-fill">
         {paperIds.map((paperId) => {
           const meta = titles[paperId];
           const blocks = NOTE_DISPLAY_ORDER.filter((kind) => drafts[paperId]?.[kind] !== undefined);
@@ -337,7 +338,7 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
             </section>
           );
         })}
-      </div>
+      </ScrollArea>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { exportStamp } from "../lib/export";
 import { clear, getEntries, getVersion, subscribe, type LogEntry, type LogLevel, type LogScope } from "../lib/logger";
 import { isTauri, pad2 } from "../lib/util";
 import { useField } from "../store";
+import { ScrollArea } from "./ScrollArea";
 import { Button } from "./ui";
 
 /** 级别过滤：错误 / 警告 / 信息 + 全部；关键词与模块筛选叠加。 */
@@ -196,7 +197,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
           )}
         </span>
       </div>
-      <div className="ef-log-list" role="log" aria-label="运行日志">
+      <ScrollArea className="ef-log-list" lane="list" role="log" aria-label="运行日志">
         {entries.length ? (
           entries.map((entry) => (
             <div key={entry.seq} className={`ef-log-row is-${entry.level}`}>
@@ -212,7 +213,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
         ) : (
           <p className="ef-log-empty">{q || scope !== "all" || filter !== "all" ? "没有符合条件的日志" : "暂无日志"}</p>
         )}
-      </div>
+      </ScrollArea>
     </article>
   );
 }

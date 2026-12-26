@@ -35,6 +35,7 @@ import { useReadPulse } from "./useReadPulse";
 import { CheckSquare, PaperMatrix, PaperRow, titleStillFromFile } from "./PaperMatrix";
 import { ImportTarget } from "./ImportTarget";
 import { PaperSearch } from "./PaperSearch";
+import { ScrollArea } from "./ScrollArea";
 import { Button, Icon } from "./ui";
 
 /** 搜索只改列表。进度和「本领域论文」沿用未过滤的领域论文，换领域后若搜索还在则补一次无搜索词的读取。 */
@@ -786,7 +787,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                   仅重试失败文件
                 </Button>
               </div>
-              <ul className="ef-import-retry-list">
+              <ScrollArea as="ul" lane="list" className="ef-import-retry-list">
                 {importFailures.map((entry) => (
                   <li key={entry.path} title={entry.message}>
                     <span className="ef-import-retry-name">{entry.name}</span>
@@ -803,7 +804,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     </Button>
                   </li>
                 ))}
-              </ul>
+              </ScrollArea>
             </div>
           ) : null}
           {/* 首次导入引导卡：只出现一次（可收起），给出两条下一步。 */}
@@ -940,7 +941,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               <div className="ef-import-retry-head">
                 <span>标题待确认 · {titlePending.length} 篇</span>
               </div>
-              <ul className="ef-import-retry-list">
+              <ScrollArea as="ul" lane="list" className="ef-import-retry-list">
                 {titlePending.slice(0, 4).map((paper) => (
                   <li key={paper.id}>
                     <button
@@ -972,7 +973,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     </span>
                   </li>
                 ))}
-              </ul>
+              </ScrollArea>
               {titlePending.length > 4 ? (
                 <p className="ef-nav-sum">另有 {titlePending.length - 4} 篇</p>
               ) : null}
@@ -1003,14 +1004,14 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           </div>
           {importSummary.failed.length ? (
             <>
-              <ul className="ef-import-retry-list">
+              <ScrollArea as="ul" lane="list" className="ef-import-retry-list">
                 {importSummary.failed.slice(0, 6).map((entry) => (
                   <li key={entry.path} title={entry.message}>
                     <span className="ef-import-retry-name">{entry.name}</span>
                     <em>{entry.message}</em>
                   </li>
                 ))}
-              </ul>
+              </ScrollArea>
               {importSummary.failed.length > 6 ? (
                 <p className="ef-nav-sum">另有 {importSummary.failed.length - 6} 个</p>
               ) : null}
@@ -1484,7 +1485,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           </p>
         )
       ) : mode === "archive" && archiveView.groupByDomain ? (
-        <div className="ef-paper-list" aria-label="已读归档（按领域分组）">
+        <ScrollArea className="ef-paper-list" rootClassName="ef-fill" aria-label="已读归档（按领域分组）">
           {archiveGroups.map((group) => {
             const collapsed = collapsedGroups.includes(group.domain.id);
             return (
@@ -1526,7 +1527,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               </section>
             );
           })}
-        </div>
+        </ScrollArea>
       ) : (
         <PaperMatrix
           papers={visible}
