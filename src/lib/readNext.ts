@@ -1,13 +1,21 @@
+import type { BatchStep } from "./engine";
+import { localReadingOpen, writeLocalReading } from "./localReadingDb";
+
 /**
- * 「接下来读」个人短队列（本机 localStorage）：与入库页的技术解析队列分开展示，
+ * 「接下来读」个人短队列：与入库页的技术解析队列分开展示，
  * 只记论文 id（标题等从当前列表取，论文被删时自然消失）。
+ * 第 8 版起存在文库数据库 read_next（随备份走）；文库打开前退回旧的本机 localStorage。
  */
 
 const KEY = "paper-field.read-next";
 /** 队列上限：个人阅读安排是短队列，超过按最旧移出。 */
 export const READ_NEXT_LIMIT = 20;
 
-export function readNextList(): string[] {
+/** 文库打开后的内存队列（数据库为准）；null 表示还在用旧的 localStorage。 */
+let dbQueue: string[] | null = null;
+
+/** 旧版 localStorage 里的队列（供第 8 版首次启动导入，不删除原键）。 */
+export function readLegacyReadNext(): string[] {
   try {
     const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);
     if (!raw) return [];
@@ -19,7 +27,30 @@ export function readNextList(): string[] {
   }
 }
 
+/** 文库打开时由 repo 调用：按 sort_order 排好的队列成为唯一来源。 */
+export function hydrateReadNext(rows: Array<{ paper_id: string }>): void {
+  dbQueue = rows.map((row) => row.paper_id).filter(Boolean);
+}
+
+export function readNextList(): string[] {
+  if (dbQueue && localReadingOpen()) return [...dbQueue];
+  return readLegacyReadNext();
+}
+
+/** 整个队列按新顺序写回：一个事务里先清空再按位置插入（只插库里还在的论文）。 */
 function persist(ids: string[]): void {
+  if (dbQueue && localReadingOpen()) {
+    dbQueue = [...ids];
+    const steps: BatchStep[] = [{ sql: "DELETE FROM read_next" }];
+    ids.forEach((id, index) => {
+      steps.push({
+        sql: "INSERT OR REPLACE INTO read_next (paper_id, sort_order) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM papers WHERE id = ?)",
+        params: [id, index, id],
+      });
+    });
+    void writeLocalReading(steps);
+    return;
+  }
   try {
     if (typeof localStorage === "undefined") return;
     if (ids.length) localStorage.setItem(KEY, JSON.stringify(ids));

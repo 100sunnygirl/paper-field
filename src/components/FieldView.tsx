@@ -433,7 +433,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   // 入库作业行就地展开：超过 6 条先截断，展开后全部就地显示。
   const [jobsExpanded, setJobsExpanded] = useState(false);
   const activeJobs = jobs.filter((job) => job.status === "queued" || job.status === "running");
-  // 「接下来读」个人短队列（本机记录；version 触发重读 localStorage）。
+  // 「接下来读」个人短队列（第 8 版起存在文库 read_next 表；version 触发重读缓存）。
   const [readNextVersion, setReadNextVersion] = useState(0);
   void readNextVersion;
   const readNextIds = mode === "intake" ? readNextList() : [];
@@ -1571,7 +1571,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       ) : null}
 
       {/* 「接下来读」：个人阅读安排（与技术解析队列分开展示）。建议 = 已解析完成里
-          最早导入的一篇；队列本机记录、可手动排序；点标题直接进入阅读页。 */}
+          最早导入的一篇；队列存在文库里、可手动排序；点标题直接进入阅读页。 */}
       {mode === "intake" && (readNextSuggestion || readNextIds.length) ? (
         <div className="ef-readnext" aria-label="接下来读">
           {readNextSuggestion ? (

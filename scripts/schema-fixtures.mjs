@@ -42,6 +42,7 @@ export const FIXTURES = [
   { name: "v5", commit: "e3845ea", kind: "migrations" },
   { name: "v6", commit: "027603b", kind: "migrations", note: "schema shipped in v0.2.17" },
   { name: "v7", commit: "785ec0b", kind: "migrations", note: "#54: papers.reading_since, paper_rereads" },
+  { name: "v8", commit: "c5e4963", kind: "migrations", note: "paper_reading_spots, read_next, parse_corrections" },
 ];
 
 /** Portable reads of the user's data. Columns present since the first release only. */
@@ -64,6 +65,16 @@ export const SNAPSHOT = [
   { table: "llm_jobs", sql: "SELECT id, paper_id, type, status, result_json, error FROM llm_jobs ORDER BY id" },
   { table: "app_meta", sql: "SELECT key, value FROM app_meta ORDER BY key" },
   { table: "paper_rereads", sql: "SELECT id, paper_id, read_at, note, sort_order FROM paper_rereads ORDER BY id" },
+  {
+    table: "paper_reading_spots",
+    sql: "SELECT paper_id, top, section, fulltext_open, at FROM paper_reading_spots ORDER BY paper_id",
+  },
+  { table: "read_next", sql: "SELECT paper_id, sort_order FROM read_next ORDER BY sort_order" },
+  {
+    table: "parse_corrections",
+    sql: `SELECT paper_id, section_id, section_label, fulltext_chars, note, fixed, at
+            FROM parse_corrections ORDER BY paper_id, section_id`,
+  },
 ];
 
 const T0 = "2026-09-01T08:00:00.000Z";
@@ -128,6 +139,23 @@ function writeSample(db) {
     run(reread, "rr-1", "p-read", "2026-10-01T20:00:00.000Z", "复读：看消融实验", 0);
     run(reread, "rr-2", "p-read", "2026-11-15T21:30:00.000Z", null, 1);
   }
+  // v8+: reading position, 接下来读 queue and parse corrections, moved out of localStorage.
+  if (hasTable(db, "paper_reading_spots")) {
+    const spot = "INSERT INTO paper_reading_spots (paper_id, top, section, fulltext_open, at) VALUES (?, ?, ?, ?, ?)";
+    run(spot, "p-reading", 1834.5, "sec-3", 1, 1788000000000);
+    // REAL columns: keep fractional values, a whole 0.0 reads back as 0 in JSON and as 0.0 in sqlx.
+    run(spot, "p-read", 640.25, "", 0, 1787000000000);
+  }
+  if (hasTable(db, "read_next")) {
+    run("INSERT INTO read_next (paper_id, sort_order) VALUES (?, ?)", "p-unread", 0);
+    run("INSERT INTO read_next (paper_id, sort_order) VALUES (?, ?)", "p-reading", 1);
+  }
+  if (hasTable(db, "parse_corrections")) {
+    const fix = `INSERT INTO parse_corrections (paper_id, section_id, section_label, fulltext_chars, note, fixed, at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`;
+    run(fix, "p-read", "sec-1", "1 Introduction", 27, "公式被拆成两行", "修正后的引言段落\n含 $F(x)+x$。", 1787500000000);
+    run(fix, "p-read", "sec-2", "2 Related Work", 27, "表格错位", "", 1787600000000);
+  }
 
   const note = "INSERT INTO notes (id, paper_id, kind, content, source, user_edited, revised_at) VALUES (?, ?, ?, ?, ?, ?, ?)";
   run(note, "n-1", "p-read", "summary", "## 我的总结\n\n残差连接让 152 层网络也能训练。\n\n- 读于九月\n- 复现：ImageNet top-1 76%", "manual", 1, "2026-09-03T10:05:00.000Z");
@@ -191,7 +219,15 @@ export function nodeEngine(db, ops) {
 async function afterQueries(schema) {
   const fresh = new DatabaseSync(":memory:");
   await schema.runMigrations(nodeEngine(fresh), 0);
-  const keys = { paper_authors: "paper_id, sort_order", pf_author_stage: "paper_id, ord", paper_parse: "paper_id", app_meta: "key" };
+  const keys = {
+    paper_authors: "paper_id, sort_order",
+    pf_author_stage: "paper_id, ord",
+    paper_parse: "paper_id",
+    app_meta: "key",
+    paper_reading_spots: "paper_id",
+    read_next: "sort_order",
+    parse_corrections: "paper_id, section_id",
+  };
   const tables = fresh
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all()
