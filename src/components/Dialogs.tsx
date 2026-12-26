@@ -717,7 +717,7 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
       ) : lookupMissed ? (
         <p className="ef-paste-recognized">文献库没有查到</p>
       ) : null}
-      <Field label="标题（必填）">
+      <Field label="标题（必填）" group>
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -977,7 +977,7 @@ export function DomainDialog() {
           <Field label="短码">
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="MM-03" />
           </Field>
-          <Field label="简介">
+          <Field label="简介" group>
             <textarea value={summary} onChange={(e) => setSummary(e.target.value)} />
           </Field>
           <Field label="关键问题">
@@ -2696,7 +2696,7 @@ function MetaEditor({
       <Field label="摘要">
         <textarea value={draft.abstract} onChange={(e) => edit("abstract", e.target.value)} />
       </Field>
-      <Field label="年份">
+      <Field label="年份" group>
         <input
           ref={yearInputRef}
           value={draft.year}
@@ -2713,13 +2713,13 @@ function MetaEditor({
       <Field label="会议 / 期刊">
         <input value={draft.venue} onChange={(e) => edit("venue", e.target.value)} />
       </Field>
-      <Field label="DOI">
+      <Field label="DOI" group>
         <input value={draft.doi} onChange={(e) => edit("doi", e.target.value)} />
       </Field>
       <Field label="arXiv">
         <input value={draft.arxivId} onChange={(e) => edit("arxivId", e.target.value)} />
       </Field>
-      <Field label="本地 PDF">
+      <Field label="本地 PDF" group>
         <input value={paper.pdfPath ?? "尚未关联本地 PDF"} readOnly title={paper.pdfPath ?? undefined} />
       </Field>
       {isTauri() && onAttachPdf ? (
@@ -2740,7 +2740,7 @@ function MetaEditor({
       <Field label="项目主页">
         <input value={draft.projectPage} onChange={(e) => edit("projectPage", e.target.value)} />
       </Field>
-      <Field label="标签">
+      <Field label="标签" group>
         <input value={draft.tags} onChange={(e) => edit("tags", e.target.value)} />
       </Field>
       <Button

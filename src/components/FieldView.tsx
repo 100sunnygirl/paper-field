@@ -1024,6 +1024,60 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         </div>
       ) : null}
 
+      {mode === "intake" ? (
+        <div className="ef-job-list">
+          {/* 只显示进行中的作业：完成/失败的历史堆在这里会刷屏（曾经的「MinerU 解析 · 完成」墙），
+              结果通知走右上角弹窗，失败可重试的入口在下方「解析失败 · N 篇」。
+              行内文案与作业面板同一口径：标题 + 阶段一句话，点击在面板里高亮对应作业卡。
+              超过 6 条时先截断，可「就地展开」看全，不必跳去作业面板。 */}
+          {activeJobs
+            .slice(0, jobsExpanded ? undefined : 6)
+            .map((job) => (
+              <div key={job.id} className="ef-job-row">
+                <button
+                  type="button"
+                  className="ef-job-row-main"
+                  title="在作业面板查看这张作业卡"
+                  onClick={() => highlightJob(job.id)}
+                >
+                  <span className={`status-${job.status}`}>
+                    {job.status === "running" ? <i className="ef-pulse" aria-hidden="true" /> : null}
+                    {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
+                  </span>
+                  <b className="ef-job-row-title">{job.paperTitleZh || job.paperTitle || "标题待补全"}</b>
+                  <span className="ef-job-row-stage">
+                    {jobStageLine(job.type, job.status, activity.jobs[job.id])}
+                  </span>
+                </button>
+                <Button type="button" size="sm" onClick={() => void cancelJob(job.id)}>
+                  取消
+                </Button>
+              </div>
+            ))}
+          {activeJobs.length > 6 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="text"
+              className="ef-jobs-expand"
+              aria-expanded={jobsExpanded}
+              onClick={() => setJobsExpanded((open) => !open)}
+            >
+              {jobsExpanded
+                ? "收起进行中作业"
+                : `另有 ${activeJobs.length - 6} 条进行中作业 · 就地展开`}
+            </Button>
+          ) : null}
+          {activeJobs.length === 0 ? (
+            <IntakeIdleCapabilities />
+          ) : null}
+          <Button type="button" variant="link" className="ef-jobs-link" onClick={() => setJobsOpen(true)}>
+            作业面板
+            <Icon name="right" />
+          </Button>
+        </div>
+      ) : null}
+
       {mode === "archive" ? (
         <div className="filter-row" role="group" aria-label="按开源状态筛选">
           {ARCHIVE_FILTERS.map((item) => (
@@ -1208,60 +1262,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               清空条件
             </Button>
           </div>
-        </div>
-      ) : null}
-
-      {mode === "intake" ? (
-        <div className="ef-job-list">
-          {/* 只显示进行中的作业：完成/失败的历史堆在这里会刷屏（曾经的「MinerU 解析 · 完成」墙），
-              结果通知走右上角弹窗，失败可重试的入口在下方「解析失败 · N 篇」。
-              行内文案与作业面板同一口径：标题 + 阶段一句话，点击在面板里高亮对应作业卡。
-              超过 6 条时先截断，可「就地展开」看全，不必跳去作业面板。 */}
-          {activeJobs
-            .slice(0, jobsExpanded ? undefined : 6)
-            .map((job) => (
-              <div key={job.id} className="ef-job-row">
-                <button
-                  type="button"
-                  className="ef-job-row-main"
-                  title="在作业面板查看这张作业卡"
-                  onClick={() => highlightJob(job.id)}
-                >
-                  <span className={`status-${job.status}`}>
-                    {job.status === "running" ? <i className="ef-pulse" aria-hidden="true" /> : null}
-                    {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
-                  </span>
-                  <b className="ef-job-row-title">{job.paperTitleZh || job.paperTitle || "标题待补全"}</b>
-                  <span className="ef-job-row-stage">
-                    {jobStageLine(job.type, job.status, activity.jobs[job.id])}
-                  </span>
-                </button>
-                <Button type="button" size="sm" onClick={() => void cancelJob(job.id)}>
-                  取消
-                </Button>
-              </div>
-            ))}
-          {activeJobs.length > 6 ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="text"
-              className="ef-jobs-expand"
-              aria-expanded={jobsExpanded}
-              onClick={() => setJobsExpanded((open) => !open)}
-            >
-              {jobsExpanded
-                ? "收起进行中作业"
-                : `另有 ${activeJobs.length - 6} 条进行中作业 · 就地展开`}
-            </Button>
-          ) : null}
-          {activeJobs.length === 0 ? (
-            <IntakeIdleCapabilities />
-          ) : null}
-          <Button type="button" variant="link" className="ef-jobs-link" onClick={() => setJobsOpen(true)}>
-            作业面板
-            <Icon name="right" />
-          </Button>
         </div>
       ) : null}
 

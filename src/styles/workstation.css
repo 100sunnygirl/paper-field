@@ -1,8 +1,9 @@
 /* Paper Field: reading workstation
  *
  * 版式原则（本文件的唯一判据）：
- * 1. 不用分割线，不套卡片。归属靠距离：同组 2–8px，组间 16–32px，章节 48–64px；
- *    标题上方的留白总是大于下方。相邻区域靠底色明度区分。
+ * 1. 先分区、再分组。区域之间和一级小节之间画一条细分界线（--pf-edge）；小节内部
+ *    不画线、不套卡片，归属只靠距离（--pf-space-*）：组内间距总是小于组间间距，
+ *    标题上方的留白总是大于下方。
  * 2. 描边只留给表单控件、复选框和状态点；浮层（菜单、对话框、面板）用投影。
  * 3. 字号只走阶梯：界面 11 / 13 / 14 / 15 / 18 / 26 + 论文主标题 display；正文另有
  *    --pf-doc-* 随正文字号缩放。任何 font-size 都引用 token，不写裸值。
@@ -25,6 +26,7 @@
   /* 区域与按钮的填充：代替描边和分割线。 */
   --pf-panel: #f3f4f0;
   --pf-rail: #eaebe6;
+  --pf-aside: #f9faf7;
   --pf-fill: #ebede6;
   --pf-fill-hover: #dfe2d8;
   --pf-hover-flat: #e9ebe4;
@@ -77,6 +79,28 @@
   --pf-read-scale: 1;
   --pf-read-width-scale: 1;
 
+  /* ---- Space ----
+     4px 网格，外边距、内边距、元素间距只用这七档。
+     1     同一元素内部：标题与元信息、数值与单位
+     2–3   同一组内的并列项；控件左右内边距
+     4     小节标题与内容、分界线两侧
+     6–8   组与组之间
+     12    章节之间
+     组内间距必须小于组间间距。 */
+  --pf-space-1: 4px;
+  --pf-space-2: 8px;
+  --pf-space-3: 12px;
+  --pf-space-4: 16px;
+  --pf-space-6: 24px;
+  --pf-space-8: 32px;
+  --pf-space-12: 48px;
+
+  /* ---- Edge ----
+     分界线只画在两处：工作台的区域之间（导航、列表、正文、资料栏、工具条、
+     对话框头尾、面板头尾），以及同一区域的一级小节之间。小节内部只靠间距分组。 */
+  --pf-edge-color: #d9dcd3;
+  --pf-edge: 1px solid var(--pf-edge-color);
+
   /* ---- Geometry ---- */
   --pf-rail-width: 76px;
   --pf-dock-height: 48px;
@@ -86,10 +110,10 @@
   --pf-context-width: clamp(256px, 14.5vw, 336px);
   /* 正文行长 40 个汉字，随正文字号缩放。 */
   --pf-document-max-width: calc(40 * var(--pf-body-size));
-  --pf-stage-pad-x: clamp(32px, 3vw, 56px);
-  --pf-stage-pad-y: 28px;
-  --pf-nav-inset: 22px;
-  --pf-row-pad: 10px;
+  --pf-stage-pad-x: clamp(32px, 3vw, 48px);
+  --pf-stage-pad-y: var(--pf-space-8);
+  --pf-nav-inset: var(--pf-space-6);
+  --pf-row-pad: var(--pf-space-3);
   --pf-radius: 4px;
   --pf-control-height: 40px;
   --pf-control-height-sm: 32px;
@@ -182,8 +206,8 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
 }
 
 .ef-ico {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   stroke: currentColor;
   stroke-width: 1.65;
   stroke-linecap: square;
@@ -214,7 +238,7 @@ kbd, code, pre {
   left: 8px;
   top: 8px;
   transform: translateY(-160%);
-  padding: 10px 12px;
+  padding: var(--pf-space-2) var(--pf-space-3);
   background: var(--pf-signal);
   color: var(--pf-ink);
   text-decoration: none;
@@ -260,12 +284,12 @@ kbd, code, pre {
   font-variant-numeric: tabular-nums;
 }
 .ef-error {
-  margin: 0 0 12px;
+  margin: 0 0 var(--pf-space-3);
   color: var(--pf-danger);
   font-size: var(--pf-fs-ui);
   line-height: var(--pf-lh-ui);
 }
-.ef-field-error { margin: -8px 0 12px; font-size: var(--pf-fs-caption); }
+.ef-field-error { margin: calc(-1 * var(--pf-space-2)) 0 var(--pf-space-3); font-size: var(--pf-fs-caption); }
 
 /* ---- Buttons ---- */
 .ef-btn {
@@ -273,9 +297,9 @@ kbd, code, pre {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   min-height: var(--pf-control-height);
-  padding: 0 14px;
+  padding: 0 var(--pf-space-4);
   border-radius: var(--pf-radius);
   text-decoration: none;
   font-weight: 500;
@@ -322,7 +346,7 @@ kbd, code, pre {
 .ef-btn-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   background: transparent;
   border: 0;
   min-height: 32px;
@@ -334,15 +358,15 @@ kbd, code, pre {
   box-shadow: none;
   text-underline-offset: 3px;
 }
-.ef-btn-link .ef-ico { width: 14px; height: 14px; }
+.ef-btn-link .ef-ico { width: 16px; height: 16px; }
 .ef-btn-link:hover:not(:disabled) {
   color: var(--pf-ink);
   background: transparent;
 }
 .ef-btn-sm {
   min-height: var(--pf-control-height-sm);
-  padding: 0 10px;
-  gap: 6px;
+  padding: 0 var(--pf-space-3);
+  gap: var(--pf-space-2);
 }
 .ef-btn-sm .ef-ico { width: 16px; height: 16px; }
 .ef-btn:disabled {
@@ -372,13 +396,13 @@ kbd, code, pre {
 }
 .ef-pulse {
   display: inline-block;
-  margin-right: 6px;
+  margin-right: var(--pf-space-2);
   background: var(--pf-signal);
   outline: 1px solid var(--pf-ink);
   outline-offset: -1px;
   animation: breathe var(--pf-t-loop) infinite;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
 @keyframes breathe {
@@ -431,19 +455,19 @@ kbd, code, pre {
   overflow-wrap: anywhere;
 }
 .ef-shell > .migration-notices {
-  padding: 12px 16px;
+  padding: var(--pf-space-3) var(--pf-space-4);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--pf-space-2);
 }
 .ef-shell > .migration-notices p { margin: 0; }
 .ef-shell > .restore-notice + .migration-notices { top: calc(var(--pf-dock-height) + 96px); }
 .ef-shell > .persist-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: var(--pf-space-3);
+  padding: var(--pf-space-3) var(--pf-space-4);
   border-left-color: var(--pf-danger);
   line-height: var(--pf-lh-ui);
 }
@@ -514,24 +538,24 @@ kbd, code, pre {
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: var(--pf-space-6);
   background: var(--pf-ink);
   color: var(--pf-on-dark);
   min-width: 0;
-  padding: 0 26px;
+  padding: 0 var(--pf-space-6);
 }
 /* 顶栏只是一条品牌题头：字标 + 产品副名，不放控件。搜索与「添加论文」作用于论文列表，
    住在列表栏里（.ef-nav-search / .ef-nav-foot）。 */
 .ef-brand {
   display: flex;
-  gap: 10px;
+  gap: var(--pf-space-2);
   align-items: center;
   min-width: 0;
   white-space: nowrap;
 }
 .ef-mark {
   width: 24px;
-  height: 25px;
+  height: 24px;
   background: var(--pf-signal);
   clip-path: polygon(0 0, 100% 0, 100% 57%, 56% 57%, 56% 100%, 0 100%);
   flex-shrink: 0;
@@ -545,10 +569,10 @@ kbd, code, pre {
 
 /* 列表栏搜索框：浅色输入位，紧贴它所过滤的列表。 */
 .ef-nav-search {
-  padding: 24px calc(var(--pf-nav-inset) - var(--pf-row-pad)) 0;
+  padding: var(--pf-space-4) calc(var(--pf-nav-inset) - var(--pf-row-pad)) 0;
 }
 .ef-nav-search + .ef-list-head {
-  padding-top: 20px;
+  padding-top: var(--pf-space-4);
 }
 .ef-search {
   position: relative;
@@ -556,13 +580,13 @@ kbd, code, pre {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   background: var(--pf-surface);
   border-radius: var(--pf-radius);
   color: var(--pf-muted);
   min-width: 0;
   transition: border-color var(--pf-motion), box-shadow var(--pf-motion);
-  padding: 0 4px 0 var(--pf-row-pad);
+  padding: 0 var(--pf-space-1) 0 var(--pf-row-pad);
 }
 .ef-search > .ef-ico { width: 16px; height: 16px; }
 .ef-search:focus-within {
@@ -586,14 +610,14 @@ kbd, code, pre {
   font-weight: 400;
   color: var(--pf-muted);
   white-space: nowrap;
-  padding: 0 6px;
+  padding: 0 var(--pf-space-2);
 }
 .ef-search-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex: none;
   padding: 0;
   border: 0;
@@ -601,7 +625,7 @@ kbd, code, pre {
   color: var(--pf-muted);
   transition: background-color var(--pf-motion), color var(--pf-motion);
 }
-.ef-search-clear .ef-ico { width: 14px; height: 14px; }
+.ef-search-clear .ef-ico { width: 16px; height: 16px; }
 .ef-search-clear:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 
 /* ---- Rail ---- */
@@ -611,10 +635,11 @@ kbd, code, pre {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px 8px;
-  gap: 6px;
+  gap: var(--pf-space-2);
   min-height: 0;
   z-index: 5;
+  border-right: var(--pf-edge);
+  padding: var(--pf-space-3) var(--pf-space-2);
 }
 .ef-mode {
   position: relative;
@@ -629,14 +654,14 @@ kbd, code, pre {
   font-size: var(--pf-fs-caption);
   font-weight: 500;
   transition: background-color var(--pf-motion), color var(--pf-motion);
-  gap: 4px;
+  gap: var(--pf-space-1);
   width: 60px;
   min-height: 60px;
 }
 /* Rail icon lift is the only icon motion in the shell: dock & toolbar icons stay put. */
 .ef-mode .ef-ico {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   transition: transform var(--pf-t-press);
 }
 .ef-mode:hover .ef-ico { transform: translateY(calc(-1 * var(--pf-nudge))); }
@@ -663,21 +688,23 @@ kbd, code, pre {
   flex-direction: column;
   overflow: hidden;
   z-index: 2;
+  border-right: var(--pf-edge);
 }
 .ef-nav-head {
   /* 领域强调色：未设置时回落墨色；进度条填充与「上次阅读」左边线同色归组。 */
   --pf-domain-accent: var(--pf-ink);
-  padding: 24px var(--pf-nav-inset) 0;
+  padding: var(--pf-space-6) var(--pf-nav-inset) var(--pf-space-4);
+  border-bottom: var(--pf-edge);
 }
 .ef-nav-head .ef-import-retry {
-  margin-top: 20px;
+  margin-top: var(--pf-space-6);
 }
 .ef-nav-head .ef-progress > i { background: var(--pf-domain-accent); }
 .ef-domain-picker {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   margin-top: 0;
 }
 button.ef-domain-picker {
@@ -718,7 +745,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: background-color var(--pf-motion), border-color var(--pf-motion), color var(--pf-motion);
   background: transparent;
   color: var(--pf-secondary);
-  margin-right: -8px;
+  margin-right: calc(-1 * var(--pf-space-2));
 }
 .ef-domain-select .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
 .ef-domain-select:hover {
@@ -738,7 +765,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   z-index: 12;
   background: var(--pf-surface);
   border-radius: var(--pf-radius);
-  padding: 6px;
+  padding: var(--pf-space-2);
   max-height: min(60vh, 420px);
   overflow: auto;
   left: calc(-1 * var(--pf-row-pad));
@@ -749,9 +776,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--pf-space-2);
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--pf-space-2) var(--pf-space-3);
   border: none;
   border-radius: calc(var(--pf-radius) - 1px);
   background: transparent;
@@ -765,23 +792,23 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-menu-name {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-ui);
   font-weight: 600;
   color: var(--pf-ink);
   overflow-wrap: anywhere;
 }
-.ef-domain-menu-name .ef-ico { width: 13px; height: 13px; color: var(--pf-success); flex: none; }
+.ef-domain-menu-name .ef-ico { width: 12px; height: 12px; color: var(--pf-success); flex: none; }
 .ef-domain-menu-meta {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--pf-space-1);
   color: var(--pf-muted);
   font-size: var(--pf-fs-caption);
 }
 .ef-domain-menu-bar {
   display: block;
   height: 3px;
-  margin-top: 5px;
+  margin-top: var(--pf-space-1);
   background: #dcdfd5;
   overflow: hidden;
 }
@@ -798,15 +825,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px;
-  margin-top: 8px;
+  gap: var(--pf-space-2);
+  padding: 0 var(--pf-space-3);
+  margin-top: var(--pf-space-2);
   min-height: 36px;
 }
 .ef-domain-menu-foot button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   border: none;
   background: transparent;
   padding: 0;
@@ -816,7 +843,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   cursor: pointer;
 }
 .ef-domain-menu-foot button:hover { color: var(--pf-ink); }
-.ef-domain-menu-foot button .ef-ico { width: 13px; height: 13px; }
+.ef-domain-menu-foot button .ef-ico { width: 12px; height: 12px; }
 .ef-domain-menu-dot {
   flex: none;
   width: 8px;
@@ -827,12 +854,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-swatches {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   flex-wrap: wrap;
 }
 .ef-domain-swatches button {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--pf-panel);
   font: inherit;
@@ -848,7 +875,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   line-height: var(--pf-lh-ui);
-  margin: 10px 0 18px;
+  margin: var(--pf-space-2) 0 var(--pf-space-4);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -859,7 +886,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 4px;
   overflow: hidden;
   background: var(--pf-fill-hover);
-  margin-top: 12px;
+  margin-top: var(--pf-space-3);
 }
 .ef-progress > i {
   display: block;
@@ -882,8 +909,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 未读 / 在读 / 已读计数。 */
 .ef-progress-segments {
   display: flex;
-  gap: 12px;
-  margin-top: 4px;
+  gap: var(--pf-space-3);
+  margin-top: var(--pf-space-1);
 }
 .ef-progress-segments span {
   font-size: var(--pf-fs-caption);
@@ -896,8 +923,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-week-new {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 10px 0 0;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-2) 0 0;
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
 }
@@ -915,14 +942,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-last-read {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition: background-color var(--pf-motion);
   width: calc(100% + 2 * var(--pf-row-pad));
-  margin: 12px calc(-1 * var(--pf-row-pad)) 0;
-  padding: 6px var(--pf-row-pad);
+  margin: var(--pf-space-3) calc(-1 * var(--pf-row-pad)) 0;
+  padding: var(--pf-space-1) var(--pf-row-pad);
   border-radius: var(--pf-radius);
 }
 .ef-last-read:hover { background: var(--pf-hover-flat); }
@@ -946,15 +973,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-question {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 10px 0 0;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-2) 0 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   line-height: var(--pf-lh-ui);
 }
 .ef-field-hint {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--pf-space-1);
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
 }
@@ -962,10 +989,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  padding: 20px var(--pf-nav-inset) 4px;
+  padding: var(--pf-space-4) var(--pf-nav-inset) var(--pf-space-1);
   min-height: 32px;
   flex: none;
 }
@@ -975,12 +1002,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-height: 0;
   scrollbar-width: thin;
   scrollbar-color: #b1b5a9 transparent;
-  padding: 0 calc(var(--pf-nav-inset) - var(--pf-row-pad)) 12px;
+  padding: 0 calc(var(--pf-nav-inset) - var(--pf-row-pad)) var(--pf-space-3);
 }
 .ef-nav-foot {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  padding: 12px calc(var(--pf-nav-inset) - var(--pf-row-pad)) 16px;
+  padding: var(--pf-space-3) calc(var(--pf-nav-inset) - var(--pf-row-pad)) var(--pf-space-4);
 }
 .ef-nav-foot .ef-btn {
   width: 100%;
@@ -1002,7 +1029,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   text-align: left;
   background: transparent;
   transition: background-color var(--pf-motion);
-  padding: 10px var(--pf-row-pad);
+  padding: var(--pf-space-2) var(--pf-row-pad);
   border-radius: var(--pf-radius);
 }
 .ef-row:hover { background: var(--pf-hover-flat); }
@@ -1012,15 +1039,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-row-top {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
   align-items: baseline;
-  margin-bottom: 2px;
+  margin-bottom: var(--pf-space-1);
 }
 .ef-row-status {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--pf-space-1);
   align-items: center;
   font-size: var(--pf-fs-tag);
   flex: none;
@@ -1048,7 +1075,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   color: var(--pf-muted);
   font-size: var(--pf-fs-caption);
-  gap: 8px;
+  gap: var(--pf-space-2);
   margin-top: 0;
 }
 .ef-row-meta span:first-child {
@@ -1057,27 +1084,27 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 批量选择：列表头工具栏（全选 / 计数 / 删除 / 退出）与行首复选方块。
    is-batch 允许换行：窄屏导航列 272px 时四个控件一行放不下。 */
-.ef-list-head.is-batch { flex-wrap: wrap; gap: 6px 10px; }
+.ef-list-head.is-batch { flex-wrap: wrap; gap: var(--pf-space-2) var(--pf-space-2); }
 .ef-list-head-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   flex: 1;
   justify-content: space-between;
 }
 .ef-batch-toggle {
   min-height: 28px;
-  padding: 4px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   color: var(--pf-muted);
-  gap: 4px;
-  margin-right: -8px;
+  gap: var(--pf-space-1);
+  margin-right: calc(-1 * var(--pf-space-2));
   font-size: var(--pf-fs-caption);
 }
 .ef-batch-toggle:hover:not(:disabled) { color: var(--pf-ink); }
 .ef-batch-all {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   border: none;
   background: transparent;
   padding: 0;
@@ -1093,15 +1120,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   flex-wrap: wrap;
   flex: 1 1 100%;
-  gap: 6px;
-  margin: 0 0 8px;
+  gap: var(--pf-space-2);
+  margin: 0 0 var(--pf-space-2);
 }
 .ef-row-check {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border: 1px solid var(--pf-control-border);
   border-radius: 2px;
   background: var(--pf-surface);
@@ -1109,9 +1136,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: background-color var(--pf-motion), border-color var(--pf-motion), color var(--pf-motion);
   flex: none;
   align-self: flex-start;
-  margin-top: 3px;
+  margin-top: var(--pf-space-1);
 }
-.ef-row-check .ef-ico { width: 11px; height: 11px; }
+.ef-row-check .ef-ico { width: 12px; height: 12px; }
 .ef-row-check.is-on { background: var(--pf-ink); border-color: var(--pf-ink); color: var(--pf-signal); }
 .ef-row.is-checked {
   background: var(--pf-hover-flat);
@@ -1120,8 +1147,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  padding: 20px calc(var(--pf-nav-inset) - var(--pf-row-pad)) 0;
-  gap: 2px;
+  padding: var(--pf-space-4) calc(var(--pf-nav-inset) - var(--pf-row-pad)) 0;
+  gap: var(--pf-space-1);
 }
 .filter-row .ef-btn {
   min-height: 28px;
@@ -1142,23 +1169,23 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-archive-tools {
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--pf-space-2) var(--pf-space-3);
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  padding: 16px var(--pf-nav-inset) 0;
+  padding: var(--pf-space-4) var(--pf-nav-inset) 0;
 }
 .ef-tool-select {
   align-items: center;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  gap: 8px;
+  gap: var(--pf-space-2);
   display: contents;
 }
 .ef-tool-actions {
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: var(--pf-space-1);
   margin: 0 calc(-1 * var(--pf-row-pad));
 }
 .ef-tool-actions .ef-btn {
@@ -1172,7 +1199,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-tool-select select {
   min-height: 28px;
-  padding: 0 6px;
+  padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   font-family: inherit;
   color: var(--pf-ink);
@@ -1182,11 +1209,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-tool-select select:focus-visible { outline: 2px solid var(--pf-ink); outline-offset: 1px; }
 /* 按领域分组的组头：整行可点折叠，组名 + 短码 + 已读数；折叠时箭头转向。 */
-.ef-row-group { margin-bottom: 2px; }
+.ef-row-group { margin-bottom: var(--pf-space-1); }
 .ef-row-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   width: 100%;
   border: none;
   background: transparent;
@@ -1195,14 +1222,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   text-align: left;
   cursor: pointer;
-  padding: 12px var(--pf-row-pad) 4px;
+  padding: var(--pf-space-3) var(--pf-row-pad) var(--pf-space-1);
 }
 .ef-row-group-head:hover { background: var(--pf-hover-flat); }
 .ef-row-group-head b { color: var(--pf-ink); font-weight: 600; }
 .ef-row-group-code { color: var(--pf-muted); }
 .ef-row-group-count { margin-left: auto; color: var(--pf-muted); }
 .ef-row-group-caret { display: inline-flex; transition: transform var(--pf-direct); }
-.ef-row-group-caret .ef-ico { width: 14px; height: 14px; }
+.ef-row-group-caret .ef-ico { width: 16px; height: 16px; }
 .ef-row-group-caret.is-collapsed { transform: rotate(-90deg); }
 /* 五块笔记对照表（勾选归档论文后打开）：横向可滚的表格，首列为论文名。
    单元格是可点按钮（回到该论文对应笔记块）；空块显示弱化的「未写」。 */
@@ -1222,7 +1249,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   vertical-align: top;
   min-width: 88px;
   max-width: 220px;
-  padding: 8px 16px 8px 0;
+  padding: var(--pf-space-2) var(--pf-space-4) var(--pf-space-2) 0;
 }
 .ef-compare-table thead th {
   position: sticky;
@@ -1251,7 +1278,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-compare-title:hover { text-decoration: underline; }
 .ef-compare-domain {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--pf-space-1);
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
 }
@@ -1271,14 +1298,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-compare-empty { color: var(--pf-muted); }
 /* 归档行的次级操作：领域短码（可点筛选）与「在所属领域中打开」。 */
 .ef-row.is-selected + .ef-row-extra {
-  padding-top: 6px;
+  padding-top: var(--pf-space-1);
 }
 .ef-row-extra {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  padding: 0 var(--pf-row-pad) 10px;
+  gap: var(--pf-space-2) var(--pf-space-2);
+  padding: 0 var(--pf-row-pad) var(--pf-space-2);
 }
 .ef-row-domain-badge {
   color: var(--pf-secondary);
@@ -1298,7 +1325,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-row-domain-open {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--pf-space-1);
   border: none;
   background: transparent;
   padding: 0;
@@ -1325,8 +1352,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-archive-stats {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 16px 0 0;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-4) 0 0;
   padding: 0;
   position: relative;
 }
@@ -1336,12 +1363,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: var(--pf-space-1) var(--pf-space-2);
 }
 .ef-archive-stats-main span {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--pf-space-1);
   white-space: nowrap;
 }
 .ef-archive-stats-main b {
@@ -1352,7 +1379,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-stats-close {
   border: none;
   background: transparent;
-  padding: 2px;
+  padding: var(--pf-space-1);
   color: var(--pf-muted);
   cursor: pointer;
   position: absolute;
@@ -1365,7 +1392,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
@@ -1373,10 +1400,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-stats-spark {
   display: inline-flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--pf-space-1);
   height: 18px;
   flex: none;
-  margin-right: 24px;
+  margin-right: var(--pf-space-6);
 }
 .ef-stats-spark i {
   width: 4px;
@@ -1391,9 +1418,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-reread {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 0;
+  gap: var(--pf-space-2);
+  margin-top: var(--pf-space-1);
 }
 .ef-reread-summary {
   margin: 0;
@@ -1403,14 +1429,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-reread-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--pf-space-2);
   align-items: center;
 }
 .ef-reread-actions input {
   flex: 1;
   min-width: 0;
   min-height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   font-family: inherit;
   color: var(--pf-ink);
@@ -1424,25 +1450,25 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-tag);
   color: var(--pf-secondary);
   padding: 0;
 }
 .ef-reread-list li {
   display: flex;
-  gap: 8px;
+  gap: var(--pf-space-2);
   align-items: baseline;
 }
 .ef-reread-list .mono { color: var(--pf-muted); flex: none; }
 /* 归档空态指引：三步说明 + 两个下一步入口（去读第一篇 / 去入库看看）。 */
 .ef-empty-guide {
-  padding: 0 var(--pf-row-pad) 16px;
+  padding: 0 var(--pf-row-pad) var(--pf-space-4);
 }
 .ef-empty-guide > .no-results {
-  padding: 16px 0;
+  padding: var(--pf-space-4) 0;
 }
-.ef-guide-actions { display: flex; gap: 8px; }
+.ef-guide-actions { display: flex; gap: var(--pf-space-2); }
 /* 入库漏斗统计行：今日导入 / 解析中 / 排队 / 待读 / 失败，计数可点即筛选；
    失败计数染危险色；「全库待处理 · 当前命中」并排说明筛选口径。 */
 .ef-intake-funnel {
@@ -1451,14 +1477,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  gap: 4px 14px;
-  margin-top: 16px;
+  gap: var(--pf-space-1) var(--pf-space-4);
+  margin-top: var(--pf-space-4);
 }
 .ef-intake-funnel b {
   color: var(--pf-ink);
   font-size: inherit;
   font-weight: 600;
-  margin-left: 4px;
+  margin-left: var(--pf-space-1);
 }
 .ef-intake-funnel > span b {
   margin-left: 0;
@@ -1489,7 +1515,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 「全部重试」影响预览清单：状态标注（失败/尚未提交）+ 标题 + 领域短码。 */
 .ef-retry-list {
-  margin: 10px 0 0;
+  margin: var(--pf-space-2) 0 0;
   padding: 0;
   list-style: none;
   max-height: 240px;
@@ -1500,10 +1526,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-retry-list li {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
-  padding: 6px 0;
+  padding: var(--pf-space-1) 0;
 }
 .ef-retry-list li:last-child { border-bottom: none; }
 .ef-retry-list em {
@@ -1527,16 +1553,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-failure-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--pf-space-2);
+  margin-top: var(--pf-space-4);
 }
 .ef-failure-clusters {
   display: flex;
   flex-direction: column;
   padding: 0;
-  gap: 16px;
+  gap: var(--pf-space-4);
 }
-.ef-failure-cluster { display: flex; flex-direction: column; gap: 6px; }
+.ef-failure-cluster { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-failure-cluster + .ef-failure-cluster {
   padding-top: 0;
 }
@@ -1544,7 +1570,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
 }
@@ -1556,11 +1582,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-tag);
   color: var(--pf-secondary);
 }
-.ef-failure-cluster li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.ef-failure-cluster li { display: flex; gap: var(--pf-space-2); align-items: baseline; min-width: 0; }
 .ef-failure-cluster li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ef-failure-reason { margin-left: auto; color: var(--pf-muted); flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 入库作业行「就地展开」开关：弱化文本按钮，与面板入口同区。 */
@@ -1575,8 +1601,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-readnext {
   display: flex;
   flex-direction: column;
-  padding: 20px var(--pf-nav-inset) 0;
-  gap: 16px;
+  padding: var(--pf-space-4) var(--pf-nav-inset) 0;
+  gap: var(--pf-space-4);
 }
 .ef-readnext-label {
   color: var(--pf-muted);
@@ -1587,25 +1613,25 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   padding: 0;
 }
 .ef-readnext-suggest .ef-readnext-title { flex: 1 1 auto; min-width: 0; }
 .ef-readnext-queue ol {
-  margin: 6px 0 0;
+  margin: var(--pf-space-2) 0 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--pf-space-1);
 }
 .ef-readnext-queue li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
-  padding: 2px 0;
+  padding: var(--pf-space-1) 0;
 }
 .ef-readnext-index { color: var(--pf-muted); flex: none; }
 .ef-readnext-title {
@@ -1624,11 +1650,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: nowrap;
 }
 .ef-readnext-title:hover { text-decoration: underline; }
-.ef-readnext-actions { display: inline-flex; gap: 2px; flex: none; }
+.ef-readnext-actions { display: inline-flex; gap: var(--pf-space-1); flex: none; }
 .ef-readnext-actions button {
   border: none;
   background: transparent;
-  padding: 2px 4px;
+  padding: var(--pf-space-1) var(--pf-space-1);
   font: inherit;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
@@ -1638,7 +1664,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-readnext-actions button:hover:not(:disabled) { color: var(--pf-ink); }
 .ef-readnext-actions button:disabled { opacity: 0.4; cursor: default; }
-.ef-readnext-actions .ef-ico { width: 11px; height: 11px; }
+.ef-readnext-actions .ef-ico { width: 12px; height: 12px; }
 .ef-row-inqueue {
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
@@ -1646,7 +1672,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 「暂缓处理」折叠区：失败论文放一放的次要区。 */
 .ef-deferred {
   font-size: var(--pf-fs-caption);
-  margin: 12px var(--pf-nav-inset) 0;
+  margin: var(--pf-space-3) var(--pf-nav-inset) 0;
 }
 .ef-deferred summary {
   color: var(--pf-muted);
@@ -1654,8 +1680,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   list-style: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-1) 0;
 }
 .ef-deferred summary::before {
   content: "▸";
@@ -1668,13 +1694,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 4px 0 0;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-1) 0 0;
 }
 .ef-deferred li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   min-width: 0;
 }
 .ef-deferred-title {
@@ -1689,9 +1715,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-intake-guide {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--pf-space-2);
   padding: 0;
-  margin-top: 16px;
+  margin-top: var(--pf-space-4);
 }
 .ef-intake-guide p {
   margin: 0;
@@ -1699,27 +1725,26 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   line-height: var(--pf-lh-ui);
 }
-.ef-intake-cleared .no-results { padding-bottom: 4px; }
+.ef-intake-cleared .no-results { padding-bottom: var(--pf-space-1); }
 /* 入库空闲区的能力配置状态：解析 / 文献库 / 模型各自一行，未配置直链设置卡。 */
 .ef-idle-capabilities {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--pf-space-2);
   padding: 0;
-  margin-top: 16px;
 }
 .ef-idle-capability {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 .ef-idle-capability b { font-weight: 600; color: var(--pf-ink); }
 .ef-idle-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   border: 1px solid var(--pf-control-border);
   background: transparent;
@@ -1742,22 +1767,23 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-job-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px var(--pf-nav-inset) 0;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-4) var(--pf-nav-inset);
+  border-bottom: var(--pf-edge);
 }
 .ef-job-list .ef-nav-sum { margin: 0; }
 .ef-job-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--pf-space-2);
   align-items: center;
   justify-content: space-between;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  padding: 4px 0;
+  padding: var(--pf-space-1) 0;
 }
 .ef-nav-head .ef-job-row {
-  margin-top: 12px;
+  margin-top: var(--pf-space-3);
 }
 .ef-job-row .status-running { color: var(--pf-ink); font-weight: 600; }
 .ef-job-row .status-error { color: var(--pf-danger); font-weight: 600; }
@@ -1769,7 +1795,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--pf-space-1);
   padding: 0;
   border: 0;
   background: none;
@@ -1778,7 +1804,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-job-row-main:focus-visible { outline: 2px solid var(--pf-ink); outline-offset: 2px; }
 .ef-job-row-main .status-queued,
-.ef-job-row-main .status-running { display: inline-flex; align-items: center; gap: 5px; }
+.ef-job-row-main .status-running { display: inline-flex; align-items: center; gap: var(--pf-space-1); }
 .ef-job-row-title {
   max-width: 100%;
   overflow: hidden;
@@ -1798,7 +1824,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin: 0;
   color: var(--pf-muted);
   font-size: var(--pf-fs-caption);
-  padding: 16px var(--pf-row-pad);
+  padding: var(--pf-space-4) var(--pf-row-pad);
   line-height: var(--pf-lh-ui);
 }
 
@@ -1809,12 +1835,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .empty h2 {
   line-height: var(--pf-lh-tight);
-  margin: 0 0 12px;
+  margin: 0 0 var(--pf-space-3);
   font-weight: 600;
   font-size: var(--pf-fs-h2);
 }
 .empty p { margin: 0; color: var(--pf-secondary); font-size: var(--pf-fs-ui); line-height: var(--pf-lh-ui); }
-.empty-action { margin-top: 24px; }
+.empty-action { margin-top: var(--pf-space-6); }
 /* Entrance scoped to the shell umbrella on purpose: the fatal-storage-error
    .empty renders outside .ef-shell and stays motionless, and the
    prefers-reduced-motion fallback keeps covering every animated instance. */
@@ -1859,17 +1885,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-toolbar {
   grid-area: toolbar;
-  height: 60px;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--pf-space-2);
   /* data-scrolled is written by Dossier only when the reading scroll crosses
      0 — a state switch, so the lift rides --pf-motion (instant under
      prefers-reduced-motion, as intended). */
   transition: background-color var(--pf-motion);
   background: var(--pf-surface);
-  padding: 0 22px 0 var(--pf-read-inset);
+  padding: 0 var(--pf-space-6) 0 var(--pf-read-inset);
+  border-bottom: var(--pf-edge);
+  height: 56px;
 }
 /* 工具条左侧两层滑轨：领域面包屑 ↔ 论文标题，由 data-scrolled 切换，
    上一层上滑淡出、下一层自下滑入。 */
@@ -1892,7 +1919,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-toolbar-crumb {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   white-space: nowrap;
 }
 .ef-toolbar-crumb .ef-ico { width: 16px; height: 16px; }
@@ -1900,7 +1927,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-crumb-domain {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--pf-space-1);
   padding: 0;
   border: 0;
   background: none;
@@ -1932,7 +1959,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 工具条控件统一 36px 高、同一基线：文字按钮 = 视图切换，primary = 本屏唯一主动作。 */
 .ef-toolbar .ef-btn {
-  padding: 0 12px;
+  padding: 0 var(--pf-space-3);
   min-height: 36px;
 }
 .ef-toolbar .ef-btn-primary:not(:hover) { box-shadow: none; }
@@ -1954,7 +1981,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   right: 0;
   top: calc(100% + 6px);
   width: 244px;
-  padding: 6px;
+  padding: var(--pf-space-2);
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-1);
   animation: pf-unfold var(--pf-t-unfold) backwards;
@@ -1967,10 +1994,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--pf-space-2);
   border: 0;
   background: transparent;
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   text-align: left;
   transition: background-color var(--pf-motion), transform var(--pf-t-press);
@@ -1978,16 +2005,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
 }
 .ef-action-menu button .ef-ico { width: 16px; height: 16px; }
-.ef-action-menu .ef-menu-text { display: flex; flex-direction: column; gap: 2px; padding: 7px 0; }
+.ef-action-menu .ef-menu-text { display: flex; flex-direction: column; gap: var(--pf-space-1); padding: var(--pf-space-2) 0; }
 .ef-action-menu button:hover {
   background: var(--pf-hover-flat);
 }
 .ef-action-menu .danger {
   color: var(--pf-danger);
-  margin-top: 4px;
+  margin-top: var(--pf-space-2);
 }
 
-/* 阅读画布：极淡点阵，纸面浮于网格之上。 */
+/* 阅读画布。 */
 .ef-read-scroll {
   grid-area: scroll;
   overflow-y: auto;
@@ -2001,7 +2028,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: var(--pf-stage-pad-y) var(--pf-stage-pad-x) 96px var(--pf-read-inset);
+  padding: var(--pf-stage-pad-y) var(--pf-stage-pad-x) calc(2 * var(--pf-space-12)) var(--pf-read-inset);
 }
 .ef-document {
   min-width: 0;
@@ -2033,7 +2060,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-note-pill .ef-ico {
   width: 12px;
   height: 12px;
-  margin-right: 4px;
+  margin-right: var(--pf-space-1);
 }
 .ef-note-pill .mono {
   color: inherit;
@@ -2058,14 +2085,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
   line-height: var(--pf-lh-ui);
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
 }
 
 .ef-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--pf-space-2);
   max-width: 100%;
   margin: 0;
 }
@@ -2088,13 +2115,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-paper-en {
   font-weight: 400;
   color: var(--pf-secondary);
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
   line-height: var(--pf-lh-snug);
   font-size: var(--pf-doc-h3);
 }
 .ef-paper-author-line {
   font-size: var(--pf-fs-ui);
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
   line-height: var(--pf-lh-ui);
   color: var(--pf-muted);
 }
@@ -2110,7 +2137,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-source-badge {
   display: inline-block;
-  margin-left: 6px;
+  margin-left: var(--pf-space-2);
   color: var(--pf-muted);
   font-size: var(--pf-fs-tag);
   font-weight: 500;
@@ -2119,12 +2146,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
 }
 .ef-lookup-hint {
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
   color: var(--pf-muted);
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
 }
-.ef-lookup-hint p { margin: 0 0 4px; }
+.ef-lookup-hint p { margin: 0 0 var(--pf-space-1); }
 .ef-lookup-hint button {
   padding: 0;
   border: 0;
@@ -2140,11 +2167,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-section-label {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-doc-h2);
   font-weight: 600;
   color: var(--pf-ink);
-  margin: 0 0 8px;
+  margin: 0 0 var(--pf-space-2);
   line-height: var(--pf-lh-tight);
 }
 .ef-section-label small {
@@ -2157,7 +2184,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-abstract {
   scroll-margin-top: 24px;
   padding: 0;
-  margin-top: 48px;
+  margin-top: var(--pf-space-12);
 }
 .ef-abstract p {
   font-size: var(--pf-body-size);
@@ -2167,9 +2194,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-notes-heading {
   display: flex;
-  gap: 10px;
-  margin-top: 56px;
+  gap: var(--pf-space-2);
   align-items: baseline;
+  margin-top: var(--pf-space-8);
+  padding-top: var(--pf-space-8);
+  border-top: var(--pf-edge);
 }
 .ef-notes-heading .ef-section-label {
   flex: 1;
@@ -2177,10 +2206,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-bottom: 0;
 }
 /* 「保存本篇全部」：有草稿时出现在阅读笔记标题行右端的统一出口。 */
-.ef-notes-heading .ef-save-all { flex: none; margin-top: 2px; }
+.ef-notes-heading .ef-save-all { flex: none; margin-top: var(--pf-space-1); }
 /* Esc 收起编辑器后的常驻提示：草稿还在，块头可见。 */
 .ef-note-draft-chip {
-  padding: 1px 7px;
+  padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-tag);
   font-weight: 500;
   color: var(--pf-secondary);
@@ -2193,16 +2222,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   background: transparent;
   color: var(--pf-muted);
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion);
-  margin-left: -32px;
-  margin-right: -2px;
+  margin-left: calc(-1 * var(--pf-space-8));
+  margin-right: 0;
 }
-.ef-note-fold .ef-ico { width: 15px; height: 15px; transition: transform var(--pf-direct); }
+.ef-note-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
 .ef-note-fold:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-note-fold[aria-expanded="false"] .ef-ico { transform: rotate(-90deg); }
 .ef-note-collapsed-hint {
@@ -2214,37 +2243,37 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 块排序：上移 / 下移一对安静图标按钮，位于块头末尾。 */
 .ef-note-move {
   display: inline-flex;
-  gap: 2px;
+  gap: var(--pf-space-1);
   margin-left: 0;
-  margin-right: -6px;
+  margin-right: calc(-1 * var(--pf-space-1));
 }
 .ef-note-move button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   background: transparent;
   color: var(--pf-muted);
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion);
 }
-.ef-note-move button .ef-ico { width: 14px; height: 14px; }
+.ef-note-move button .ef-ico { width: 16px; height: 16px; }
 .ef-note-move button:hover:not(:disabled) { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-note-move button:disabled { opacity: 0.35; cursor: default; }
 .ef-note {
   position: relative;
   scroll-margin-top: 24px;
   padding: 0;
-  margin-top: 32px;
+  margin-top: var(--pf-space-8);
 }
 /* 编辑中的笔记：纸面左缘对齐一枚信号黄标记，长出一次。 */
 .ef-note-head {
   display: flex;
   align-items: center;
-  margin-bottom: 4px;
-  gap: 8px;
-  min-height: 30px;
+  margin-bottom: var(--pf-space-1);
+  gap: var(--pf-space-2);
+  min-height: 32px;
 }
 .ef-note-head h3 {
   font-size: var(--pf-doc-h3);
@@ -2268,16 +2297,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-note-edit {
   display: flex;
   align-items: center;
-  gap: 5px;
-  min-height: 30px;
+  gap: var(--pf-space-1);
+  min-height: 32px;
   background: transparent;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  padding: 0 8px;
+  padding: 0 var(--pf-space-2);
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion), transform var(--pf-t-press);
 }
-.ef-note-edit .ef-ico { width: 14px; height: 14px; }
+.ef-note-edit .ef-ico { width: 16px; height: 16px; }
 .ef-note-edit:hover {
   background: var(--pf-hover-flat);
   color: var(--pf-ink);
@@ -2297,15 +2326,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin: 0 0 0.75em;
   padding-left: 1.25em;
 }
-.ef-note-text li + li { margin-top: 5px; }
+.ef-note-text li + li { margin-top: var(--pf-space-1); }
 .ef-note-text li::marker { color: var(--pf-muted); }
 .ef-empty-note { margin: 0; color: var(--pf-muted); font-size: var(--pf-fs-ui); }
-.ef-empty-note .ef-btn-link { display: inline-flex; min-height: 0; margin-left: 4px; }
+.ef-empty-note .ef-btn-link { display: inline-flex; min-height: 0; margin-left: var(--pf-space-1); }
 /* 空笔记块的就地入口：点击即在原位打开编辑框。 */
 .ef-note-start {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   border-radius: var(--pf-radius);
   background: transparent;
   color: var(--pf-secondary);
@@ -2314,8 +2343,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: background-color var(--pf-motion), color var(--pf-motion), transform var(--pf-t-press);
   width: auto;
   min-height: 36px;
-  padding: 0 10px;
-  margin-left: -10px;
+  padding: 0 var(--pf-space-3);
+  margin-left: calc(-1 * var(--pf-space-3));
 }
 .ef-note-start .ef-ico { width: 16px; height: 16px; }
 .ef-note-start:hover {
@@ -2328,7 +2357,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-height: 160px;
   width: 100%;
   border: 1px solid var(--pf-control-border);
-  padding: 12px;
+  padding: var(--pf-space-3);
   color: var(--pf-body);
   font-size: var(--pf-body-size);
   resize: vertical;
@@ -2349,8 +2378,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-edit-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--pf-space-2);
+  margin-top: var(--pf-space-3);
 }
 .ef-edit-hint {
   font-size: var(--pf-fs-caption);
@@ -2358,10 +2387,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-right: auto;
   line-height: var(--pf-lh-ui);
 }
-.ef-md-remote-img { display: inline-block; padding: 6px 10px; opacity: 0.75; font-size: 0.9em; }
-.ef-md-remote-open { margin-left: 4px; background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
-.ef-md p { margin: 0 0 12px; }
-.ef-md ul, .ef-md ol { margin: 0 0 12px; padding-left: 1.2rem; }
+.ef-md-remote-img { display: inline-block; padding: var(--pf-space-1) var(--pf-space-3); opacity: 0.75; font-size: 0.9em; }
+.ef-md-remote-open { margin-left: var(--pf-space-1); background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.ef-md p { margin: 0 0 var(--pf-space-3); }
+.ef-md ul, .ef-md ol { margin: 0 0 var(--pf-space-3); padding-left: 1.2rem; }
 .ef-md h1, .ef-md h2, .ef-md h3, .ef-md h4 {
   line-height: var(--pf-lh-snug);
   font-weight: 600;
@@ -2375,18 +2404,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-md code {
   font-family: var(--pf-font-mono);
   background: color-mix(in srgb, var(--pf-ink) 6%, transparent);
-  padding: 0 4px;
+  padding: 0 var(--pf-space-1);
   font-size: 0.875em;
   border-radius: 3px;
 }
 .ef-md blockquote {
-  margin: 0 0 12px;
+  margin: 0 0 var(--pf-space-3);
   color: var(--pf-secondary);
   padding: 0 0 0 1.25em;
 }
 .ef-md pre {
-  margin: 0 0 12px;
-  padding: 12px 14px;
+  margin: 0 0 var(--pf-space-3);
+  padding: var(--pf-space-3) var(--pf-space-4);
   overflow-x: auto;
   border-radius: var(--pf-radius);
   background: var(--pf-panel);
@@ -2397,7 +2426,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-md table {
   display: block;
   max-width: 100%;
-  margin: 0 0 16px;
+  margin: 0 0 var(--pf-space-4);
   overflow-x: auto;
   border-collapse: collapse;
   font-size: var(--pf-fs-ui);
@@ -2406,7 +2435,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-md th,
 .ef-md td {
-  padding: 4px 28px 4px 0;
+  padding: var(--pf-space-1) var(--pf-space-6) var(--pf-space-1) 0;
   text-align: left;
   vertical-align: baseline;
 }
@@ -2422,31 +2451,38 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   scrollbar-width: thin;
   scrollbar-color: #bcc1b3 transparent;
   font-size: var(--pf-fs-ui);
-  padding: var(--pf-stage-pad-y) 22px 56px;
+  border-left: var(--pf-edge);
+  background: var(--pf-aside);
+  padding: 0 0 var(--pf-space-8);
 }
 .ef-context-block {
-  padding: 0;
-  margin-top: 32px;
+  padding: var(--pf-space-6);
+  margin: 0;
 }
-.ef-context-block:first-child {
-  border-top: 0;
-  margin-top: 0;
+.ef-context > * + * { border-top: var(--pf-edge); }
+/* 资料栏是窄栏：控件统一 32px 高。 */
+.ef-context .ef-btn:not(.ef-btn-link),
+.ef-context select,
+.ef-context input:not([type="checkbox"]),
+.ef-context .ef-card-next button {
+  min-height: var(--pf-control-height-sm);
 }
+.ef-context .ef-btn:not(.ef-btn-link) { padding: 0 var(--pf-space-3); }
 /* 资料栏块标题。 */
 .ef-context-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   line-height: var(--pf-lh-tight);
   color: var(--pf-ink);
   font-weight: 600;
   font-size: var(--pf-fs-ui);
-  margin: 0 0 8px;
+  margin: 0 0 var(--pf-space-2);
 }
 .ef-status-select {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
 }
 .ef-status-select .ef-ico { width: 16px; height: 16px; color: var(--pf-ink); }
 .ef-status-select select,
@@ -2455,7 +2491,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   min-height: 36px;
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   color: var(--pf-ink);
   font-size: var(--pf-fs-ui);
   flex: 1;
@@ -2467,12 +2503,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-read-date {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
 }
 .ef-resource-link {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--pf-space-2);
   text-decoration: none;
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
@@ -2483,8 +2519,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-resource-link .ef-ico { width: 16px; height: 16px; }
 .ef-resource-link .ef-ico:last-child {
   margin-left: auto;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   transition: transform var(--pf-direct);
 }
 .ef-resource-link:hover {
@@ -2500,18 +2536,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-ui);
   color: var(--pf-muted);
 }
-.ef-missing.is-error { color: var(--pf-danger); min-height: 0; margin: 6px 0; line-height: var(--pf-lh-ui); }
+.ef-missing.is-error { color: var(--pf-danger); min-height: 0; margin: var(--pf-space-2) 0; line-height: var(--pf-lh-ui); }
 
 /* ---- 解析状态小卡（资料栏）：状态 / 来源 / 失败原因合并呈现 ---- */
 .ef-parse-card {
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   padding: 0;
-  margin: 8px 0;
+  margin: var(--pf-space-2) 0;
 }
-.ef-parse-card p { margin: 0 0 4px; }
+.ef-parse-card p { margin: 0 0 var(--pf-space-1); }
 .ef-parse-card p:last-child { margin-bottom: 0; }
-.ef-parse-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.ef-parse-head { display: flex; flex-wrap: wrap; gap: var(--pf-space-1) var(--pf-space-2); align-items: baseline; }
 .ef-parse-head b { color: var(--pf-ink); font-weight: 600; }
 .ef-parse-state.is-ok { color: var(--pf-success); font-weight: 600; }
 .ef-parse-state.is-error { color: var(--pf-danger); font-weight: 600; }
@@ -2521,13 +2557,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-parse-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--pf-space-2);
+  margin-top: var(--pf-space-2);
 }
 .ef-identifier {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
   line-height: var(--pf-lh-ui);
@@ -2541,12 +2577,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   font-weight: 400;
 }
-.ef-metadata-details { margin-top: 8px; }
+.ef-metadata-details {
+  margin-top: var(--pf-space-4);
+}
 .ef-metadata-details summary {
-  min-height: 34px;
+  min-height: 32px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   cursor: pointer;
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
@@ -2564,35 +2602,35 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-metadata-details[open] summary .ef-ico { transform: rotate(90deg); }
 .ef-metadata-details summary::-webkit-details-marker { display: none; }
 .ef-author-details {
-  padding: 8px 0 0 18px;
+  padding: var(--pf-space-2) 0 0 var(--pf-space-4);
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   animation: pf-fade var(--pf-motion);
 }
-.ef-author-details p { margin: 0 0 10px; }
+.ef-author-details p { margin: 0 0 var(--pf-space-2); }
 .ef-author-details strong { color: var(--pf-ink); font-weight: 600; }
 .ef-os-select {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
+  margin-top: var(--pf-space-4);
 }
-.ef-toc { display: flex; flex-direction: column; gap: 1px; }
+.ef-toc { display: flex; flex-direction: column; gap: var(--pf-space-1); }
 .ef-toc a {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--pf-space-2);
   text-decoration: none;
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
   transition: background-color var(--pf-motion), color var(--pf-motion);
-  margin: 0 -10px;
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   min-height: 32px;
   border-radius: var(--pf-radius);
+  margin: 0 calc(-1 * var(--pf-space-3));
 }
 .ef-toc a .mono { width: 18px; font-size: var(--pf-fs-tag); color: var(--pf-muted); }
 .ef-toc a:hover { background: var(--pf-hover-quiet); color: var(--pf-ink); }
@@ -2606,9 +2644,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-toc-sections {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  margin: 1px 0 6px;
-  padding-left: 12px;
+  gap: var(--pf-space-1);
+  margin: 0 0 var(--pf-space-2);
+  padding-left: var(--pf-space-3);
 }
 .ef-toc-section-row { display: flex; align-items: center; min-width: 0; }
 .ef-toc-section-row a {
@@ -2619,7 +2657,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: nowrap;
   overflow: hidden;
 }
-.ef-toc-section-row a .mono { width: auto; min-width: 26px; padding-right: 4px; }
+.ef-toc-section-row a .mono { width: auto; min-width: 24px; padding-right: var(--pf-space-1); }
 .ef-toc-copy {
   flex: none;
   display: inline-flex;
@@ -2632,12 +2670,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion);
 }
-.ef-toc-copy .ef-ico { width: 13px; height: 13px; }
+.ef-toc-copy .ef-ico { width: 12px; height: 12px; }
 .ef-toc-copy:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-toc-more {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  margin: 4px 0 0;
+  margin: var(--pf-space-1) 0 0;
 }
 /* AI 助手：资料栏唯一的墨色操作面板，与浅色资料块形成明确分区。 */
 .ef-ai-context .ef-context-title .ef-ico {
@@ -2645,19 +2683,20 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 16px;
   color: var(--pf-secondary);
 }
+.ef-ai-context .ef-context-block-head { margin-bottom: var(--pf-space-2); }
 .ef-ai-context p {
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   color: var(--pf-secondary);
-  margin: 0 0 8px;
+  margin: 0 0 var(--pf-space-2);
 }
 .ef-ai-buttons { display: grid; grid-template-columns: 1fr; }
 .ef-ai-context .ef-btn {
   justify-content: flex-start;
 }
-.ef-ai-context .ef-btn-link { margin-top: 8px; }
+.ef-ai-context .ef-btn-link { margin-top: var(--pf-space-2); }
 .ef-ai-context .ef-job-row {
-  margin-top: 8px;
+  margin-top: var(--pf-space-2);
 }
 
 /* ---- 资料栏可折叠区块 ----
@@ -2665,8 +2704,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-context-block-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-1);
 }
 .ef-context-block-head .ef-context-title { flex: 1; margin-bottom: 0; }
 .ef-context-fold {
@@ -2674,19 +2713,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   background: transparent;
   color: var(--pf-muted);
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion);
-  margin-right: -6px;
+  margin-right: calc(-1 * var(--pf-space-1));
 }
-.ef-context-fold .ef-ico { width: 15px; height: 15px; transition: transform var(--pf-direct); }
+.ef-context-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
 .ef-context-fold:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-context-fold[aria-expanded="false"] .ef-ico { transform: rotate(-90deg); }
 .ef-context-block.is-folded {
-  padding-bottom: 0;
+  padding-block: var(--pf-space-4);
 }
 .ef-context-block.is-folded .ef-context-block-head { margin-bottom: 0; }
 
@@ -2695,7 +2734,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-identifier-value {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--pf-space-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -2704,8 +2743,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   background: transparent;
   color: var(--pf-muted);
   border-radius: var(--pf-radius);
@@ -2718,32 +2757,32 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-id-copy.ef-id-copy-text {
   width: auto;
   min-height: 24px;
-  padding: 0 8px;
-  gap: 4px;
+  padding: 0 var(--pf-space-2);
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
-.ef-author-copy-row { margin: 0 0 8px; }
+.ef-author-copy-row { margin: 0 0 var(--pf-space-2); }
 
 /* ---- 阅读外观 ----
    字号 A−/A+ 与行宽 窄/标准/宽：安静的分段控件，只作用于正文（--pf-read-* 缩放）。 */
-.ef-appearance { display: flex; flex-direction: column; gap: 8px; }
+.ef-appearance { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-appearance-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
+  gap: var(--pf-space-2);
+  min-height: 32px;
 }
 .ef-appearance-label {
   flex: none;
-  width: 34px;
+  width: 32px;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
 .ef-appearance-step,
 .ef-appearance-width {
-  min-height: 26px;
-  padding: 0 8px;
+  min-height: 24px;
+  padding: 0 var(--pf-space-2);
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
   border-radius: var(--pf-radius);
@@ -2760,14 +2799,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-appearance-value {
   flex: 1;
-  min-width: 34px;
+  min-width: 32px;
   text-align: center;
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
 }
 .ef-appearance-actions {
   display: flex;
-  gap: 16px;
+  gap: var(--pf-space-4);
 }
 .ef-appearance-actions button {
   min-height: 24px;
@@ -2784,32 +2823,31 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 
 /* ---- 本篇状态：解析 / 著录 / 笔记三条进度 + 推荐的下一步 ---- */
 .ef-card {
-  padding: 0;
-  margin-bottom: 0;
+  padding: var(--pf-space-6);
 }
 .ef-card-title {
   font-size: var(--pf-fs-ui);
   line-height: var(--pf-lh-tight);
   font-weight: 600;
   color: var(--pf-ink);
-  margin: 0 0 8px;
+  margin: 0 0 var(--pf-space-2);
 }
 .ef-card-progress {
   list-style: none;
-  margin: 0 0 10px;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--pf-space-1);
+  margin: 0 0 var(--pf-space-3);
 }
 .ef-card-progress li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
-.ef-card-progress li > span:first-child { flex: none; width: 30px; }
+.ef-card-progress li > span:first-child { flex: none; width: 32px; }
 .ef-card-progress b {
   flex: none;
   margin-left: auto;
@@ -2835,7 +2873,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding-top: 0;
 }
 .ef-card-next button {
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   cursor: pointer;
   transition: background-color var(--pf-motion);
@@ -2854,10 +2892,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-weight: 400;
 }
 .ef-card-next p {
-  margin: 6px 0 0;
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
   line-height: var(--pf-lh-ui);
+  margin: var(--pf-space-1) 0 0;
 }
 
 /* ---- System ---- */
@@ -2866,12 +2904,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #b1b5a9 transparent;
-  padding: 40px clamp(32px, 3vw, 56px) 96px;
+  padding: var(--pf-space-12) clamp(32px, 3vw, 48px) calc(2 * var(--pf-space-12));
 }
 .ef-system-inner { max-width: 1100px; }
 .ef-system-head {
   max-width: 1040px;
-  margin: 0 0 32px;
+  margin: 0 0 var(--pf-space-8);
 }
 .ef-system h1 {
   display: flex;
@@ -2886,8 +2924,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 64px;
   max-width: 680px;
+  gap: 0;
+}
+.ef-system-layout .ef-system-blocks > * + * {
+  margin-top: var(--pf-space-8);
+  padding-top: var(--pf-space-8);
+  border-top: var(--pf-edge);
 }
 /* 设置页两栏：左侧「查找设置 + 锚点目录」常驻吸顶，右侧是设置区块；窄屏隐藏目录。 */
 .ef-system-layout {
@@ -2895,7 +2938,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: start;
   max-width: 1280px;
   grid-template-columns: 176px minmax(0, 1fr);
-  gap: 48px;
+  gap: var(--pf-space-12);
 }
 @media (max-width: 1100px) {
   .ef-system-layout { grid-template-columns: minmax(0, 1fr); }
@@ -2904,18 +2947,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-system-nav {
   position: sticky;
   top: 0;
-  padding: 0 0 24px;
+  padding: 0 0 var(--pf-space-6);
 }
 .ef-system-search span {
   display: block;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  margin-bottom: 6px;
+  margin-bottom: var(--pf-space-2);
 }
 .ef-system-search input {
   width: 100%;
   height: var(--pf-control-height-sm);
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   color: var(--pf-body);
   background: var(--pf-surface);
@@ -2925,16 +2968,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-system-nav ul {
   list-style: none;
   padding: 0;
-  margin: 12px 0 0;
+  margin: var(--pf-space-3) 0 0;
 }
 .ef-system-nav a {
   display: block;
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
   text-decoration: none;
-  margin-left: -10px;
-  padding: 6px 10px;
+  padding: var(--pf-space-1) var(--pf-space-3);
   border-radius: var(--pf-radius);
+  margin-left: calc(-1 * var(--pf-space-3));
 }
 .ef-system-nav a:hover { color: var(--pf-ink); background: var(--pf-hover-flat); }
 .ef-system-nav a.is-active {
@@ -2948,7 +2991,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
 }
 .ef-system-back {
-  margin: 14px 0 0;
+  margin: var(--pf-space-4) 0 0;
   padding-left: 0;
 }
 /* 深链定位：目标区块短暂提示。 */
@@ -2961,9 +3004,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 快捷键行内的「试用」按钮：与 kbd 键帽同高，弱化为次要动作。 */
 .ef-kbd-try {
-  margin-left: 8px;
-  height: 22px;
-  padding: 0 8px;
+  margin-left: var(--pf-space-2);
+  height: 24px;
+  padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
   background: transparent;
@@ -2976,19 +3019,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 快捷键卡：查找 + 改键捕获提示。 */
 .ef-shortcut-search {
   display: block;
-  margin: 0 0 14px;
+  margin: 0 0 var(--pf-space-4);
   max-width: 320px;
 }
 .ef-shortcut-search span {
   display: block;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  margin-bottom: 6px;
+  margin-bottom: var(--pf-space-2);
 }
 .ef-shortcut-search input {
   width: 100%;
   height: var(--pf-control-height-sm);
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   color: var(--pf-body);
   background: var(--pf-surface);
@@ -2996,31 +3039,41 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
 }
 .ef-kbd-capture {
-  margin: 12px 0 0;
+  margin: var(--pf-space-3) 0 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-body);
   padding: 0;
 }
-.ef-kbd-note .ef-btn { margin-left: 8px; }
+.ef-kbd-note .ef-btn { margin-left: var(--pf-space-2); }
 /* 数据导出卡：范围 + 内容选择 + 导出前预览。 */
+.ef-export-content input[type="checkbox"],
+.ef-auto-backfill input[type="checkbox"],
+.ef-ai-preview-toggle input[type="checkbox"],
+.ef-jobs-notify input[type="checkbox"],
+.ef-provider-toggle input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
 .ef-export-content {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 20px;
+  gap: var(--pf-space-2) var(--pf-space-6);
   align-items: center;
-  margin: 0 0 14px;
+  margin: 0 0 var(--pf-space-4);
   padding: 0;
   border: 0;
 }
 .ef-export-content legend {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  padding: 0 0 6px;
+  padding: 0 0 var(--pf-space-1);
 }
 .ef-export-content label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
 }
@@ -3034,7 +3087,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-secrets-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   min-height: 36px;
 }
@@ -3045,7 +3098,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-muted);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
 }
 .ef-secrets-status.is-ok { color: var(--pf-success); font-weight: 600; }
 .ef-secrets-status.is-error { color: var(--pf-danger); font-weight: 600; }
@@ -3056,14 +3109,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-success);
   border-radius: 50%;
 }
-.ef-secrets-actions { flex: none; display: inline-flex; gap: 6px; }
+.ef-secrets-actions { flex: none; display: inline-flex; gap: var(--pf-space-2); }
 .ef-secrets-empty { font-size: var(--pf-fs-caption); color: var(--pf-muted); }
 /* 上手清单：最小可用配置路径，逐项状态 + 去配置入口。 */
 .ef-setup-list { list-style: none; margin: 0; padding: 0; }
 .ef-setup-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   min-height: 36px;
 }
@@ -3075,7 +3128,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border: 1px solid var(--pf-control-border);
 }
 .ef-setup-item.is-done .ef-setup-dot { background: var(--pf-success); border-color: var(--pf-success); }
-.ef-setup-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ef-setup-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--pf-space-2); flex-wrap: wrap; }
 .ef-setup-text b { font-weight: 600; color: var(--pf-ink); }
 .ef-setup-detail { color: var(--pf-muted); font-size: var(--pf-fs-caption); }
 .ef-setup-state { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
@@ -3083,7 +3136,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 备份卡：上次备份状态与预检清单。 */
 .ef-backup-status,
 .ef-backup-precheck {
-  margin: 0 0 14px;
+  margin: 0 0 var(--pf-space-4);
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
 }
@@ -3103,30 +3156,30 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-draft-note {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--pf-space-2);
   flex-wrap: wrap;
-  margin: 0 0 14px;
+  margin: 0 0 var(--pf-space-4);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 /* 软件更新：版本预览 + 说明 + 下载/稍后。 */
-.ef-update-version { margin: 0 0 10px; font-size: var(--pf-fs-ui); color: var(--pf-secondary); }
+.ef-update-version { margin: 0 0 var(--pf-space-2); font-size: var(--pf-fs-ui); color: var(--pf-secondary); }
 .ef-update-version b { color: var(--pf-ink); font-weight: 600; }
 .ef-update-warn {
-  margin: 0 0 12px;
+  margin: 0 0 var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-danger);
   padding: 0;
 }
 .ef-update-notes {
-  margin: 0 0 14px;
+  margin: 0 0 var(--pf-space-4);
   padding: 0;
 }
 .ef-update-notes b {
   display: block;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  margin-bottom: 6px;
+  margin-bottom: var(--pf-space-2);
 }
 .ef-update-notes pre {
   margin: 0;
@@ -3138,7 +3191,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ef-update-install-msg { margin: 12px 0 0; font-size: var(--pf-fs-ui); color: var(--pf-secondary); }
+.ef-update-install-msg { margin: var(--pf-space-3) 0 0; font-size: var(--pf-fs-ui); color: var(--pf-secondary); }
 /* 浏览器预览说明条：桌面专属能力提前标注 + 替代动作。 */
 /* 设置区块：墨色顶线 + 左端信号黄短梁；标题前是等宽序号（真实顺序）。 */
 .page-block {
@@ -3147,14 +3200,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
 }
 .ef-block-head {
-  margin: 0 0 16px;
+  margin: 0 0 var(--pf-space-4);
   padding-bottom: 0;
 }
 .page-block h3,
 .ef-block-head h3 {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-h2);
   font-weight: 600;
   color: var(--pf-ink);
@@ -3162,36 +3215,36 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   line-height: var(--pf-lh-tight);
 }
 .ef-block-head p,
-.page-block p { margin: 0 0 14px; color: var(--pf-secondary); font-size: var(--pf-fs-ui); line-height: var(--pf-lh-ui); }
+.page-block p { margin: 0 0 var(--pf-space-4); color: var(--pf-secondary); font-size: var(--pf-fs-ui); line-height: var(--pf-lh-ui); }
 .ef-block-head p { margin: 0; }
 .ef-kbd-list {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: 0 32px;
+  gap: 0 var(--pf-space-8);
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
-  margin: 0 0 16px;
+  margin: 0 0 var(--pf-space-4);
 }
 .ef-kbd-list li {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   min-height: 36px;
 }
-.ef-kbd-list li > span:last-child { display: inline-flex; gap: 4px; }
-.page-block .ef-kbd-note { margin: 14px 0 0; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
+.ef-kbd-list li > span:last-child { display: inline-flex; gap: var(--pf-space-1); }
+.page-block .ef-kbd-note { margin: var(--pf-space-4) 0 0; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
 .kbd {
   display: inline-flex;
   align-items: center;
   min-width: 24px;
-  height: 22px;
+  height: 24px;
   justify-content: center;
   font-family: var(--pf-font-mono);
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
-  padding: 0 6px;
+  padding: 0 var(--pf-space-2);
   background: var(--pf-fill);
   border-radius: 3px;
   white-space: nowrap;
@@ -3210,20 +3263,20 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-statusbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0 0 14px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
   padding: 0;
   min-height: 32px;
+  margin: 0 0 var(--pf-space-4);
 }
 .ef-statusbar-dot {
   flex: none;
   background: var(--pf-muted);
   transition: background-color var(--pf-motion);
   border-radius: 50%;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 .ef-statusbar.is-ok .ef-statusbar-dot { background: var(--pf-success); }
 .ef-statusbar.is-error .ef-statusbar-dot { background: var(--pf-danger); }
@@ -3248,18 +3301,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 14px;
+  gap: var(--pf-space-2);
+  margin: 0 0 var(--pf-space-4);
 }
-.ef-order-label { font-size: var(--pf-fs-caption); font-weight: 600; color: var(--pf-ink); margin-right: 4px; }
-.ef-order-flow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.ef-order-item { display: inline-flex; align-items: center; gap: 6px; }
+.ef-order-label { font-size: var(--pf-fs-caption); font-weight: 600; color: var(--pf-ink); margin-right: var(--pf-space-1); }
+.ef-order-flow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--pf-space-2); }
+.ef-order-item { display: inline-flex; align-items: center; gap: var(--pf-space-2); }
 .ef-order-sep { color: var(--pf-muted); font-size: var(--pf-fs-tag); }
 .ef-order-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 4px 3px 8px;
+  gap: var(--pf-space-1);
+  padding: var(--pf-space-1) var(--pf-space-1) var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   background: var(--pf-fill);
@@ -3271,8 +3324,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-weight: 600;
 }
 .ef-order-chip button {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   color: var(--pf-secondary);
   font-size: var(--pf-fs-tag);
   line-height: 1;
@@ -3288,16 +3341,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-provider-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 40px;
-  margin: 24px 0;
+  gap: var(--pf-space-8);
+  margin: var(--pf-space-6) 0;
 }
+.ef-provider-grid:empty { display: none; }
+.ef-provider-card .ef-probe-line { margin-top: 0; }
 /* 单独成行的字段（如本地 Socket）不拉伸满宽 */
 .ef-provider-card > .ef-field { max-width: 520px; }
-.ef-advanced { margin: 0 0 10px; }
+.ef-advanced { margin: 0 0 var(--pf-space-2); }
 .ef-advanced-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   min-height: 28px;
   padding: 0;
   border: none;
@@ -3311,7 +3366,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-advanced-toggle:hover { color: var(--pf-ink); }
 .ef-advanced-toggle .ef-ico { width: 12px; height: 12px; transition: transform var(--pf-direct); }
 .ef-advanced.is-open .ef-advanced-toggle .ef-ico { transform: rotate(90deg); }
-.ef-advanced-body { padding-top: 8px; }
+.ef-advanced-body { padding-top: var(--pf-space-2); }
 .ef-provider-card {
   position: relative;
   min-width: 0;
@@ -3324,9 +3379,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--pf-space-2);
   padding-bottom: 0;
-  margin-bottom: 12px;
+  margin-bottom: var(--pf-space-3);
 }
 .ef-provider-card.is-off .ef-field,
 .ef-provider-card.is-off .ef-import-actions { opacity: 0.55; }
@@ -3336,7 +3391,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-field-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  column-gap: 16px;
+  column-gap: var(--pf-space-4);
 }
 @media (max-width: 760px) {
   .ef-field-grid,
@@ -3346,12 +3401,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-provider-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-title);
   color: var(--pf-ink);
   cursor: pointer;
 }
-.ef-provider-toggle input { width: 15px; height: 15px; margin: 0; accent-color: var(--pf-ink); }
+.ef-provider-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--pf-ink); }
 .ef-provider-toggle strong { font-weight: 600; }
 .ef-active-badge {
   white-space: nowrap;
@@ -3361,16 +3416,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   font-weight: 400;
 }
-.ef-provider-card .ef-field { margin-bottom: 12px; }
-.ef-provider-card .ef-import-actions { margin: 4px 0 8px; }
+.ef-provider-card .ef-field { margin-bottom: var(--pf-space-3); }
+.ef-provider-card .ef-import-actions { margin: var(--pf-space-1) 0 var(--pf-space-2); }
 /* SSH 字段最多：整卡铺满一行，六字段三列两行 */
 .ef-ssh-card .ef-field-grid { grid-template-columns: repeat(3, 1fr); }
 .ef-params {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 20px;
+  gap: var(--pf-space-2) var(--pf-space-6);
   align-items: flex-start;
-  margin: 0 0 14px;
+  margin: 0 0 var(--pf-space-4);
   padding: 0;
 }
 .ef-params-label {
@@ -3383,43 +3438,43 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-block-foot {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--pf-space-4);
   flex-wrap: wrap;
-  padding-top: 8px;
+  margin-top: var(--pf-space-6);
 }
 /* aria-live 结果文本：仅淡入（mount 时一次），不改文本时序。 */
 .ef-foot-msg { font-size: var(--pf-fs-ui); margin: 0; animation: pf-fade var(--pf-motion); }
 .ef-foot-msg.is-ok { color: var(--pf-success); }
 .ef-foot-msg.is-error { color: var(--pf-danger); }
-.page-block p.ef-foot-msg { margin: 12px 0 0; }
+.page-block p.ef-foot-msg { margin: var(--pf-space-3) 0 0; }
 .page-block p.ef-foot-msg.is-ok { color: var(--pf-success); }
 .page-block p.ef-foot-msg.is-error { color: var(--pf-danger); }
 .ef-probe-line {
   font-size: var(--pf-fs-caption);
-  margin: 6px 0 0;
+  margin: var(--pf-space-2) 0 0;
   color: var(--pf-muted);
   line-height: var(--pf-lh-ui);
   overflow-wrap: anywhere;
 }
-.page-block .ef-probe-line { font-size: var(--pf-fs-caption); margin: 6px 0 0; color: var(--pf-muted); line-height: var(--pf-lh-ui); }
+.page-block .ef-probe-line { font-size: var(--pf-fs-caption); margin: var(--pf-space-2) 0 0; color: var(--pf-muted); line-height: var(--pf-lh-ui); }
 /* ok↔error 切换同名动画不重放，探测轮询期间不闪烁。 */
 .page-block .ef-probe-line.is-ok,
 .ef-probe-line.is-ok { color: var(--pf-success); animation: pf-fade var(--pf-motion); }
 .page-block .ef-probe-line.is-error,
 .ef-probe-line.is-error { color: var(--pf-danger); animation: pf-fade var(--pf-motion); }
-.page-block .ef-probe-summary { margin: -4px 0 12px; }
+.page-block .ef-probe-summary { margin: calc(-1 * var(--pf-space-1)) 0 var(--pf-space-3); }
 .ef-probe-ms {
   color: var(--pf-muted);
-  margin-left: 6px;
+  margin-left: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
 }
 
 /* AI 提供商卡片（多提供商 v2）：头部排序按钮沿 ef-order-chip button 的视觉，
    其余复用 ef-provider-card / ef-field-grid / ef-import-actions / ef-probe-line。 */
-.ef-provider-tools { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+.ef-provider-tools { display: inline-flex; align-items: center; gap: var(--pf-space-2); margin-left: auto; flex: none; }
 .ef-sort-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   color: var(--pf-secondary);
   font-size: var(--pf-fs-tag);
   line-height: 1;
@@ -3431,13 +3486,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-sort-btn:hover:not(:disabled) { color: var(--pf-ink); }
 .ef-sort-btn:active:not(:disabled) { transform: translateY(var(--pf-nudge)); }
 .ef-sort-btn:disabled { opacity: 0.35; cursor: default; }
-.ef-add-provider { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+.ef-add-provider {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+  flex-wrap: wrap;
+  margin: 0 0 var(--pf-space-6);
+}
 .ef-add-provider select {
   background: var(--pf-surface);
   border: 1px solid var(--pf-control-border);
   color: var(--pf-ink);
   min-height: var(--pf-control-height-sm);
-  padding: 4px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   border-radius: var(--pf-radius);
   font-size: var(--pf-fs-ui);
   transition: border-color var(--pf-motion), box-shadow var(--pf-motion);
@@ -3452,14 +3513,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 用量小结表：数字列右对齐、等宽数字。 */
 .ef-usage {
-  margin: 28px 0 14px;
   padding: 0;
+  margin: var(--pf-space-6) 0 0;
 }
 .ef-usage-table { width: 100%; border-collapse: collapse; font-size: var(--pf-fs-caption); }
 .ef-usage-table th,
 .ef-usage-table td {
   text-align: left;
-  padding: 6px 12px 6px 0;
+  padding: var(--pf-space-1) var(--pf-space-3) var(--pf-space-1) 0;
   color: var(--pf-secondary);
   white-space: nowrap;
 }
@@ -3470,9 +3531,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-variant-numeric: tabular-nums;
 }
 .ef-manual-paper {
-  margin: 4px 0 12px;
   padding: 0;
+  margin: var(--pf-space-4) 0 0;
 }
+.ef-manual-paper > .ef-import-actions { margin-top: var(--pf-space-6); }
 /* 手动添加的「粘贴识别」框：单框收整段粘贴（arXiv / DOI / BibTeX），
    识别结论以一行浅色说明回显，「已找到」命中行加侧标。 */
 .ef-manual-paper .ef-field textarea.ef-paste-box {
@@ -3480,12 +3542,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
 }
 .ef-paste-recognized {
-  margin: 2px 0 10px;
+  margin: var(--pf-space-1) 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 .ef-paste-recognized.is-hit {
-  padding-left: 8px;
+  padding-left: var(--pf-space-2);
   color: var(--pf-ink);
 }
 .ef-paste-recognized.is-miss { color: var(--pf-muted); }
@@ -3493,12 +3555,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
    下拉清单浮在内容之上，宽度不超过父容器；当前目标加侧标强调。 */
 .ef-import-target {
   position: relative;
-  margin: 0 0 10px;
+  margin: 0 0 var(--pf-space-4);
 }
 .ef-import-target-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   max-width: 100%;
   border-radius: var(--pf-radius);
   font-size: var(--pf-fs-caption);
@@ -3506,8 +3568,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   cursor: pointer;
   transition: background var(--pf-direct);
   background: transparent;
-  padding: 4px var(--pf-row-pad);
-  margin: 4px calc(-1 * var(--pf-row-pad)) 0;
+  padding: var(--pf-space-1) var(--pf-row-pad);
+  margin: var(--pf-space-1) calc(-1 * var(--pf-row-pad)) 0;
 }
 .ef-import-target-btn strong {
   color: var(--pf-ink);
@@ -3516,7 +3578,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ef-import-target-btn .ef-ico { width: 14px; height: 14px; flex: none; }
+.ef-import-target-btn .ef-ico { width: 16px; height: 16px; flex: none; }
 .ef-import-target-btn:hover { background: var(--pf-hover-flat); }
 .ef-import-target-menu {
   position: absolute;
@@ -3526,13 +3588,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-width: min(280px, 100%);
   max-height: 240px;
   overflow: auto;
-  padding: 6px;
+  padding: var(--pf-space-2);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-1);
 }
 .ef-import-target-empty {
-  margin: 4px 6px;
+  margin: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
@@ -3540,9 +3602,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   width: 100%;
-  padding: 7px 8px;
+  padding: var(--pf-space-2) var(--pf-space-2);
   border: 0;
   background: none;
   font-size: var(--pf-fs-caption);
@@ -3555,16 +3617,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-import-target-option.is-current { background: var(--pf-hover-flat); font-weight: 600; }
 .ef-import-target-new {
   display: flex;
-  gap: 6px;
+  gap: var(--pf-space-2);
   align-items: center;
-  padding: 6px 4px 2px;
-  margin-top: 4px;
+  padding: var(--pf-space-1) var(--pf-space-1) var(--pf-space-1);
+  margin-top: var(--pf-space-1);
 }
 .ef-import-target-new input {
   flex: 1;
   min-width: 0;
   min-height: var(--pf-control-height);
-  padding: 6px 10px;
+  padding: var(--pf-space-1) var(--pf-space-3);
   border: 1px solid var(--pf-control-border);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
@@ -3579,15 +3641,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* INTAKE「导入待重试」清单：toast 上的重试入口会消失，这份清单长期常驻，
    逐条展示失败原因，可整批「仅重试失败文件」或逐条放弃。 */
 .ef-import-retry {
-  margin: 8px 0 4px;
+  margin: var(--pf-space-2) 0 var(--pf-space-1);
   padding: 0;
 }
 .ef-import-retry-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
 }
 .ef-import-retry-list {
@@ -3600,8 +3662,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-import-retry-list li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-1) 0;
   font-size: var(--pf-fs-caption);
 }
 .ef-import-retry-name {
@@ -3631,12 +3693,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   white-space: nowrap;
   overflow: hidden;
-  padding: 0 26px;
-  gap: 24px;
+  padding: 0 var(--pf-space-6);
+  gap: var(--pf-space-6);
 }
 .ef-status > span {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--pf-space-1);
   padding: 0;
   height: auto;
   align-items: baseline;
@@ -3653,15 +3715,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-status .right { margin-left: auto; border-left: 0; padding-right: 0; }
 .ef-status .right .mono {
   color: var(--pf-on-dark);
-  padding: 0 4px;
-  margin-right: 2px;
+  padding: 0 var(--pf-space-1);
+  margin-right: var(--pf-space-1);
 }
 /* 作业入口：按钮撑满整条状态条的高度，整格可点；展开时底色提亮。 */
 .ef-status > .ef-status-jobs { padding: 0; }
 .ef-status-jobs button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   height: var(--pf-status-height);
   border: 0;
   background: transparent;
@@ -3669,8 +3731,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   white-space: nowrap;
   transition: background-color var(--pf-motion), color var(--pf-motion), box-shadow var(--pf-motion);
-  padding: 0 10px;
-  margin: 0 -10px;
+  padding: 0 var(--pf-space-3);
+  margin: 0 calc(-1 * var(--pf-space-3));
 }
 .ef-status-jobs button:hover { background: var(--pf-ink-2); color: var(--pf-on-dark); }
 .ef-status-jobs.busy button:hover { color: var(--pf-signal); }
@@ -3705,7 +3767,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-status-drafts button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   height: var(--pf-status-height);
   border: 0;
   background: transparent;
@@ -3713,8 +3775,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   white-space: nowrap;
   transition: background-color var(--pf-motion), color var(--pf-motion), box-shadow var(--pf-motion);
-  padding: 0 10px;
-  margin: 0 -10px;
+  padding: 0 var(--pf-space-3);
+  margin: 0 calc(-1 * var(--pf-space-3));
 }
 .ef-status-drafts button b { color: inherit; }
 .ef-status-drafts button:hover { background: var(--pf-ink-2); color: #ffd9d5; }
@@ -3745,13 +3807,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-drafts-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 12px 4px 20px;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-3) var(--pf-space-3) var(--pf-space-1) var(--pf-space-6);
 }
 .ef-drafts-head h2 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   margin: 0;
   font-size: var(--pf-fs-title);
   line-height: var(--pf-lh-tight);
@@ -3765,8 +3827,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-drafts-spacer { flex: 1; }
 .ef-drafts-save-all {
-  min-height: 26px;
-  padding: 0 10px;
+  min-height: 24px;
+  padding: 0 var(--pf-space-3);
   background: var(--pf-ink);
   color: var(--pf-on-dark);
   font-size: var(--pf-fs-caption);
@@ -3786,7 +3848,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   cursor: pointer;
 }
-.ef-drafts-close .ef-ico { width: 14px; height: 14px; }
+.ef-drafts-close .ef-ico { width: 16px; height: 16px; }
 .ef-drafts-close:hover { color: var(--pf-ink); }
 .ef-drafts-scroll {
   flex: 1;
@@ -3796,8 +3858,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex-direction: column;
   scrollbar-width: thin;
   scrollbar-color: #b1b5a9 transparent;
-  padding: 12px 20px 20px;
-  gap: 24px;
+  padding: var(--pf-space-3) var(--pf-space-6) var(--pf-space-4);
+  gap: var(--pf-space-6);
 }
 .ef-drafts-group {
   padding: 0;
@@ -3805,7 +3867,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-drafts-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   margin-bottom: 0;
 }
 .ef-drafts-paper {
@@ -3834,7 +3896,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-drafts-row-actions button {
   flex: none;
   min-height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--pf-space-2);
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
   cursor: pointer;
@@ -3856,12 +3918,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-drafts-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 34px;
+  gap: var(--pf-space-2);
+  min-height: 32px;
 }
 .ef-drafts-kind {
   flex: none;
-  min-width: 34px;
+  min-width: 32px;
   font-size: var(--pf-fs-caption);
   font-weight: 600;
   color: var(--pf-secondary);
@@ -3875,7 +3937,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ef-drafts-row-actions { display: inline-flex; gap: 4px; }
+.ef-drafts-row-actions { display: inline-flex; gap: var(--pf-space-1); }
 
 /* ---- Dialog ---- */
 .ef-backdrop {
@@ -3885,7 +3947,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: rgba(25, 25, 25, 0.38);
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: var(--pf-space-6);
   animation: pf-fade var(--pf-t-enter);
 }
 /* 对话框自上而下展开（clip-path，fill 只 backwards，结束后投影不受裁剪）。 */
@@ -3899,15 +3961,20 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   box-shadow: var(--pf-elev-2);
   animation: pf-unfold var(--pf-t-unfold) backwards;
   border-radius: 8px;
+  scroll-padding-block: 64px;
 }
 .ef-dialog.is-wide { width: min(640px, 100%); }
 .ef-dialog-head {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 20px 16px 4px 24px;
+  gap: var(--pf-space-3);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: inherit;
+  border-bottom: var(--pf-edge);
+  padding: var(--pf-space-3) var(--pf-space-4) var(--pf-space-3) var(--pf-space-6);
 }
 .ef-dialog-head h2 {
   font-size: var(--pf-fs-h2);
@@ -3917,10 +3984,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-dialog-body {
   font-size: var(--pf-fs-ui);
-  padding: 12px 24px 8px;
+  padding: var(--pf-space-6);
 }
-.ef-dialog-body p {
-  margin: 0 0 12px;
+:where(.ef-dialog:not(.context-drawer)) .ef-dialog-body p {
+  margin: 0 0 var(--pf-space-3);
   color: var(--pf-secondary);
   font-size: var(--pf-fs-ui);
   line-height: var(--pf-lh-ui);
@@ -3929,20 +3996,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-dialog-section {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-title);
   font-weight: 600;
   color: var(--pf-ink);
-  margin: 28px 0 12px;
+  margin: var(--pf-space-6) 0 var(--pf-space-4);
+  padding-top: var(--pf-space-6);
+  border-top: var(--pf-edge);
 }
 /* Import-progress sweep bar: decorative 3px track, always alongside the
    aria-live text status, never replacing it. */
-.ef-dialog-body .pf-sweep { margin: 6px 0 8px; }
+.ef-dialog-body .pf-sweep { margin: var(--pf-space-2) 0 var(--pf-space-2); }
 .ef-import-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 4px 0 12px;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-1) 0 var(--pf-space-3);
 }
 .ef-import-actions.is-inline { margin: 0; }
 /* 扫描结果审阅条：统计文案 + 全选/全不选，出现在清单上方。 */
@@ -3951,12 +4020,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  margin: 4px 0 8px;
+  gap: var(--pf-space-2) var(--pf-space-3);
+  margin: var(--pf-space-1) 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
-.ef-import-review-actions { display: inline-flex; gap: 4px; }
+.ef-import-review-actions { display: inline-flex; gap: var(--pf-space-1); }
 .ef-import-list {
   list-style: none;
   margin: 0;
@@ -3968,9 +4037,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-caption);
-  padding: 6px 0;
+  padding: var(--pf-space-1) 0;
 }
 .ef-import-list em { color: var(--pf-secondary); font-style: normal; }
 /* 勾选行：文件名超长时省略号截断，点击整行标签即可切换勾选。 */
@@ -3979,7 +4048,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   cursor: pointer;
 }
 .ef-import-check span {
@@ -3995,7 +4064,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-import-row-side {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   flex: none;
 }
 .ef-import-row-domain,
@@ -4003,7 +4072,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   appearance: none;
   -webkit-appearance: none;
   max-width: 128px;
-  padding: 2px 20px 2px 8px;
+  padding: var(--pf-space-1) var(--pf-space-6) var(--pf-space-1) var(--pf-space-2);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   color: var(--pf-ink);
@@ -4018,7 +4087,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-import-bulk-domain {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
 }
@@ -4026,10 +4095,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  padding: 12px 0 4px;
+  padding: var(--pf-space-3) 0 var(--pf-space-1);
 }
 .ef-import-group-dir {
   overflow: hidden;
@@ -4041,7 +4110,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--pf-space-2);
   min-width: 0;
 }
 .ef-title-pending {
@@ -4062,7 +4131,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* INTAKE 集中校对区标题行的补充说明（复用待重试清单的框架样式）。 */
 .ef-import-retry-actions {
   display: inline-flex;
-  gap: 2px;
+  gap: var(--pf-space-1);
   flex: none;
 }
 .ef-import-retry-link {
@@ -4081,7 +4150,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-import-retry-link:hover { text-decoration: underline; }
 /* 批量导入小结卡：常驻列表栏头部（现场/入库页），失败清单可整批重试。 */
 .ef-import-summary {
-  margin: 8px 0 4px;
+  margin: var(--pf-space-2) 0 var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   padding: 0;
 }
@@ -4089,16 +4158,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--pf-space-2);
 }
-.ef-import-summary-actions { margin-top: 6px; }
+.ef-import-summary-actions { margin-top: var(--pf-space-2); }
 /* 导入模式选择（只入库 / 入库并解析 / 解析后补全）+ 本批解析源说明。 */
 .ef-import-mode {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 6px;
-  margin: 0 0 8px;
+  gap: var(--pf-space-1) var(--pf-space-2);
+  margin: 0 0 var(--pf-space-2);
 }
 .ef-import-mode-source {
   flex: 1;
@@ -4111,7 +4180,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-import-dup {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   max-width: 60%;
 }
 .ef-import-dup-info {
@@ -4152,8 +4221,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-confirm-list label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-2) var(--pf-space-3);
   cursor: pointer;
   min-width: 0;
 }
@@ -4161,7 +4230,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   white-space: nowrap;
 }
 .ef-confirm-flag {
@@ -4169,7 +4238,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   border-radius: 3px;
-  padding: 0 4px;
+  padding: 0 var(--pf-space-1);
 }
 .ef-confirm-list li.is-manual .ef-confirm-flag { color: var(--pf-ink); }
 .ef-confirm-value {
@@ -4184,19 +4253,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 8px 0 0;
+  gap: var(--pf-space-1) var(--pf-space-2);
+  margin: var(--pf-space-2) 0 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 /* AI 写入的 diff 查看与撤销（ai-diff 对话框）。 */
-.ef-diff-block { margin: 14px 0 0; }
+.ef-diff-block { margin: var(--pf-space-4) 0 0; }
 .ef-diff-block h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--pf-space-2);
   font-size: var(--pf-fs-body);
 }
 .ef-diff-block h4 {
-  margin: 8px 0 4px;
+  margin: var(--pf-space-2) 0 var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
@@ -4208,12 +4277,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-diff-list li {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  padding: 8px 10px;
+  gap: var(--pf-space-3);
+  padding: var(--pf-space-2) var(--pf-space-3);
   font-size: var(--pf-fs-caption);
 }
 .ef-diff-field { flex: none; min-width: 5em; }
-.ef-diff-pair { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; flex-wrap: wrap; }
+.ef-diff-pair { display: flex; align-items: baseline; gap: var(--pf-space-2); min-width: 0; flex: 1; flex-wrap: wrap; }
 .ef-diff-pair del { color: var(--pf-secondary); overflow-wrap: anywhere; }
 .ef-diff-pair ins { text-decoration: none; color: var(--pf-ink); overflow-wrap: anywhere; }
 .ef-diff-versions ul {
@@ -4224,8 +4293,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-diff-versions li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-1) 0;
   font-size: var(--pf-fs-caption);
 }
 .ef-diff-version-by { flex: none; }
@@ -4243,15 +4312,15 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* AI 助手块的「先预览再写入」干跑开关：安静的小标签，不与主按钮争夺注意力。 */
 /* 起草笔记的块级控制：选块 + 只补空白块 / 起草选中块。 */
 .ef-draft-controls {
-  padding: 8px 10px;
-  margin-top: 4px;
+  padding: var(--pf-space-2) var(--pf-space-3);
+  margin-top: var(--pf-space-1);
 }
-.ef-draft-controls p { margin: 0 0 6px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
-.ef-draft-kinds { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ef-draft-controls p { margin: 0 0 var(--pf-space-2); font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-draft-kinds { display: flex; flex-wrap: wrap; gap: var(--pf-space-1) var(--pf-space-3); }
 .ef-draft-kinds label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   cursor: pointer;
 }
@@ -4260,29 +4329,29 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
-.ef-draft-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ef-draft-actions { display: flex; gap: var(--pf-space-2); margin-top: var(--pf-space-2); }
 .ef-draft-note {
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   padding: 0;
 }
 /* 逐块采纳预览的 diff 行。 */
-.ef-draft-diff { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.ef-draft-diff { display: flex; align-items: baseline; gap: var(--pf-space-2); flex-wrap: wrap; }
 .ef-draft-diff del { color: var(--pf-secondary); }
 .ef-draft-diff ins { text-decoration: none; color: var(--pf-ink); }
 .ef-draft-same { color: var(--pf-secondary); }
 /* 查询落空的内联补救表单：补充 / 更正 arXiv 或 DOI 后跳过缓存重查。 */
 .ef-lookup-retry {
-  margin-top: 8px;
+  margin-top: var(--pf-space-2);
   padding: 0;
 }
-.ef-lookup-retry p { margin: 0 0 6px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
-.ef-lookup-retry-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.ef-lookup-retry p { margin: 0 0 var(--pf-space-2); font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-lookup-retry-fields { display: flex; flex-wrap: wrap; gap: var(--pf-space-2); align-items: end; }
 .ef-lookup-retry-fields label {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   flex: 1;
@@ -4290,7 +4359,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-lookup-retry-fields input {
   color: var(--pf-ink);
-  padding: 4px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   border: 1px solid var(--pf-control-border);
   background: var(--pf-surface);
@@ -4299,7 +4368,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-ai-preview-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   cursor: pointer;
@@ -4313,10 +4382,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 导入清单的提交前预检：标题墨色、警示用既有 danger 色、口径说明弱化。 */
 .ef-import-preflight {
-  margin: 10px 0 0;
+  margin: var(--pf-space-2) 0 0;
   padding: 0;
 }
-.ef-import-preflight p { margin: 0 0 4px; font-size: var(--pf-fs-caption); }
+.ef-import-preflight p { margin: 0 0 var(--pf-space-1); font-size: var(--pf-fs-caption); }
 .ef-import-preflight p:last-child { margin-bottom: 0; }
 .ef-import-preflight-title { color: var(--pf-ink); font-weight: 600; }
 .ef-import-preflight-warn { color: var(--pf-danger); }
@@ -4324,14 +4393,20 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-dialog-foot {
   display: flex;
   justify-content: flex-end;
-  padding: 12px 24px 20px;
-  gap: 8px;
+  gap: var(--pf-space-2);
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--pf-surface);
+  border-top: var(--pf-edge);
+  padding: var(--pf-space-3) var(--pf-space-6);
 }
 .ef-dialog.context-drawer {
   width: min(420px, 100%);
   max-height: 85vh;
   animation: pf-slide var(--pf-t-enter);
 }
+.ef-dialog.context-drawer .ef-dialog-body { padding: 0; }
 .ef-dialog.context-drawer .ef-context {
   display: block;
   position: static;
@@ -4346,9 +4421,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 20px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-4);
 }
+/* 新一组字段的开头：组内 16px，组间 32px。 */
+.ef-field.is-group:not(:first-child) { margin-top: var(--pf-space-8); }
+.ef-dialog-body > .ef-field:last-child { margin-bottom: 0; }
 .ef-field > span {
   font-size: var(--pf-fs-caption);
   font-weight: 400;
@@ -4361,7 +4439,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border: 1px solid var(--pf-control-border);
   color: var(--pf-ink);
   min-height: var(--pf-control-height);
-  padding: 8px 11px;
+  padding: var(--pf-space-2) var(--pf-space-3);
   border-radius: var(--pf-radius);
   width: 100%;
   font-size: var(--pf-fs-ui);
@@ -4392,7 +4470,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-add-provider select {
   appearance: none;
   -webkit-appearance: none;
-  padding-right: 32px;
+  padding-right: var(--pf-space-8);
   background-color: var(--pf-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23191919' stroke-width='1.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
@@ -4402,14 +4480,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   width: 100%;
   cursor: pointer;
   text-align: left;
   position: relative;
   transition: background-color var(--pf-motion), transform var(--pf-t-press);
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--pf-space-2) var(--pf-space-3);
   background: transparent;
   border-radius: var(--pf-radius);
 }
@@ -4419,13 +4497,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
   line-height: var(--pf-lh-ui);
-  margin-top: 2px;
+  margin-top: var(--pf-space-1);
 }
 .ef-domain-option-side {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--pf-space-1);
   flex: none;
 }
 .ef-domain-option-stats {
@@ -4436,27 +4514,27 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-option .mono {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   flex: none;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
-.ef-domain-option .mono .ef-ico { width: 14px; height: 14px; transition: transform var(--pf-direct); }
+.ef-domain-option .mono .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-direct); }
 .ef-domain-option:hover { background: var(--pf-hover-flat); }
 .ef-domain-option:active { transform: translateY(var(--pf-nudge)); }
 /* 领域选择对话框：顶部搜索过滤 + ↑↓/Enter 键盘高亮；最近使用的领域置顶。 */
 .ef-domain-filter {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 4px 0 2px;
-  padding: 0 12px;
+  gap: var(--pf-space-2);
+  padding: 0 var(--pf-space-3);
   height: 36px;
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   border: 1px solid var(--pf-control-border);
+  margin: 0;
 }
-.ef-domain-filter > .ef-ico { width: 15px; height: 15px; color: var(--pf-muted); flex: none; }
+.ef-domain-filter > .ef-ico { width: 16px; height: 16px; color: var(--pf-muted); flex: none; }
 .ef-domain-filter:focus-within { border-color: var(--pf-ink); }
 .ef-domain-filter input {
   flex: 1;
@@ -4469,14 +4547,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-filter input:focus { outline: none; }
 .ef-domain-filter input::placeholder { color: var(--pf-muted); }
 .ef-domain-options {
-  margin: 8px -12px 0;
+  margin: var(--pf-space-3) calc(-1 * var(--pf-space-3)) 0;
 }
 .ef-domain-option.is-active {
   background: var(--pf-hover-flat);
 }
 .ef-domain-recent {
   display: inline-block;
-  margin-left: 8px;
+  margin-left: var(--pf-space-2);
   border-radius: 999px;
   font-size: var(--pf-fs-tag);
   font-style: normal;
@@ -4485,17 +4563,17 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   vertical-align: 2px;
   padding: 0;
 }
-.ef-domain-empty { color: var(--pf-muted); text-align: center; padding: 18px 0; }
+.ef-domain-empty { color: var(--pf-muted); text-align: center; padding: var(--pf-space-4) 0; }
 /* 排序模式：行不可点击切换，右侧 ↑↓ 立即写回 sort_order。 */
 .ef-domain-ordering .ef-order-row { cursor: default; }
 .ef-domain-ordering .ef-order-row:hover { background: var(--pf-surface); }
-.ef-order-actions { display: inline-flex; gap: 2px; flex: none; }
+.ef-order-actions { display: inline-flex; gap: var(--pf-space-1); flex: none; }
 /* 移动模式：目标领域不存在时就地「新建领域并移入」，不必中途退出先去建。 */
-.ef-domain-create { margin-top: 10px; }
+.ef-domain-create { margin-top: var(--pf-space-2); }
 .ef-domain-create-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   min-height: 44px;
   border-radius: var(--pf-radius);
   background: transparent;
@@ -4506,22 +4584,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: color var(--pf-motion), background-color var(--pf-motion);
   justify-content: flex-start;
   width: auto;
-  margin: 0 -12px;
-  padding: 0 12px;
+  margin: 0 calc(-1 * var(--pf-space-3));
+  padding: 0 var(--pf-space-3);
 }
-.ef-domain-create-toggle .ef-ico { width: 15px; height: 15px; }
+.ef-domain-create-toggle .ef-ico { width: 16px; height: 16px; }
 .ef-domain-create-toggle:hover { color: var(--pf-ink); background: var(--pf-hover-flat); }
 .ef-domain-create-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--pf-space-2);
+  padding: 0 var(--pf-space-3);
   height: 40px;
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   border: 1px solid var(--pf-control-border);
 }
-.ef-domain-create-row > .ef-ico { width: 15px; height: 15px; color: var(--pf-muted); flex: none; }
+.ef-domain-create-row > .ef-ico { width: 16px; height: 16px; color: var(--pf-muted); flex: none; }
 .ef-domain-create-row input {
   flex: 1;
   min-width: 0;
@@ -4533,12 +4611,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-create-row input:focus { outline: none; }
 .ef-domain-create-row input::placeholder { color: var(--pf-muted); }
 /* 批量标签对话框：输入添加 + 已有标签按覆盖篇数移除。 */
-.ef-tag-batch-row { display: flex; gap: 8px; margin: 4px 0 14px; }
+.ef-tag-batch-row { display: flex; gap: var(--pf-space-2); margin: var(--pf-space-1) 0 var(--pf-space-4); }
 .ef-tag-batch-row input {
   flex: 1;
   min-width: 0;
   height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--pf-space-3);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   font: inherit;
@@ -4552,18 +4630,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0 0;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-2) 0 0;
   padding: 0;
 }
 .ef-tag-batch-existing li {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   border-radius: 999px;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  padding: 2px 0;
+  padding: var(--pf-space-1) 0;
 }
 .ef-tag-batch-existing li small { color: var(--pf-muted); }
 .ef-tag-batch-existing li button {
@@ -4579,30 +4657,30 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   cursor: pointer;
 }
 .ef-tag-batch-existing li button:hover { background: var(--pf-danger-bg); color: var(--pf-danger); }
-.ef-tag-batch-existing li button .ef-ico { width: 11px; height: 11px; }
+.ef-tag-batch-existing li button .ef-ico { width: 12px; height: 12px; }
 .ef-domain-option.is-current .mono { color: var(--pf-ink); }
 .ef-crew {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--pf-space-4);
 }
 .ef-crew article {
   padding-top: 0;
 }
 .ef-crew strong { display: block; font-size: var(--pf-fs-ui); }
-.ef-crew small { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); margin-top: 2px; }
+.ef-crew small { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); margin-top: var(--pf-space-1); }
 .ef-crew-edit {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-2);
 }
 /* ---- 作者名单粘贴拆分与逐行校对（编辑论文对话框） ---- */
-.ef-crew-paste { margin-bottom: 10px; }
+.ef-crew-paste { margin-bottom: var(--pf-space-2); }
 .ef-crew-paste-area {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--pf-space-2);
   padding: 0;
 }
 .ef-crew-paste-area textarea {
@@ -4610,14 +4688,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   resize: vertical;
   min-height: 72px;
 }
-.ef-crew-row-tools { display: inline-flex; gap: 2px; align-items: center; justify-self: end; }
+.ef-crew-row-tools { display: inline-flex; gap: var(--pf-space-1); align-items: center; justify-self: end; }
 /* ---- 移动论文的去向选择（移动对话框顶部） ---- */
 .ef-move-follow {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--pf-space-2);
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: var(--pf-space-2);
   padding: 0;
 }
 .ef-move-follow-label {
@@ -4628,7 +4706,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-pdf-attach {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--pf-space-2);
   align-items: center;
 }
 .ef-pdf-dropzone {
@@ -4638,7 +4716,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   border-radius: 12px;
   background: var(--pf-canvas);
   color: var(--pf-ink);
@@ -4650,7 +4728,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-first-steps {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--pf-space-4);
   padding: 0;
   margin: 0;
   max-width: 560px;
@@ -4659,9 +4737,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-h2);
   margin: 0;
 }
-.ef-first-steps-paste { display: flex; gap: 8px; }
+.ef-first-steps-paste { display: flex; gap: var(--pf-space-2); }
 .ef-first-steps-paste input { flex: 1; min-width: 0; }
-.job-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.job-row { display: flex; flex-wrap: wrap; gap: var(--pf-space-2); align-items: center; }
 
 /* 短通知：顶栏下方居中悬浮（多条各自独立计时、悬停/聚焦暂停），不压右上的
    「打开 PDF」。容器常驻页面（空着时不占地方、不挡点击）；支持 popover 时在浏览器
@@ -4674,7 +4752,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   width: min(400px, calc(100vw - 24px));
   height: auto;
   max-height: none;
@@ -4692,14 +4770,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow: hidden;
   background: var(--pf-ink);
   color: var(--pf-on-dark);
-  padding: 12px 12px 14px 14px;
+  padding: var(--pf-space-3) var(--pf-space-3) var(--pf-space-3) var(--pf-space-4);
   font-size: var(--pf-fs-ui);
   line-height: var(--pf-lh-ui);
   border-radius: var(--pf-radius);
   box-shadow: var(--pf-elev-2);
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--pf-space-3);
   max-width: 100%;
   overflow-wrap: anywhere;
   pointer-events: auto;
@@ -4709,8 +4787,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-toast.ok { --tone: var(--pf-tint-success); }
 .ef-toast-close {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   margin-left: auto;
   display: inline-flex;
   align-items: center;
@@ -4732,7 +4810,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: transparent;
   color: var(--pf-on-dark);
   border-radius: var(--pf-radius);
-  padding: 1px 8px;
+  padding: 0 var(--pf-space-2);
   cursor: pointer;
   font: inherit;
   white-space: nowrap;
@@ -4761,7 +4839,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--pf-space-2);
   width: min(344px, calc(100vw - 24px));
   height: auto;
   max-height: calc(100vh - var(--pf-dock-height) - var(--pf-status-height) - 24px);
@@ -4776,7 +4854,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-notice {
   --tone: var(--pf-success);
   width: 100%;
-  padding: 12px;
+  padding: var(--pf-space-3);
   border: 1px solid var(--pf-line-strong);
   border-left: 4px solid var(--tone);
   border-radius: var(--pf-radius);
@@ -4791,7 +4869,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   box-shadow: var(--pf-elev-2);
   animation: pf-unfold-up var(--pf-t-unfold) backwards;
 }
-.ef-notice header { display: flex; align-items: center; gap: 8px; }
+.ef-notice header { display: flex; align-items: center; gap: var(--pf-space-2); }
 .ef-notice header strong {
   flex: 1;
   min-width: 0;
@@ -4800,9 +4878,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow-wrap: anywhere;
 }
 .ef-notice time { flex: none; color: var(--pf-muted); font-size: var(--pf-fs-tag); }
-.ef-notice .ef-icon-btn { flex: none; margin: -6px -6px -6px 0; }
+.ef-notice .ef-icon-btn { flex: none; margin: calc(-1 * var(--pf-space-2)) calc(-1 * var(--pf-space-2)) calc(-1 * var(--pf-space-2)) 0; }
 .ef-notice p {
-  margin: 4px 0 0;
+  margin: var(--pf-space-1) 0 0;
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   overflow-wrap: anywhere;
@@ -4814,14 +4892,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   -webkit-line-clamp: 3;
   overflow: hidden;
 }
-.ef-notice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.ef-notice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--pf-space-2); margin-top: var(--pf-space-2); }
 .ef-notices-more { box-shadow: var(--pf-elev-1); }
-.ef-notice-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ef-notice-list { display: flex; flex-direction: column; gap: var(--pf-space-2); margin: 0; padding: 0; list-style: none; }
 .ef-notice.is-read { --tone: var(--pf-divider); }
 .ef-notice.is-read header strong { color: var(--pf-secondary); }
 .ef-notice-todo {
   flex: none;
-  padding: 0 5px;
+  padding: 0 var(--pf-space-1);
   background: var(--pf-signal);
   color: var(--pf-ink);
   font-size: var(--pf-fs-tag);
@@ -4834,7 +4912,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   justify-content: center;
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 var(--pf-space-1);
   background: var(--pf-signal);
   color: var(--pf-ink);
   font-family: var(--pf-font-mono);
@@ -4850,9 +4928,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 12px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-4);
+  padding: var(--pf-space-3);
   border: 1px solid var(--pf-line-strong);
   border-left: 4px solid var(--pf-danger);
   border-radius: var(--pf-radius);
@@ -4862,12 +4940,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-pdf-problem p { flex: 1 1 260px; margin: 0; }
 .ef-pdf-problem small { display: block; color: var(--pf-muted); font-size: var(--pf-fs-caption); overflow-wrap: anywhere; }
 /* 对话框整体滚动：提示出现时底栏贴住底边，在哪儿按 Esc 都看得见。 */
-.ef-dialog-foot:has(.ef-dialog-unsaved) { position: sticky; bottom: 0; z-index: 1; flex-wrap: wrap; }
+.ef-dialog-foot:has(.ef-dialog-unsaved) { flex-wrap: wrap; }
 .ef-dialog-unsaved {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--pf-space-1) var(--pf-space-2);
   /* 独占一行，不和按钮抢宽度。 */
   flex: 1 1 100%;
   margin: 0;
@@ -4883,14 +4961,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-log-filters {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-2);
 }
 .ef-log-filters input {
   flex: 1;
   min-width: 180px;
   height: var(--pf-control-height-sm);
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   color: var(--pf-body);
   background: var(--pf-surface);
@@ -4900,7 +4978,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-log-filters select {
   flex: none;
   height: var(--pf-control-height-sm);
-  padding: 0 8px;
+  padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-ui);
   color: var(--pf-body);
   background: var(--pf-surface);
@@ -4912,19 +4990,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: var(--pf-space-2);
 }
 .ef-log-chips {
   display: flex;
-  gap: 2px;
+  gap: var(--pf-space-1);
 }
 .ef-log-chip {
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
   min-height: 28px;
-  padding: 0 12px;
+  padding: 0 var(--pf-space-3);
   cursor: pointer;
   transition: background-color var(--pf-motion), color var(--pf-motion);
   background: transparent;
@@ -4936,7 +5014,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-ink);
   color: var(--pf-on-dark);
 }
-.ef-log-actions { display: inline-flex; gap: 8px; }
+.ef-log-actions { display: inline-flex; gap: var(--pf-space-2); }
 .ef-log-list {
   overflow: auto;
   font-family: var(--pf-font-mono);
@@ -4946,8 +5024,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-log-row {
   display: flex;
-  gap: 10px;
-  padding: 3px 0;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-1) 0;
 }
 .ef-log-row:hover {
   background: var(--pf-hover-quiet);
@@ -4966,7 +5044,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-muted);
   margin: 0;
   font-size: var(--pf-fs-caption);
-  padding: 8px 0;
+  padding: var(--pf-space-2) 0;
 }
 
 /* ---- 作业面板 ----
@@ -4976,8 +5054,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-jobs {
   position: fixed;
   z-index: var(--pf-z-jobs);
-  left: calc(var(--pf-rail-width) + 12px);
-  bottom: calc(var(--pf-status-height) + 10px);
   width: min(468px, calc(100vw - var(--pf-rail-width) - 24px));
   max-height: min(76vh, 720px);
   display: flex;
@@ -4986,6 +5062,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   box-shadow: var(--pf-elev-2);
   border-radius: 8px;
+  left: calc(var(--pf-rail-width) + var(--pf-space-3));
+  bottom: calc(var(--pf-status-height) + var(--pf-space-3));
 }
 /* 面板本身只承接程序化焦点（打开时读屏播报标题），不画焦点环。 */
 .ef-jobs:focus,
@@ -4994,13 +5072,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-jobs-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 12px 0 20px;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-3) var(--pf-space-3) 0 var(--pf-space-6);
 }
 .ef-jobs-head h2 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   margin: 0;
   font-size: var(--pf-fs-title);
   line-height: var(--pf-lh-tight);
@@ -5024,7 +5102,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0;
-  padding: 12px 20px 4px;
+  padding: var(--pf-space-3) var(--pf-space-6) var(--pf-space-4);
+  border-bottom: var(--pf-edge);
 }
 .ef-jobs-plate > div {
   min-width: 0;
@@ -5054,14 +5133,17 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex-direction: column;
   scrollbar-width: thin;
   scrollbar-color: #b1b5a9 transparent;
-  padding: 20px;
-  gap: 28px;
+  padding: 0 var(--pf-space-6);
+  gap: 0;
 }
-.ef-jobs-section { display: flex; flex-direction: column; gap: 8px; }
+/* 面板内一级小节：批次、进行中、排队、最近结束、本机记录。 */
+.ef-jobs .ef-jobs-scroll > * { padding-block: var(--pf-space-4); }
+.ef-jobs .ef-jobs-scroll > * + * { border-top: var(--pf-edge); }
+.ef-jobs-section { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-jobs-sub {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   margin: 0;
   font-weight: 600;
   color: var(--pf-ink);
@@ -5104,8 +5186,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-batchcard-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-3);
 }
 .ef-batchcard-head h3 {
   margin: 0;
@@ -5156,10 +5238,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-batchcard-views {
   display: flex;
   justify-content: flex-end;
-  gap: 2px;
-  margin: -6px 0 6px;
+  gap: var(--pf-space-1);
+  margin: calc(-1 * var(--pf-space-2)) 0 var(--pf-space-2);
 }
-.ef-batchcard-views .ef-btn { min-height: 22px; padding: 0 6px; font-size: var(--pf-fs-tag); }
+.ef-batchcard-views .ef-btn { min-height: 24px; padding: 0 var(--pf-space-2); font-size: var(--pf-fs-tag); }
 .ef-batchcard-views .ef-btn[aria-pressed="true"] {
   background: var(--pf-ink);
   color: var(--pf-on-dark);
@@ -5177,7 +5259,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-seglist-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   width: 100%;
   min-height: 32px;
   border: 0;
@@ -5208,7 +5290,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   line-height: var(--pf-lh-ui);
   color: var(--pf-danger);
-  padding: 0 0 6px 24px;
+  padding: 0 0 var(--pf-space-1) var(--pf-space-6);
 }
 .ef-segments {
   list-style: none;
@@ -5216,7 +5298,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(var(--pf-seg-count, 1), minmax(0, 1fr));
-  gap: 3px;
+  gap: var(--pf-space-1);
   height: 14px;
 }
 .ef-segments li {
@@ -5251,7 +5333,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 超过 48 篇改连续分段条：同一套颜色语义，按篇数比例铺宽。 */
 .ef-segbar {
   display: flex;
-  height: 10px;
+  height: 12px;
   overflow: hidden;
   background: var(--pf-fill-hover);
 }
@@ -5272,14 +5354,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-batchcard-stats {
   display: flex;
   flex-wrap: wrap;
-  margin: 10px 0 0;
+  margin: var(--pf-space-2) 0 0;
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   color: var(--pf-secondary);
-  gap: 4px 16px;
+  gap: var(--pf-space-1) var(--pf-space-4);
 }
 .ef-batchcard-alert {
-  margin: 10px 0 0;
+  margin: var(--pf-space-2) 0 0;
   color: var(--pf-danger);
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
@@ -5289,8 +5371,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--pf-space-2);
+  margin-top: var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   color: var(--pf-secondary);
@@ -5315,22 +5397,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   position: relative;
   padding: 0;
 }
-.ef-jobcard + .ef-jobcard { margin-top: 20px; }
+.ef-jobcard + .ef-jobcard { margin-top: var(--pf-space-6); }
 .ef-jobcard-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   min-height: 28px;
 }
 .ef-jobcard-type {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   font-weight: 600;
   color: var(--pf-secondary);
 }
-.ef-jobcard-type .ef-ico { width: 14px; height: 14px; }
+.ef-jobcard-type .ef-ico { width: 16px; height: 16px; }
 .ef-jobcard-tag {
   color: var(--pf-muted);
   white-space: nowrap;
@@ -5343,7 +5425,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   font-weight: 400;
 }
-.ef-jobcard-top .ef-btn { min-height: 28px; padding: 0 8px; font-size: var(--pf-fs-caption); }
+.ef-jobcard-top .ef-btn { min-height: 28px; padding: 0 var(--pf-space-2); font-size: var(--pf-fs-caption); }
 .ef-jobcard-title,
 .ef-queue-title,
 .ef-hist-title {
@@ -5365,7 +5447,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-jobcard-title {
   display: -webkit-box;
   width: 100%;
-  margin: 2px 0 2px;
+  margin: var(--pf-space-1) 0 var(--pf-space-1);
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -5382,7 +5464,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 阶段：已完成 = 墨底白勾、当前 = 信号黄、未到 = 浅灰。 */
 .ef-steps {
   list-style: none;
-  margin: 12px 0 10px;
+  margin: var(--pf-space-3) 0 var(--pf-space-2);
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5390,7 +5472,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-steps li {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   min-width: 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
@@ -5419,12 +5501,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-signal);
   color: var(--pf-ink);
 }
-.ef-jobcard-progress { display: flex; flex-direction: column; gap: 6px; }
+.ef-jobcard-progress { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-jobcard-progress .ef-progress { margin-top: 0; }
 .ef-jobcard-hint {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   margin: 0;
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
@@ -5442,7 +5524,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-queue-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   padding: 0;
   min-height: 32px;
@@ -5460,14 +5542,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-queue-meta { color: var(--pf-muted); white-space: nowrap; }
 .ef-queue-row.is-next .ef-queue-meta { color: var(--pf-ink); }
 /* 调序控件：置顶 / 上移 / 下移，只在同批排队 ≥ 2 篇时出现；text 按钮缩到行高内。 */
-.ef-queue-move { display: inline-flex; align-items: center; gap: 1px; }
-.ef-queue-move .ef-btn { min-height: 24px; padding: 0 4px; font-size: var(--pf-fs-tag); }
+.ef-queue-move { display: inline-flex; align-items: center; gap: var(--pf-space-1); }
+.ef-queue-move .ef-btn { min-height: 24px; padding: 0 var(--pf-space-1); font-size: var(--pf-fs-tag); }
 .ef-queue-move .ef-ico { width: 12px; height: 12px; }
 /* 队列工具行：搜索 + 类型 / 领域筛选 + 命中计数；与日志筛选条同一套写法。 */
 .ef-queue-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
 }
 .ef-queue-tools input[type="search"] {
   flex: 1;
@@ -5483,7 +5565,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-queue-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   flex-wrap: wrap;
 }
 .ef-queue-domains {
@@ -5500,8 +5582,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-queue-remove {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   background: transparent;
   color: var(--pf-muted);
@@ -5513,22 +5595,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-danger-bg);
 }
 .ef-queue-more { align-self: flex-start; min-height: 28px; font-size: var(--pf-fs-caption); }
-.ef-queue-more .ef-ico { width: 14px; height: 14px; }
+.ef-queue-more .ef-ico { width: 16px; height: 16px; }
 
 /* 最近结束：结果方格（完成绿勾 / 失败红叉 / 取消灰杠）+ 类型与标题 + 用时与时刻。 */
 /* 筛选行：级别 chips 复用日志面板的 .ef-log-chip，加标题 / 失败原因搜索与「清除已完成」。 */
 .ef-hist-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   flex-wrap: wrap;
 }
-.ef-hist-tools .ef-log-chip { min-height: 24px; padding: 0 8px; }
+.ef-hist-tools .ef-log-chip { min-height: 24px; padding: 0 var(--pf-space-2); }
 .ef-hist-tools input[type="search"] {
   flex: 1;
   min-width: 110px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-body);
   background: var(--pf-surface);
@@ -5537,20 +5619,20 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-hist-clear { margin-left: auto; min-height: 24px; font-size: var(--pf-fs-tag); }
 /* 批量重试行：失败解析 / 失败补全分开给入口（各按类型成批，单篇的就地按钮已够用）。 */
-.ef-hist-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ef-hist-foot { display: flex; align-items: center; gap: var(--pf-space-2); flex-wrap: wrap; }
 .ef-hist-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 4px 10px;
-  padding: 8px 0;
+  gap: var(--pf-space-1) var(--pf-space-2);
+  padding: var(--pf-space-2) 0;
 }
 .ef-hist-mark {
   display: inline-grid;
   place-items: center;
   width: 18px;
   height: 18px;
-  margin-top: 1px;
+  margin-top: 0;
   color: var(--pf-muted);
 }
 .ef-hist-mark .ef-ico { width: 12px; height: 12px; stroke-width: 2.2; }
@@ -5564,7 +5646,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-hist-line {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--pf-space-2);
   min-width: 0;
   margin: 0;
   font-size: var(--pf-fs-caption);
@@ -5579,7 +5661,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-hist-note {
   display: -webkit-box;
-  margin: 2px 0 0;
+  margin: var(--pf-space-1) 0 0;
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -5607,9 +5689,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   grid-column: 2 / 4;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   flex-wrap: wrap;
-  margin-top: 2px;
+  margin-top: var(--pf-space-1);
 }
 .ef-hist-actions .ef-btn .ef-ico { width: 12px; height: 12px; }
 .ef-jobs-link { align-self: flex-start; min-height: 28px; font-size: var(--pf-fs-caption); }
@@ -5618,7 +5700,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-jobs-notify {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   flex-wrap: wrap;
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
@@ -5627,14 +5709,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-notify-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--pf-space-1);
   cursor: pointer;
   white-space: nowrap;
 }
 .ef-notify-toggle input { margin: 0; accent-color: var(--pf-ink); }
 .ef-jobs-notify select {
-  min-height: 22px;
-  padding: 0 4px;
+  min-height: 24px;
+  padding: 0 var(--pf-space-1);
   color: var(--pf-body);
   background: var(--pf-surface);
   border: 1px solid var(--pf-control-border);
@@ -5653,10 +5735,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-journal-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--pf-space-2);
   min-width: 0;
   font-size: var(--pf-fs-caption);
-  padding: 6px 0;
+  padding: var(--pf-space-1) 0;
 }
 .ef-journal-row > b { flex: none; font-weight: 600; color: var(--pf-secondary); }
 .ef-journal-row > .mono { flex: none; color: var(--pf-muted); font-variant-numeric: tabular-nums; }
@@ -5665,7 +5747,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-journal-state.is-done { color: var(--pf-success); }
 .ef-journal-state.is-halted { color: var(--pf-danger); }
 .ef-journal-state.is-interrupted { color: var(--pf-muted); }
-.ef-journal-export { align-self: flex-start; min-height: 26px; font-size: var(--pf-fs-caption); }
+.ef-journal-export { align-self: flex-start; min-height: 24px; font-size: var(--pf-fs-caption); }
 
 /* ---- Keyframes ---- */
 /* Entrance keyframes: opacity + ≤8px shift only, mount-played, exit is instant. */
@@ -5806,13 +5888,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 18px;
+  gap: var(--pf-space-4);
   background: var(--pf-canvas);
 }
 .loading-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-h2);
   font-weight: 600;
   color: var(--pf-ink);
@@ -5836,9 +5918,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 
 @media (min-width: 1800px) {
-  :root { --pf-nav-inset: 26px; }
-  .ef-toolbar { padding-right: 26px; }
-  .ef-context { padding-inline: 26px; }
+  .ef-toolbar { padding-right: var(--pf-space-6); }
 }
 
 @media (max-width: 1399px) {
@@ -5882,11 +5962,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
     animation: pf-drawer-left var(--pf-t-enter);
   }
   .ef-read { grid-area: read; }
-  .ef-list-back { display: inline-flex; margin-left: -12px; }
+  .ef-list-back { display: inline-flex; margin-left: calc(-1 * var(--pf-space-3)); }
   .ef-toolbar-label { display: none; }
-  .ef-toolbar { gap: 7px; }
+  .ef-toolbar { gap: var(--pf-space-2); }
   /* 列表收进抽屉后，行长不超过收起前（1101px）那一档。 */
-  .ef-read { --pf-stage-pad-x: 28px; }
+  .ef-read { --pf-stage-pad-x: clamp(32px, 3vw, 48px); }
   /* 插入草稿入口（第 4 格）后：窄屏仍只留 已读 / 开源 / 作业 / 搜索提示。 */
   .ef-status > span:nth-child(4),
   .ef-status > span:nth-child(5),
@@ -5907,23 +5987,24 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
       "rail";
   }
   .ef-status { display: none; }
-  .ef-dock { padding: 0 16px; gap: 12px; }
+  .ef-dock { padding: 0 var(--pf-space-4); gap: var(--pf-space-3); }
   .ef-rail {
     flex-direction: row;
     justify-content: space-around;
-    padding: 4px 12px;
+    padding: var(--pf-space-1) var(--pf-space-3);
     border-right: 0;
+    border-top: var(--pf-edge);
     z-index: 20;
-    gap: 8px;
+    gap: var(--pf-space-2);
   }
-  .ef-mode { width: auto; flex: 1; min-height: 52px; gap: 3px; font-size: var(--pf-fs-tag); }
-  .ef-mode .ef-ico { width: 19px; height: 19px; }
+  .ef-mode { width: auto; flex: 1; min-height: 52px; gap: var(--pf-space-1); font-size: var(--pf-fs-tag); }
+  .ef-mode .ef-ico { width: 20px; height: 20px; }
   .ef-rail-fill { display: none; }
   .ef-toolbar {
-    min-height: 58px;
+    min-height: 56px;
     height: auto;
-    padding: 8px 20px;
-    gap: 8px;
+    padding: var(--pf-space-2) var(--pf-space-6);
+    gap: var(--pf-space-2);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
@@ -5933,7 +6014,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   .ef-pdf-action { grid-column: 1 / 4; grid-row: 2; justify-content: center; }
   .ef-toolbar-spacer, .ef-focus-btn { display: none; }
   .ef-reading-grid {
-    padding: 20px 20px 40px;
+    padding: var(--pf-space-6) var(--pf-space-6) var(--pf-space-12);
   }
   .ef-document h1, .ef-read-title { font-size: var(--pf-fs-h1); }
   .ef-paper-en { font-size: var(--pf-fs-title); }
@@ -5952,7 +6033,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   .ef-notices { inset: auto 12px 76px; width: auto; }
   .ef-notice-count.is-narrow { display: inline-flex; position: absolute; top: 4px; left: calc(50% + 10px); }
   .ef-crew-edit { grid-template-columns: 1fr; }
-  .ef-system { padding: 20px 16px 88px; }
+  .ef-system { padding: var(--pf-space-4) var(--pf-space-4) var(--pf-space-12); }
   /* 窄屏没有状态条（入口在入库页）：面板贴底部模式轨之上，左右各留 8px。 */
   .ef-jobs {
     left: 8px;
@@ -5961,8 +6042,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
     bottom: 72px;
     max-height: calc(100% - 140px);
   }
-  .ef-jobs-plate > div { padding-left: 12px; }
-  .ef-note-fold, .ef-fulltext summary .ef-ico { margin-left: -6px; }
+  .ef-jobs-plate > div { padding-left: var(--pf-space-3); }
+  .ef-note-fold, .ef-fulltext summary .ef-ico { margin-left: calc(-1 * var(--pf-space-2)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5991,20 +6072,20 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-search-carry {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--pf-space-2);
   align-items: center;
   justify-content: space-between;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  margin: 12px var(--pf-nav-inset) 0;
+  margin: var(--pf-space-3) var(--pf-nav-inset) 0;
   padding: 0;
 }
 .ef-search-carry span { min-width: 0; }
-.no-results .ef-carry-clear { margin-left: 6px; }
+.no-results .ef-carry-clear { margin-left: var(--pf-space-2); }
 /* 搜索范围切换（当前领域 / 全部领域）：有搜索词时显示在搜索框下。 */
 .ef-search-scope-toggle {
   display: flex;
-  margin: 8px 0 0;
+  margin: var(--pf-space-2) 0 0;
   gap: 0;
 }
 .ef-search-scope-toggle button {
@@ -6013,7 +6094,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
   cursor: pointer;
-  padding: 2px var(--pf-row-pad);
+  padding: var(--pf-space-1) var(--pf-row-pad);
 }
 .ef-search-scope-toggle button[aria-pressed="true"] {
   color: var(--pf-ink);
@@ -6046,10 +6127,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  padding: 12px 14px 4px;
+  padding: var(--pf-space-3) var(--pf-space-4) var(--pf-space-1);
 }
 .ef-search-scope-head button {
   border: 0;
@@ -6057,7 +6138,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
   cursor: pointer;
-  padding: 2px 4px;
+  padding: var(--pf-space-1) var(--pf-space-1);
 }
 .ef-search-scope-head button:hover { color: var(--pf-ink); text-decoration: underline; }
 .ef-search-scope-item {
@@ -6069,7 +6150,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border: 0;
   cursor: pointer;
   transition: background-color var(--pf-motion);
-  padding: 10px 14px;
+  padding: var(--pf-space-2) var(--pf-space-4);
 }
 .ef-search-scope-item:hover { background: var(--pf-hover-quiet); }
 .ef-search-scope-title {
@@ -6081,7 +6162,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-search-scope-meta {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
@@ -6091,7 +6172,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: flex;
   align-items: center;
   margin: 0;
-  padding: 14px;
+  padding: var(--pf-space-4);
   font-size: var(--pf-fs-ui);
   line-height: var(--pf-lh-ui);
   color: var(--pf-secondary);
@@ -6102,9 +6183,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
    摘要之后的第二个区段：summary 沿用 .ef-section-label 的标题写法，
    尾部 V 形箭头展开时旋转 90°。 */
 .ef-fulltext {
-  padding: 0;
-  scroll-margin-top: 24px;
-  margin: 56px 0 0;
+  margin: var(--pf-space-8) 0 0;
+  padding: var(--pf-space-8) 0 0;
+  border-top: var(--pf-edge);
+  scroll-margin-top: 0;
 }
 .ef-fulltext summary {
   cursor: pointer;
@@ -6116,13 +6198,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 同 .ef-metadata-details：:active 下沉在行上，图标 90° 旋转独立过渡。 */
 .ef-fulltext summary:active { transform: translateY(var(--pf-nudge)); }
 .ef-fulltext summary .ef-ico {
-  width: 22px;
-  height: 22px;
-  padding: 3px;
+  width: 24px;
+  height: 24px;
+  padding: var(--pf-space-1);
   color: var(--pf-secondary);
   transition: transform var(--pf-direct), background-color var(--pf-motion), color var(--pf-motion);
-  margin-left: -32px;
-  margin-right: -2px;
+  margin-left: calc(-1 * var(--pf-space-8));
+  margin-right: calc(-1 * var(--pf-space-1));
   order: -1;
   flex: none;
 }
@@ -6130,19 +6212,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
 }
 .ef-fulltext[open] summary .ef-ico { transform: rotate(90deg); }
-.ef-fulltext .ef-note-text { margin-top: 6px; animation: pf-fade var(--pf-t-enter); }
-.ef-fulltext .ef-empty-note { margin: 6px 0 0; }
+.ef-fulltext .ef-note-text { margin-top: var(--pf-space-2); animation: pf-fade var(--pf-t-enter); }
+.ef-fulltext .ef-empty-note { margin: var(--pf-space-2) 0 0; }
 
 /* ---- 重新解析的两版对照（折叠区与并读面板共用，挂在检索行上方）---- */
 .ef-reparse-note {
-  margin: 6px 0 12px;
+  margin: var(--pf-space-2) 0 var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-body);
   padding: 0;
 }
 .ef-reparse-note p { margin: 0; }
 .ef-reparse-note b { color: var(--pf-ink); font-weight: 600; }
-.ef-reparse-actions { display: flex; gap: 8px; margin-top: 8px !important; flex-wrap: wrap; }
+.ef-reparse-actions { display: flex; gap: var(--pf-space-2); margin-top: var(--pf-space-2) !important; flex-wrap: wrap; }
 
 /* ---- 全文并读（半高分屏面板）----
    阅读滚动区改为上下两行：上=解析全文面板（自带小节目录、独立滚动），
@@ -6163,18 +6245,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--pf-panel);
+  border-bottom: var(--pf-edge);
 }
 .ef-fulltext-panel-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--pf-space-2);
   min-width: 0;
-  padding: 12px 22px 4px var(--pf-read-inset);
+  padding: var(--pf-space-3) var(--pf-space-6) var(--pf-space-1) var(--pf-read-inset);
 }
 .ef-fulltext-panel-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   margin: 0;
   font-size: var(--pf-fs-title);
   line-height: var(--pf-lh-tight);
@@ -6190,18 +6273,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-fulltext-panel-toc {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   min-width: 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 .ef-fulltext-panel-toc select {
   max-width: 260px;
-  min-height: 30px;
+  min-height: 32px;
   border: 1px solid var(--pf-control-border);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
-  padding: 0 8px;
+  padding: 0 var(--pf-space-2);
   color: var(--pf-ink);
   font-size: var(--pf-fs-caption);
 }
@@ -6211,7 +6294,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #b1b5a9 transparent;
-  padding: 12px 22px 32px var(--pf-read-inset);
+  padding: var(--pf-space-3) var(--pf-space-6) var(--pf-space-8) var(--pf-read-inset);
 }
 /* 面板正文行宽与文档一致，居中；长文的标题/段落沿用 .ef-md 排版。 */
 .ef-fulltext-panel-body .ef-md,
@@ -6227,22 +6310,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-ft-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 12px 0 28px;
-  padding: 3px 10px;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-3) 0 var(--pf-space-6);
+  padding: var(--pf-space-1) var(--pf-space-3);
   border: 1px solid var(--pf-control-border);
   border-radius: var(--pf-radius);
   background: var(--pf-surface);
   transition: border-color var(--pf-motion);
 }
 .ef-ft-search:focus-within { border-color: var(--pf-ink); }
-.ef-ft-search .ef-ico { width: 14px; height: 14px; color: var(--pf-muted); flex: none; }
+.ef-ft-search .ef-ico { width: 16px; height: 16px; color: var(--pf-muted); flex: none; }
 .ef-ft-search input {
   flex: 1;
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 4px 0;
+  padding: var(--pf-space-1) 0;
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
 }
@@ -6260,13 +6343,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion);
 }
-.ef-ft-search > button .ef-ico { width: 13px; height: 13px; }
+.ef-ft-search > button .ef-ico { width: 12px; height: 12px; }
 .ef-ft-search > button:hover:not(:disabled) { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-ft-search > button:disabled { opacity: 0.35; cursor: default; }
 mark.ef-ft-hit {
   background: color-mix(in srgb, var(--pf-signal) 45%, transparent);
   color: var(--pf-ink);
-  padding: 0 1px;
+  padding: 0 0;
   border-radius: 2px;
 }
 mark.ef-ft-hit.is-current { background: var(--pf-signal); }
@@ -6279,8 +6362,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   transform: translate(-50%, calc(-100% - 10px));
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--pf-space-1);
+  padding: var(--pf-space-1);
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-1);
   border-radius: var(--pf-radius);
@@ -6289,7 +6372,7 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-excerpt-bar button {
   border: 0;
   background: transparent;
-  padding: 5px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   border-radius: 3px;
@@ -6301,8 +6384,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   color: var(--pf-ink);
 }
 .ef-excerpt-bar .ef-excerpt-copy {
-  margin-left: 2px;
-  padding-left: 10px;
+  margin-left: var(--pf-space-1);
+  padding-left: var(--pf-space-3);
 }
 
 /* ---- 无障碍：跳转链接 ----
@@ -6313,7 +6396,7 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   top: calc(60px + 8px);
   z-index: 20;
   display: flex;
-  gap: 6px;
+  gap: var(--pf-space-2);
 }
 .ef-skip a {
   position: absolute;
@@ -6333,7 +6416,7 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   width: auto;
   height: auto;
   clip-path: none;
-  padding: 6px 12px;
+  padding: var(--pf-space-1) var(--pf-space-3);
   background: var(--pf-ink);
 }
 .ef-skip a:focus-visible:nth-of-type(2) {
@@ -6350,16 +6433,16 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 5px 8px;
+  gap: var(--pf-space-1);
+  padding: var(--pf-space-1) var(--pf-space-2);
   background: var(--pf-surface);
   border-radius: 999px;
   box-shadow: var(--pf-elev-1);
   z-index: 12;
   max-width: min(92%, 420px);
 }
-.ef-focus-pager .ef-btn { min-height: 30px; padding: 0 10px; }
-.ef-focus-pager .ef-ico { width: 14px; height: 14px; }
+.ef-focus-pager .ef-btn { min-height: 32px; padding: 0 var(--pf-space-3); }
+.ef-focus-pager .ef-ico { width: 16px; height: 16px; }
 .ef-focus-pager-pos {
   flex: none;
   min-width: 44px;
@@ -6378,8 +6461,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 12px;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-1) var(--pf-space-2) var(--pf-space-1) var(--pf-space-3);
   background: var(--pf-surface);
   border-radius: 999px;
   box-shadow: var(--pf-elev-1);
@@ -6398,7 +6481,7 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-read-spot button {
   flex: none;
   min-height: 24px;
-  padding: 0 10px;
+  padding: 0 var(--pf-space-3);
   background: var(--pf-surface);
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
@@ -6418,19 +6501,19 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 
 /* Model id combobox (replaces <datalist>, see ModelCombobox.tsx). */
 .ef-combobox { position: relative; display: flex; }
-.ef-combobox > input { flex: 1; min-width: 0; padding-right: 28px; }
+.ef-combobox > input { flex: 1; min-width: 0; padding-right: var(--pf-space-6); }
 .ef-combobox-toggle {
   position: absolute; right: 0; top: 0; bottom: 0; width: 28px;
   border: 0; background: transparent; color: var(--pf-ink); cursor: pointer;
 }
 .ef-combobox-toggle:disabled { opacity: 0.35; cursor: default; }
 .ef-combobox-list {
-  position: absolute; z-index: 20; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0;
+  position: absolute; z-index: 20; top: 100%; left: 0; right: 0; margin: var(--pf-space-1) 0 0; padding: var(--pf-space-1) 0;
   list-style: none; max-height: 220px; overflow-y: auto;
   background: var(--pf-surface); border-radius: 4px;
   box-shadow: var(--pf-elev-1);
 }
-.ef-combobox-list li { padding: 4px 8px; cursor: pointer; color: var(--pf-ink); }
+.ef-combobox-list li { padding: var(--pf-space-1) var(--pf-space-2); cursor: pointer; color: var(--pf-ink); }
 .ef-combobox-list li[data-active], .ef-combobox-list li:hover { background: var(--pf-hover-flat); }
 .ef-combobox-list li[aria-selected="true"] { font-weight: 600; }
 /* 每领域列表现场：恢复上次的搜索词时给一行可清空的提示（不打断，也不悄悄沿用）。 */
@@ -6438,8 +6521,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 8px;
+  gap: var(--pf-space-2);
+  margin: 0 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   padding: 0 var(--pf-row-pad);
@@ -6448,7 +6531,7 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   flex: none;
   border: none;
   background: transparent;
-  padding: 2px 4px;
+  padding: var(--pf-space-1) var(--pf-space-1);
   font: inherit;
   color: var(--pf-secondary);
   text-decoration: underline;
@@ -6457,39 +6540,39 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 }
 .ef-restored-search button:hover { color: var(--pf-ink); }
 /* 删除领域确认：损失清单 + 导出 / 迁移动作。 */
-.ef-domain-delete-review p { margin: 0 0 10px; }
-.ef-domain-delete-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ef-domain-delete-migrate { margin-top: 4px; }
+.ef-domain-delete-review p { margin: 0 0 var(--pf-space-2); }
+.ef-domain-delete-actions { display: flex; flex-wrap: wrap; gap: var(--pf-space-2); }
+.ef-domain-delete-migrate { margin-top: var(--pf-space-1); }
 
 /* 领域回收站（设置页）：整域快照 30 天内可恢复。 */
-.ef-trash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ef-trash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-trash-list li {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--pf-space-3);
   flex-wrap: wrap;
   padding: 0;
 }
-.ef-trash-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ef-trash-main { display: flex; align-items: baseline; gap: var(--pf-space-2); min-width: 0; }
 .ef-trash-main small { color: var(--pf-muted); }
 .ef-trash-meta { flex: 1; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
-.ef-trash-actions { display: inline-flex; align-items: center; gap: 8px; }
+.ef-trash-actions { display: inline-flex; align-items: center; gap: var(--pf-space-2); }
 .ef-trash-warn { font-size: var(--pf-fs-caption); color: var(--pf-danger); }
 /* 合并领域对话框：来源/目标两列选择 + 预览。 */
-.ef-merge-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ef-merge-selects { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pf-space-3); }
 .ef-merge-preview {
-  margin-top: 6px;
+  margin-top: var(--pf-space-2);
   padding: 0;
 }
-.ef-merge-preview p { margin: 0 0 6px; }
+.ef-merge-preview p { margin: 0 0 var(--pf-space-2); }
 .ef-merge-dup-head { font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
-.ef-merge-dups { margin: 4px 0 0; padding-left: 18px; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+.ef-merge-dups { margin: var(--pf-space-1) 0 0; padding-left: var(--pf-space-4); font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
 
 /* 新建领域示例模板：一键套用名称与简介。 */
-.ef-domain-templates { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -6px 0 4px; }
+.ef-domain-templates { display: flex; align-items: center; flex-wrap: wrap; gap: var(--pf-space-2); margin: calc(-1 * var(--pf-space-2)) 0 var(--pf-space-1); }
 .ef-domain-templates-label { font-size: var(--pf-fs-caption); color: var(--pf-muted); }
 .ef-domain-templates button {
-  padding: 3px 10px;
+  padding: var(--pf-space-1) var(--pf-space-3);
   font: inherit;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
@@ -6501,7 +6584,7 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-domain-templates button:hover { color: var(--pf-ink); background: var(--pf-hover-flat); }
 /* AI 的事前展示行：将用哪个提供商/模型 + 回退顺序。 */
 .ef-ai-chain {
-  margin: 0 0 8px;
+  margin: 0 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
@@ -6510,8 +6593,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-draft-fulltext {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 6px;
+  gap: var(--pf-space-1);
+  margin-top: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   cursor: pointer;
 }
@@ -6532,9 +6615,9 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--pf-space-1);
   min-width: 220px;
-  padding: 10px 12px;
+  padding: var(--pf-space-2) var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-ink);
   white-space: nowrap;
@@ -6554,63 +6637,63 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-ai-gate-pop { left: 0; top: calc(100% + 6px); white-space: normal; max-width: 280px; }
 /* 著录缓存状态行：缓存说明 + 本会话查询时间 + 跳过缓存重查。 */
 .ef-biblio-cache {
-  margin-top: 10px;
+  margin-top: var(--pf-space-2);
   padding-top: 0;
 }
 .ef-biblio-cache p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
 .ef-biblio-cache-why { color: var(--pf-ink); }
 /* 未配置 AI 的一步式引导卡。 */
 .ef-ai-onboard {
-  margin: 8px 0;
   padding: 0;
+  margin: var(--pf-space-2) 0 0;
 }
-.ef-ai-onboard p { margin: 0 0 8px; font-size: var(--pf-fs-caption); }
-.ef-ai-onboard-row { display: flex; flex-direction: column; gap: 6px; }
+.ef-ai-onboard p { margin: 0 0 var(--pf-space-2); font-size: var(--pf-fs-caption); }
+.ef-ai-onboard-row { display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-ai-onboard-row select,
 .ef-ai-onboard-row input {
   color: var(--pf-ink);
-  padding: 6px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   border: 1px solid var(--pf-control-border);
   background: var(--pf-surface);
   border-radius: var(--pf-radius);
 }
 /* AI 助手菜单：动作 + 一行影响/耗时标注。 */
-.ef-ai-action { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.ef-ai-action { display: flex; flex-direction: column; gap: var(--pf-space-1); align-items: flex-start; }
 .ef-ai-action small {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 .ef-ai-buttons {
-  gap: 6px;
+  gap: var(--pf-space-2);
 }
 .page-block .ef-ai-buttons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
 }
 .page-block .ef-ai-buttons > p {
   flex: 1 1 100%;
-  margin: 12px 0 0;
+  margin: var(--pf-space-3) 0 0;
 }
 /* 起草风格与领域上下文。 */
-.ef-draft-style { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ef-draft-style { display: flex; flex-direction: column; gap: var(--pf-space-2); margin-top: var(--pf-space-2); }
 .ef-draft-style label {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
 .ef-draft-style select,
 .ef-draft-style textarea {
   color: var(--pf-ink);
-  padding: 4px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   font-family: inherit;
   border: 1px solid var(--pf-control-border);
@@ -6621,14 +6704,14 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-auto-backfill {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 8px 0 0;
+  gap: var(--pf-space-1);
   padding: 0;
+  margin: 0;
 }
 .ef-auto-backfill label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   cursor: pointer;
 }
@@ -6640,33 +6723,33 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-task-primary {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 8px 0 0;
+  gap: var(--pf-space-2);
   padding: 0;
+  margin: var(--pf-space-4) 0 0;
 }
 .ef-task-primary-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--pf-space-2);
   font-size: var(--pf-fs-caption);
 }
 .ef-task-primary-row select {
   color: var(--pf-ink);
-  padding: 4px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   border: 1px solid var(--pf-control-border);
   background: var(--pf-surface);
   border-radius: var(--pf-radius);
 }
 .ef-task-primary small { color: var(--pf-secondary); font-size: var(--pf-fs-caption); }
-.ef-ai-chain p { margin: 0 0 2px; }
+.ef-ai-chain p { margin: 0 0 var(--pf-space-1); }
 
 /* 解析进行中的原位进度行（资料栏小卡内）：阶段 + 页数 + 解析源，与作业面板同源。 */
 .ef-parse-live {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--pf-space-1) var(--pf-space-2);
   color: var(--pf-ink);
   font-weight: 600;
 }
@@ -6674,16 +6757,16 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 /* 解析质量提示（解析全文顶部）：逐条一行。 */
 .ef-quality-note {
   position: relative;
-  margin: 6px 0 12px;
+  margin: var(--pf-space-2) 0 var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-body);
-  padding: 0 34px 0 0;
+  padding: 0 var(--pf-space-8) 0 0;
 }
-.ef-quality-note p { margin: 0 0 4px; }
+.ef-quality-note p { margin: 0 0 var(--pf-space-1); }
 .ef-quality-note p:last-child { margin-bottom: 0; }
 .ef-quality-note > button {
   position: absolute;
-  padding: 2px;
+  padding: var(--pf-space-1);
   border: 0;
   background: none;
   color: var(--pf-muted);
@@ -6694,14 +6777,14 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 
 /* 重新解析对话框的单篇参数面板：与导入预检同底色的一个分组。 */
 .ef-reparse-params {
-  margin: 10px 0;
+  margin: var(--pf-space-2) 0;
   display: grid;
-  gap: 10px;
+  gap: var(--pf-space-2);
   padding: 0;
 }
 .ef-reparse-params label {
   display: grid;
-  gap: 4px;
+  gap: var(--pf-space-1);
   font-size: var(--pf-fs-caption);
   color: var(--pf-body);
 }
@@ -6712,8 +6795,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin: 6px 0 12px;
+  gap: var(--pf-space-1) var(--pf-space-2);
+  margin: var(--pf-space-2) 0 var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-body);
   padding: 0;
@@ -6721,8 +6804,8 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-md.is-corrected { outline: none; }
 .ef-correction-editor {
   display: grid;
-  gap: 8px;
-  margin: 6px 0 12px;
+  gap: var(--pf-space-2);
+  margin: var(--pf-space-2) 0 var(--pf-space-3);
   padding: 0;
 }
 .ef-correction-editor b { color: var(--pf-ink); font-size: var(--pf-fs-caption); }
@@ -6730,9 +6813,9 @@ mark.ef-ft-hit.is-current { background: var(--pf-signal); }
 .ef-correction-editor textarea {
   font: inherit;
   font-size: var(--pf-fs-caption);
-  padding: 6px 8px;
+  padding: var(--pf-space-1) var(--pf-space-2);
   border: 1px solid var(--pf-control-border);
   background: var(--pf-surface);
   color: var(--pf-body);
 }
-.ef-correction-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.ef-correction-actions { display: flex; gap: var(--pf-space-2); justify-content: flex-end; }

@@ -238,14 +238,17 @@ export function Dialog({
 
 export function Field({
   label,
+  group = false,
   children,
 }: {
   label: string;
   light?: boolean;
+  /** 新一组字段的开头：与上一组拉开距离。 */
+  group?: boolean;
   children: ReactNode;
 }) {
   return (
-    <label className="ef-field">
+    <label className={`ef-field${group ? " is-group" : ""}`}>
       <span>{label}</span>
       {children}
     </label>
