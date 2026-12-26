@@ -403,7 +403,12 @@ async function migrateV6(engine: SqlEngine): Promise<BatchStep[]> {
   return steps;
 }
 
-const MIGRATIONS: Array<{ version: number; up: (engine: SqlEngine) => Promise<BatchStep[]> }> = [
+export interface MigrationDef {
+  version: number;
+  up: (engine: SqlEngine) => Promise<BatchStep[]>;
+}
+
+export const MIGRATIONS: readonly MigrationDef[] = [
   { version: 1, up: migrateV1 },
   { version: 2, up: migrateV2 },
   { version: 3, up: migrateV3 },
@@ -426,8 +431,12 @@ export async function tableExists(engine: SqlEngine, name: string): Promise<bool
 }
 
 /** Run every migration newer than `fromVersion`; each version and its user_version stamp commit together. */
-export async function runMigrations(engine: SqlEngine, fromVersion: number): Promise<void> {
-  for (const migration of MIGRATIONS) {
+export async function runMigrations(
+  engine: SqlEngine,
+  fromVersion: number,
+  migrations: readonly MigrationDef[] = MIGRATIONS,
+): Promise<void> {
+  for (const migration of migrations) {
     if (migration.version <= fromVersion) continue;
     const steps = await migration.up(engine);
     await engine.batch([...steps, { sql: `PRAGMA user_version = ${migration.version}` }]);
