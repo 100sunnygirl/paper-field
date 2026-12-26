@@ -145,6 +145,8 @@
   --pf-t-sweep: 1100ms var(--pf-ease-loop);
   /* 匀速爬行：作业面板「处理中」色块的斜纹，循环一周正好平移一个纹距，首尾无缝。 */
   --pf-t-crawl: 900ms linear;
+  /* 占位条上的亮带扫过一遍。 */
+  --pf-t-band: 1200ms linear;
   /* 模式切换：第一帧即可读，只做不超过 150ms 的轻微透明过渡。 */
   --pf-t-mode: 150ms var(--pf-ease-out);
   /* Press geometry: :active sinks 1px; list stagger (items capped at 12). */
@@ -405,6 +407,50 @@ kbd, code, pre {
   height: 8px;
   border-radius: 50%;
 }
+/* 挂在文字后面的忙碌点：绝对定位，出现与消失都不挤动文字。 */
+.ef-pulse.is-trailing {
+  position: absolute;
+  margin: 0.45em 0 0 var(--pf-space-2);
+}
+/* 占位条：坐在真实行盒里（1em 高），亮带只移动背景，不改布局。 */
+.ef-bone {
+  display: inline-block;
+  max-width: 100%;
+  height: 1em;
+  vertical-align: middle;
+  border-radius: var(--pf-radius);
+  background: var(--pf-fill-hover) linear-gradient(90deg, transparent 0 25%, var(--pf-fill) 50%, transparent 75% 100%)
+    120% 0 / 300% 100% no-repeat;
+}
+.ef-shell .ef-bone,
+.ef-backdrop .ef-bone {
+  animation: pf-band var(--pf-t-band) infinite;
+}
+@keyframes pf-band {
+  from { background-position: 120% 0; }
+  to { background-position: -20% 0; }
+}
+/* 列表还没到：占满将来列表的高度，下方的「添加论文」不来回跳；多出的占位行裁掉。 */
+.ef-list-wrap.is-filling { flex: 1 1 100vh; }
+.ef-list-wrap.is-waiting .ef-paper-list { overflow: hidden; }
+.ef-bone-line { flex: 1; }
+.ef-row.is-skeleton { cursor: default; }
+.ef-row.is-skeleton:hover { background: transparent; }
+.ef-line-skeleton p { margin: 0 0 var(--pf-space-2); }
+/* 读取失败：留在内容原位，右侧是重试。 */
+.ef-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-3);
+  color: var(--pf-danger);
+  font-size: var(--pf-fs-ui);
+  line-height: var(--pf-lh-ui);
+}
+.ef-load-error > span { min-width: 0; overflow-wrap: anywhere; }
+.ef-load-error .ef-btn { flex: none; }
+.ef-nav > .ef-load-error { padding: var(--pf-space-2) var(--pf-nav-inset); }
+.ef-search-scope > .ef-load-error { padding: var(--pf-space-2) var(--pf-space-3); }
 @keyframes breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
@@ -953,6 +999,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
 }
 .ef-last-read:hover { background: var(--pf-hover-flat); }
+.ef-last-read.is-waiting { cursor: default; background: none; }
 .ef-last-read-label {
   flex: none;
   color: var(--pf-muted);
@@ -995,6 +1042,13 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: var(--pf-space-4) var(--pf-nav-inset) var(--pf-space-1);
   min-height: 32px;
   flex: none;
+}
+/* 列表的外框：短列表按内容高，长列表收进剩余高度、由 .ef-paper-list 滚动，「添加论文」始终可见。 */
+.ef-list-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
 }
 .ef-paper-list {
   overflow: auto;
@@ -5905,6 +5959,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-ink);
   overflow: hidden;
 }
+.loading-cal .bar.is-waiting { visibility: hidden; }
 .loading-cal .bar i {
   display: block;
   height: 100%;

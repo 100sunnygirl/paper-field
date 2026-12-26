@@ -236,6 +236,18 @@ export function Dialog({
   );
 }
 
+/** 读取失败留在内容原位：原因 + 重试。 */
+export function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div className="ef-load-error" role="alert">
+      <span>{text}</span>
+      <Button type="button" size="sm" onClick={onRetry}>
+        重试
+      </Button>
+    </div>
+  );
+}
+
 export function Field({
   label,
   group = false,

@@ -76,6 +76,8 @@ import { formatDate, isTauri } from "../lib/util";
 import { diffStage, type StageField } from "../lib/readingHolds";
 import { useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
+import { PaperPageSkeleton } from "./Skeleton";
+import { useDelayedFlag } from "./useDelayedFlag";
 import { Button, Dialog, Empty, ExternalResource, Icon, SourceBadge, type IconName } from "./ui";
 
 /** 本页目录里解析全文章节二级项的显示上限：更长的全文只列前若干节并注明其余节数。 */
@@ -1996,6 +1998,12 @@ export function ReadingStage({
   const papers = useField((s) => s.papers);
   const archive = useField((s) => s.archive);
   const intake = useField((s) => s.intake);
+  const pendingView = useField((s) => s.pendingView);
+  const viewError = useField((s) => s.viewError);
+  // 正文还没到：先占位。「从第一篇论文开始」只在确认这个领域真的没有论文时出现。
+  const stagePending = !paper && pendingView !== null && pendingView !== "query";
+  const stageSkeleton = useDelayedFlag(stagePending);
+  const stageWaiting = stagePending || stageSkeleton;
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("abstract");
   // 空领域第一步引导：粘贴 arXiv / DOI 快速建档的输入与状态。
@@ -2366,11 +2374,17 @@ export function ReadingStage({
     }
   }
 
-  if (!paper) {
+  if (!paper || stageSkeleton) {
     const searching = mode === "field" && search.trim().length > 0;
     const emptyDomain = mode === "field" && !searching;
     return (
-      <section className="ef-read" id="stage" aria-labelledby="read-empty">
+      <section
+        className={stageWaiting ? "ef-read has-context" : "ef-read"}
+        id="stage"
+        aria-labelledby={stageWaiting ? undefined : "read-empty"}
+        aria-label={stageWaiting ? "论文" : undefined}
+        aria-busy={stageWaiting || undefined}
+      >
         <div className="ef-toolbar">
           <Button
             type="button"
@@ -2385,7 +2399,9 @@ export function ReadingStage({
         </div>
         <div className="ef-read-scroll">
           <div className="ef-reading-grid">
-            {emptyDomain ? (
+            {stageWaiting ? (
+              stageSkeleton ? <PaperPageSkeleton /> : null
+            ) : viewError ? null : emptyDomain ? (
               <div className="ef-first-steps pf-enter" aria-label="空领域第一步引导">
                 <h2 id="read-empty">从第一篇论文开始</h2>
                 <div className="ef-first-steps-actions">
@@ -2421,6 +2437,7 @@ export function ReadingStage({
             )}
           </div>
         </div>
+        {stageWaiting ? <div className="ef-context" /> : null}
       </section>
     );
   }
@@ -2432,7 +2449,7 @@ export function ReadingStage({
   const fileTitle = paper.fieldSources?.title === "file";
   // 选中的论文只是被搜索或筛选挡在列表外时仍保持打开（不自动跳到别的论文），这里说明一下。
   const visibleList = mode === "archive" ? archive : mode === "intake" ? intake : papers;
-  const outOfList = mode !== "system" && !visibleList.some((item) => item.id === paper.id);
+  const outOfList = pendingView === null && mode !== "system" && !visibleList.some((item) => item.id === paper.id);
   const notesWritten = NOTE_DISPLAY_ORDER.filter((kind) => paper.notes[kind].content.trim()).length;
   const notesFull = notesWritten === NOTE_DISPLAY_ORDER.length;
   // 下一块空笔记（草稿优先于已存内容）：进度胶囊点击的落点。

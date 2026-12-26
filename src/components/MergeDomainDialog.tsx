@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useField } from "../store";
-import { Button, Dialog, Field } from "./ui";
+import { LineSkeleton } from "./Skeleton";
+import { useDelayedFlag } from "./useDelayedFlag";
+import { Button, Dialog, Field, LoadError } from "./ui";
 
 type MergePreview = {
   fromName: string;
@@ -27,6 +29,10 @@ export function MergeDomainDialog() {
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const wantsPreview = open && Boolean(fromId && intoId) && fromId !== intoId;
+  const slow = useDelayedFlag(wantsPreview && !preview && !previewFailed);
 
   useEffect(() => {
     if (!open) {
@@ -49,17 +55,20 @@ export function MergeDomainDialog() {
       return;
     }
     let alive = true;
+    setPreviewFailed(false);
     previewDomainMerge(fromId, intoId)
       .then((result) => {
         if (alive) setPreview(result);
       })
       .catch(() => {
-        if (alive) setPreview(null);
+        if (!alive) return;
+        setPreview(null);
+        setPreviewFailed(true);
       });
     return () => {
       alive = false;
     };
-  }, [open, fromId, intoId, previewDomainMerge]);
+  }, [open, fromId, intoId, previewDomainMerge, attempt]);
 
   const ready = Boolean(fromId && intoId && fromId !== intoId && !busy);
 
@@ -151,8 +160,10 @@ export function MergeDomainDialog() {
             <p className="ef-field-hint">没有同名论文</p>
           )}
         </div>
-      ) : fromId && intoId && fromId !== intoId ? (
-        <p className="ef-field-hint">正在生成合并预览…</p>
+      ) : wantsPreview && previewFailed ? (
+        <LoadError text="没能生成合并预览。" onRetry={() => setAttempt((n) => n + 1)} />
+      ) : wantsPreview ? (
+        <LineSkeleton rows={2} shown={slow} />
       ) : null}
       {error ? <p className="ef-error">{error}</p> : null}
     </Dialog>

@@ -352,7 +352,15 @@ interface FieldState {
   /** 还能撤销的「标为已读」，每次各一条：先标的那篇，撤销不会因为又标了别的而失效。 */
   pendingReadingUndos: Array<ReadingUndo & { gen: number }>;
   restorePreview: { phase: "idle" } | { phase: "previewed" | "staged"; summary: string[]; diff: PartitionedTitles };
-  loadError: string | null;
+  /**
+   * 哪一块界面还没有对应的数据（只由 refresh 写）：boot = 首次读取；domain = 换了领域，列表还没到；
+   * stage = 列表已有、论文还没到；query = 旧结果还在，新条件的结果未到。null = 眼前就是最新的。
+   */
+  pendingView: "boot" | "domain" | "stage" | "query" | null;
+  /** 当前列表对应的条件；null = 还没读过。 */
+  loadedView: { domainId: string | null; query: string } | null;
+  /** 最近一次读取失败的原因：留在列表原位并给「重试」，下一次读取成功即清除。 */
+  viewError: string | null;
   /** 作业面板（状态条「作业」入口 / ⌘J）：非模态浮层，不拦截阅读区操作。 */
   jobsOpen: boolean;
   /** 面板钉住为右侧常驻栏：不再随 Esc / ⌘J 收起为浮层，占一列布局。 */
@@ -745,6 +753,44 @@ async function liveLibraryTitles(): Promise<Array<{ id: string; label: string }>
   return rows;
 }
 
+/** 列表对应的条件：搜索词与归档开源筛选变了，列表就要重读。 */
+function viewKeyOf(state: FieldState): { domainId: string | null; query: string } {
+  return { domainId: state.selectedDomainId, query: `${state.search}\u0000${state.archiveFilter}` };
+}
+
+function pendingViewOf(
+  state: FieldState,
+  wanted: { domainId: string | null; query: string },
+): FieldState["pendingView"] {
+  // 首次读取 / 换领域还没完成时又来一次刷新：眼前仍然没有内容。
+  if (state.pendingView === "boot" || state.pendingView === "domain") return state.pendingView;
+  if (state.loadedView && state.loadedView.domainId !== wanted.domainId) return "domain";
+  if (state.mode === "system") return null;
+  // 列表里有论文、正文却还空着：等的是论文本身。列表是空的就没有可等的，引导照常显示。
+  const list = state.mode === "archive" ? state.archive : state.mode === "intake" ? state.intake : state.papers;
+  if (!state.paper && (state.selectedPaperId !== null || list.length > 0)) return "stage";
+  if (state.loadedView && state.loadedView.query !== wanted.query) return "query";
+  return null;
+}
+
+/**
+ * 写入成功之后的重读。失败只说明界面没更新：如实说「已保存」并给重试，
+ * 不让外层把它当成写入失败、错报「数据未改动」。
+ */
+async function reloadAfterWrite(): Promise<void> {
+  try {
+    await useField.getState().refresh();
+  } catch (err) {
+    log.error("store", "写入成功，但重新读取失败", err);
+    useField.getState().setFlash({
+      tone: "warn",
+      key: "reload",
+      text: `改动已保存，但界面没有更新：${errText(err)}。`,
+      action: { label: "重新读取", run: () => void reloadAfterWrite() },
+    });
+  }
+}
+
 function nextStageHold(state: FieldState, paper: PaperDetail | null): FieldState["stageHold"] {
   if (paper && hasDraft(state, paper.id)) {
     if (state.stageHold?.paperId === paper.id) return state.stageHold;
@@ -810,7 +856,9 @@ export const useField = create<FieldState>((set, get) => ({
   stageHold: null,
   pendingReadingUndos: [],
   restorePreview: { phase: "idle" },
-  loadError: null,
+  pendingView: null,
+  loadedView: null,
+  viewError: null,
   jobsOpen: false,
   jobsPinned: false,
   highlightJobId: null,
@@ -924,7 +972,7 @@ export const useField = create<FieldState>((set, get) => ({
   stopMineruBatch: async (batchId) => {
     const kind = getActivity().batches.find((item) => item.id === batchId)?.kind;
     const { stopped, paperIds } = await stopBatchWithIds(batchId);
-    await get().refresh();
+    await reloadAfterWrite();
     if (!kind) return;
     if (kind === "mineru") {
       log.info("mineru", `作业面板停止解析批次：${stopped} 篇不再写入`);
@@ -946,7 +994,7 @@ export const useField = create<FieldState>((set, get) => ({
   stopMineruBatchUnsubmitted: async (batchId) => {
     const kind = getActivity().batches.find((item) => item.id === batchId)?.kind;
     const { stopped, paperIds } = await stopBatchUnsubmitted(batchId);
-    await get().refresh();
+    await reloadAfterWrite();
     if (!stopped) return;
     if (kind === "mineru") {
       log.info("mineru", `作业面板仅停止未提交：${stopped} 篇移出解析队列`);
@@ -968,7 +1016,7 @@ export const useField = create<FieldState>((set, get) => ({
   clearQueueRest: async (batchId) => {
     const kind = getActivity().batches.find((item) => item.id === batchId)?.kind;
     const removed = await clearBatchRest(batchId);
-    await get().refresh();
+    await reloadAfterWrite();
     if (!removed) return;
     if (kind === "mineru") {
       log.info("mineru", `作业面板清空其余：${removed} 篇移出解析队列`);
@@ -1021,7 +1069,7 @@ export const useField = create<FieldState>((set, get) => ({
         await cancelParses(unfinished);
         await repo.resetMineru(unfinished);
         await settleParseNotices();
-        await get().refresh();
+        await reloadAfterWrite();
         get().setFlash({
           tone: "ok",
           text: `解析源测试通过（${providerLabel(effective)}），已恢复本批剩余 ${unfinished.length} 篇。`,
@@ -1109,7 +1157,7 @@ export const useField = create<FieldState>((set, get) => ({
       settingsLoadError.llm = llmLoaded.llmError;
       settingsLoadError.secrets = llmLoaded.secretsError;
       const selectedDomainId = domains[0]?.id ?? null;
-      set({ domains, selectedDomainId, settings, mineru, biblio, settingsLoadError, ready: true, error: null });
+      set({ domains, selectedDomainId, settings, mineru, biblio, settingsLoadError, ready: true, error: null, pendingView: "boot" });
       reportSettingsLoad(settingsLoadError);
       // 恢复上次归档筛选（开源档 + 领域/年份/排序视图），已删除的领域被剔除。
       get().applySavedArchiveView(domains);
@@ -1123,6 +1171,7 @@ export const useField = create<FieldState>((set, get) => ({
       set({
         error: err instanceof Error ? err.message : String(err),
         ready: true,
+        pendingView: null,
       });
     }
   },
@@ -1132,64 +1181,79 @@ export const useField = create<FieldState>((set, get) => ({
     // previous domain/filter) must not overwrite newer results.
     const seq = ++refreshSeq;
     const state = get();
-    const [stats, jobs, domains] = await Promise.all([
-      repo.stats(),
-      repo.listJobs(),
-      repo.listDomains(),
-    ]);
-    let papers: PaperListItem[] = [];
-    if (state.selectedDomainId) {
-      // tag:/domain:/year: 前缀走结构化检索（跨领域范围），普通词仍限本领域全文匹配。
-      const structured = parseSearchQuery(state.search);
-      if (hasStructuredQuery(state.search)) {
-        papers = await repo.searchStructured(structured);
-      } else {
-        papers = await repo.listPapers(state.selectedDomainId, state.search);
+    const wanted = viewKeyOf(state);
+    const pendingView = pendingViewOf(state, wanted);
+    // 上一个领域的论文不留在新领域名下：换领域时先清空，界面据 pendingView 显示占位而不是「还没有论文」。
+    if (pendingView !== state.pendingView) {
+      set({ pendingView, ...(pendingView === "domain" ? { papers: [] } : {}) });
+    }
+    try {
+      const [stats, jobs, domains] = await Promise.all([
+        repo.stats(),
+        repo.listJobs(),
+        repo.listDomains(),
+      ]);
+      let papers: PaperListItem[] = [];
+      if (state.selectedDomainId) {
+        // tag:/domain:/year: 前缀走结构化检索（跨领域范围），普通词仍限本领域全文匹配。
+        const structured = parseSearchQuery(state.search);
+        if (hasStructuredQuery(state.search)) {
+          papers = await repo.searchStructured(structured);
+        } else {
+          papers = await repo.listPapers(state.selectedDomainId, state.search);
+        }
       }
+      const archive = await repo.listArchive({
+        search: state.mode === "archive" ? state.search : "",
+        openSource: state.archiveFilter,
+        // 范围开关只在归档页的搜索生效（其他页 search 为空，不会触发扩展匹配）；
+        // 只在开启时才带键：默认调用的参数形状与既有语义/测试保持一致。
+        ...(state.archiveView.searchNotes ? { searchNotes: true } : {}),
+        ...(state.archiveView.searchFulltext ? { searchFulltext: true } : {}),
+      });
+      const intake = await repo.listIntake(state.mode === "intake" ? state.search : "");
+      // 选中只随用户意图变化：以「现在」的选中为准（不是开始时的快照），论文还在库里就保持，
+      // 只是不在当前筛选结果里也不改选；只有被删除、或用户导航要求重选时才回落到第一篇。
+      const epoch = selectionEpoch;
+      const now = get();
+      const list = now.mode === "archive" ? archive : now.mode === "intake" ? intake : papers;
+      let selectedPaperId = now.selectedPaperId;
+      let paper = selectedPaperId ? await repo.getPaper(selectedPaperId) : null;
+      const outOfList = Boolean(selectedPaperId) && !list.some((p) => p.id === selectedPaperId);
+      if (now.mode !== "system" && (!paper || (options.reselect && outOfList))) {
+        selectedPaperId = list[0]?.id ?? null;
+        paper = selectedPaperId ? await repo.getPaper(selectedPaperId) : null;
+      }
+      if (seq !== refreshSeq) return;
+      const latest = get();
+      // 勾选集向当前列表裁剪（以现在的勾选为准，刷新期间取消的勾选不会被勾回来）。
+      const visible = latest.mode === "archive" ? archive : latest.mode === "intake" ? intake : papers;
+      const checkedPaperIds = latest.checkedPaperIds.filter((id) => visible.some((p) => p.id === id));
+      if (epoch !== selectionEpoch) {
+        // 刷新期间用户点了别的论文：列表照常更新，选中与详情以用户的选择为准。
+        set({ stats, jobs, domains, papers, archive, intake, checkedPaperIds, pendingView: null, loadedView: wanted, viewError: null });
+        return;
+      }
+      set({
+        stats,
+        jobs,
+        domains,
+        papers,
+        archive,
+        intake,
+        selectedPaperId,
+        paper,
+        checkedPaperIds,
+        stageHold: nextStageHold(latest, paper),
+        pendingView: null,
+        loadedView: wanted,
+        viewError: null,
+      });
+    } catch (err) {
+      // 只有最近一次读取失败才算失败；眼前的内容本来就是最新的（后台刷新）时不打扰。
+      if (seq === refreshSeq) set({ pendingView: null, ...(pendingView ? { viewError: errText(err) } : {}) });
+      throw err;
     }
-    const archive = await repo.listArchive({
-      search: state.mode === "archive" ? state.search : "",
-      openSource: state.archiveFilter,
-      // 范围开关只在归档页的搜索生效（其他页 search 为空，不会触发扩展匹配）；
-      // 只在开启时才带键：默认调用的参数形状与既有语义/测试保持一致。
-      ...(state.archiveView.searchNotes ? { searchNotes: true } : {}),
-      ...(state.archiveView.searchFulltext ? { searchFulltext: true } : {}),
-    });
-    const intake = await repo.listIntake(state.mode === "intake" ? state.search : "");
-    // 选中只随用户意图变化：以「现在」的选中为准（不是开始时的快照），论文还在库里就保持，
-    // 只是不在当前筛选结果里也不改选；只有被删除、或用户导航要求重选时才回落到第一篇。
-    const epoch = selectionEpoch;
-    const now = get();
-    const list = now.mode === "archive" ? archive : now.mode === "intake" ? intake : papers;
-    let selectedPaperId = now.selectedPaperId;
-    let paper = selectedPaperId ? await repo.getPaper(selectedPaperId) : null;
-    const outOfList = Boolean(selectedPaperId) && !list.some((p) => p.id === selectedPaperId);
-    if (now.mode !== "system" && (!paper || (options.reselect && outOfList))) {
-      selectedPaperId = list[0]?.id ?? null;
-      paper = selectedPaperId ? await repo.getPaper(selectedPaperId) : null;
-    }
-    if (seq !== refreshSeq) return;
-    const latest = get();
-    // 勾选集向当前列表裁剪（以现在的勾选为准，刷新期间取消的勾选不会被勾回来）。
-    const visible = latest.mode === "archive" ? archive : latest.mode === "intake" ? intake : papers;
-    const checkedPaperIds = latest.checkedPaperIds.filter((id) => visible.some((p) => p.id === id));
-    if (epoch !== selectionEpoch) {
-      // 刷新期间用户点了别的论文：列表照常更新，选中与详情以用户的选择为准。
-      set({ stats, jobs, domains, papers, archive, intake, checkedPaperIds });
-      return;
-    }
-    set({
-      stats,
-      jobs,
-      domains,
-      papers,
-      archive,
-      intake,
-      selectedPaperId,
-      paper,
-      checkedPaperIds,
-      stageHold: nextStageHold(latest, paper),
-    });
   },
 
   setMode: async (mode) => {
@@ -1359,7 +1423,7 @@ export const useField = create<FieldState>((set, get) => ({
     }
     const domain = await repo.createDomain(input);
     set({ dialog: null, selectedDomainId: domain.id, mode: "field" });
-    await get().refresh();
+    await reloadAfterWrite();
     // 新建领域的下一步直接挂在 toast 上：顺手把第一篇论文加进来。
     get().setFlash({
       tone: "ok",
@@ -1376,7 +1440,7 @@ export const useField = create<FieldState>((set, get) => ({
     }
     await repo.updateDomain(id, input);
     set({ dialog: null });
-    await get().refresh();
+    await reloadAfterWrite();
   },
 
   applyDomainOrder: async (orderedIds) => {
@@ -1426,7 +1490,7 @@ export const useField = create<FieldState>((set, get) => ({
         entry.drafts = priorDrafts;
         undoId = saveDeleteUndo(entry);
       }
-      await get().refresh();
+      await reloadAfterWrite();
       const kept = trashed && paperIds.length ? " 回收站保留 30 天，可在设置里恢复。" : "";
       get().setFlash(
         deletedFlash(`已删除领域「${domainName}」${paperIds.length ? `与 ${paperIds.length} 篇论文` : ""}。${kept}`, undoId),
@@ -1457,7 +1521,7 @@ export const useField = create<FieldState>((set, get) => ({
         dialog: null,
         ...(wasSelected ? { selectedDomainId: intoDomainId, selectedPaperId: null, paper: null } : {}),
       });
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({
         tone: "ok",
         text: target
@@ -1477,7 +1541,7 @@ export const useField = create<FieldState>((set, get) => ({
   restoreTrashedDomain: async (id) => {
     try {
       const papers = await repo.restoreTrashedDomain(id);
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: `已从回收站恢复领域，找回 ${papers} 篇论文。` });
     } catch (err) {
       get().setFlash({ tone: "error", text: `恢复失败：${errText(err)}，数据未改动。` });
@@ -1510,7 +1574,7 @@ export const useField = create<FieldState>((set, get) => ({
         paper: null,
         domains,
       });
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({
         tone: "ok",
         text: target
@@ -1621,7 +1685,7 @@ export const useField = create<FieldState>((set, get) => ({
         // 入库发起：留在入库页并选中新批次第一篇（列表里即定位）；现场发起：维持原跳转。
         ...(fromIntake ? {} : { mode: "field" as const }),
       });
-      await get().refresh();
+      await reloadAfterWrite();
       for (const f of failed) log.warn("store", `PDF 导入失败：${f.name}`, f.message);
       // 一次导入只出一条短结果。失败原因与重试在导入小结卡和入库页「导入待重试」，不塞进通知。
       const report = (tone: Flash["tone"], tail: string, action?: ToastAction) => {
@@ -1708,7 +1772,7 @@ export const useField = create<FieldState>((set, get) => ({
         userOwned: true,
       });
       set({ dialog: null, selectedPaperId: paper.id, mode: "field" });
-      await get().refresh();
+      await reloadAfterWrite();
       // arXiv / DOI / title lookup runs even when there is no PDF and no API key.
       void lookupNewPaper(
         paper.id,
@@ -1743,7 +1807,7 @@ export const useField = create<FieldState>((set, get) => ({
       });
       selectionEpoch += 1;
       set({ selectedPaperId: paper.id, mode: "field" });
-      await get().refresh();
+      await reloadAfterWrite();
       // 与手动建档同链路：标识符建档即查文献库（无 AI Key 也查），模型部分交给配置决定。
       void lookupNewPaper(
         paper.id,
@@ -1771,7 +1835,7 @@ export const useField = create<FieldState>((set, get) => ({
         get().setFlash({ tone: "warn", text: "这篇论文已有关联 PDF，未替换。可先在编辑里确认原有文件。" });
         return;
       }
-      await get().refresh();
+      await reloadAfterWrite();
       const paper = await repo.getPaper(paperId);
       const name = paper?.titleZh || paper?.title || "这篇论文";
       // 与导入同口径：有可用解析源就直接排队解析；没有就留待解析队列。
@@ -1862,7 +1926,7 @@ export const useField = create<FieldState>((set, get) => ({
       await cancelParses([paperId]);
       await repo.resetMineru([paperId]);
       await settleParseNotices();
-      await get().refresh();
+      await reloadAfterWrite();
       const via = providerOverride ? `（指定${providerLabel(providerOverride)}）` : "";
       get().setFlash({
         tone: "ok",
@@ -1925,7 +1989,7 @@ export const useField = create<FieldState>((set, get) => ({
       await cancelParses(ids);
       await repo.resetMineru(ids);
       await settleParseNotices();
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: `已将 ${ids.length} 篇重新发送到 MinerU 解析。` });
       enqueueMineruBatch(mineruHost(), ids, true);
     } catch (err) {
@@ -1979,7 +2043,7 @@ export const useField = create<FieldState>((set, get) => ({
       if (fresh && hold?.paperId === paperId && fields.length) {
         set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, fields) } });
       }
-      await get().refresh();
+      await reloadAfterWrite();
     } catch (err) {
       log.error("store", "保存论文信息失败", err);
       if (!options?.inline) get().setFlash({ tone: "error", text: `保存论文信息失败：${errText(err)}，数据未改动。` });
@@ -2004,7 +2068,7 @@ export const useField = create<FieldState>((set, get) => ({
       if (fresh && hold?.paperId === paperId) {
         set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, ["authors"]) } });
       }
-      await get().refresh();
+      await reloadAfterWrite();
     } catch (err) {
       log.error("store", "保存作者失败", err);
       if (!options?.inline) get().setFlash({ tone: "error", text: `保存作者失败：${errText(err)}，数据未改动。` });
@@ -2032,7 +2096,7 @@ export const useField = create<FieldState>((set, get) => ({
         set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, [kind]) } });
       }
       get().setNoteDraft(paperId, kind, null);
-      await get().refresh();
+      await reloadAfterWrite();
       if (!options?.quiet) get().setFlash({ tone: "ok", text: "笔记已保存。" });
     } catch (err) {
       get().setFlash({
@@ -2098,7 +2162,7 @@ export const useField = create<FieldState>((set, get) => ({
     const row = loaded ?? (get().paper?.id === id ? get().paper : null);
     if (!row) {
       await repo.setReadingStatus(id, "read");
-      await get().refresh();
+      await reloadAfterWrite();
       return;
     }
     const undo: ReadingUndo = {
@@ -2125,7 +2189,7 @@ export const useField = create<FieldState>((set, get) => ({
           action: { label: "撤销", run: () => void get().undoMarkRead(gen) },
         });
       }
-      await get().refresh();
+      await reloadAfterWrite();
     } catch (err) {
       get().setFlash({ tone: "error", text: `更新阅读状态失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -2144,7 +2208,7 @@ export const useField = create<FieldState>((set, get) => ({
           await repo.setReadingStatus(armed.paperId, status);
         }
       }
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: "已撤销标记已读。", key: `reading:${armed.paperId}` });
     } catch (err) {
       get().setFlash({ tone: "error", text: `撤销标记已读失败：${errText(err)}` });
@@ -2180,7 +2244,7 @@ export const useField = create<FieldState>((set, get) => ({
       if (status === "read" && prevStatus !== "read") {
         set({ readPulse: get().readPulse + 1 });
       }
-      await get().refresh();
+      await reloadAfterWrite();
       const labels = { unread: "未读", reading: "在读", read: "已读" };
       const undoing = restoreReadAt !== undefined;
       const flash: Flash = {
@@ -2239,7 +2303,7 @@ export const useField = create<FieldState>((set, get) => ({
       const id = paperId ?? get().dialogPaperId ?? get().selectedPaperId;
       if (!id) throw new Error("没有锁定的论文");
       const domain = await repo.createDomain({ name: trimmed, code: "" });
-      await get().refresh();
+      await reloadAfterWrite();
       await get().movePaper(domain.id, id);
     })().finally(() => {
       createMoveFlight = null;
@@ -2257,7 +2321,7 @@ export const useField = create<FieldState>((set, get) => ({
       if (fresh && hold?.paperId === paperId) {
         set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, ["title", "titleZh"]) } });
       }
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: "标题已记为你的。" });
     } catch (err) {
       get().setFlash({ tone: "error", text: `认领标题失败：${errText(err)}，数据未改动。` });
@@ -2284,7 +2348,7 @@ export const useField = create<FieldState>((set, get) => ({
       }
       // 移入的目标领域同样算一次「最近使用」：下次切换时置顶。
       recordDomainVisit(domainId);
-      await get().refresh();
+      await reloadAfterWrite();
       const domain = get().domains.find((d) => d.id === domainId);
       const originName = get().domains.find((d) => d.id === originDomainId)?.name;
       const flash: Flash = {
@@ -2313,7 +2377,7 @@ export const useField = create<FieldState>((set, get) => ({
       await repo.updatePaper(paperId, { domainId: originDomainId });
       selectionEpoch += 1;
       set({ selectedPaperId: paperId, selectedDomainId: originDomainId, mode: "field" });
-      await get().refresh();
+      await reloadAfterWrite();
       const domain = get().domains.find((d) => d.id === originDomainId);
       get().setFlash({ tone: "ok", text: domain ? `已移回「${domain.name}」。` : "已移回原领域。" });
     } catch (err) {
@@ -2337,7 +2401,7 @@ export const useField = create<FieldState>((set, get) => ({
         ? await repo.adoptManualPdf(trimmed, [paper.pdfPath, paper.pdfOriginalPath ?? null])
         : await repo.adoptManualPdf(trimmed);
       await repo.attachPdf(paperId, adopted);
-      await get().refresh();
+      await reloadAfterWrite();
       const name = adopted.libraryPath.split(/[/\\]/).pop() ?? adopted.libraryPath;
       // 尚未解析出全文的论文：解析源可用就顺势排上解析（与导入、手动建档同一语义）。
       const fresh = await repo.getPaper(paperId);
@@ -2393,7 +2457,7 @@ export const useField = create<FieldState>((set, get) => ({
         dialogPaperId: null,
         ...(wasSelected ? { selectedPaperId: null, paper: null } : {}),
       });
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash(deletedFlash(`${label}已删除。`, undoId));
     } catch (err) {
       get().setFlash({ tone: "error", text: `删除论文失败：${errText(err)}，数据未改动。` });
@@ -2425,7 +2489,7 @@ export const useField = create<FieldState>((set, get) => ({
         dialog: null,
         dialogPaperId: null,
       });
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({
         tone: "ok",
         text:
@@ -2494,7 +2558,7 @@ export const useField = create<FieldState>((set, get) => ({
         selectedPaperId: null,
         paper: null,
       });
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash(deletedFlash(`已删除 ${ids.length} 篇论文。`, undoId));
     } catch (err) {
       get().setFlash({ tone: "error", text: `批量删除失败：${errText(err)}，数据未改动。` });
@@ -2519,7 +2583,7 @@ export const useField = create<FieldState>((set, get) => ({
       selectionEpoch += 1;
       set({ dialog: null, dialogPaperIds: [] });
       // 批量模式保留：refresh 会把勾选裁剪到当前可见列表（移走的自动退出勾选集）。
-      await get().refresh();
+      await reloadAfterWrite();
       const domain = get().domains.find((d) => d.id === domainId);
       get().setFlash({
         tone: "ok",
@@ -2551,7 +2615,7 @@ export const useField = create<FieldState>((set, get) => ({
           noteReadingStatus(before.paperId, before.status);
           restored += 1;
         }
-        await get().refresh();
+        await reloadAfterWrite();
         get().setFlash({ tone: "ok", text: `已撤销 ${restored} 篇论文的阅读状态。`, key });
       } catch (err) {
         get().setFlash({ tone: "error", text: `撤销批量标记失败：${errText(err)}` });
@@ -2573,7 +2637,7 @@ export const useField = create<FieldState>((set, get) => ({
             ...(before.readingSince !== undefined ? { readingSince: before.readingSince } : {}),
           });
       }
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({
         tone: "ok",
         text: `已将 ${ids.length} 篇论文标为${labels[status]}。`,
@@ -2595,7 +2659,7 @@ export const useField = create<FieldState>((set, get) => ({
       const changed = await tagChanges(ids, wanted, "add");
       await repo.applyTagsToPapers(ids, wanted, "add");
       set({ dialog: null, dialogPaperIds: [] });
-      await get().refresh();
+      await reloadAfterWrite();
       flashTagChange(`已为 ${ids.length} 篇论文添加标签：${wanted.join("、")}。`, changed, "add");
     } catch (err) {
       get().setFlash({ tone: "error", text: `批量添加标签失败：${errText(err)}，数据未改动。` });
@@ -2612,7 +2676,7 @@ export const useField = create<FieldState>((set, get) => ({
       const changed = await tagChanges(ids, wanted, "remove");
       await repo.applyTagsToPapers(ids, wanted, "remove");
       set({ dialog: null, dialogPaperIds: [] });
-      await get().refresh();
+      await reloadAfterWrite();
       flashTagChange(`已从 ${ids.length} 篇论文移除标签：${wanted.join("、")}。`, changed, "remove");
     } catch (err) {
       get().setFlash({ tone: "error", text: `批量移除标签失败：${errText(err)}，数据未改动。` });
@@ -2698,7 +2762,7 @@ export const useField = create<FieldState>((set, get) => ({
           return "done";
         },
       );
-      await get().refresh();
+      await reloadAfterWrite();
       if (dry && result.outcome === "done") {
         // 干跑完成：合并计划在内存里跑一遍，产出「确认后将写入」的预览；不写库。
         const { changes } = planMetaPreview({
@@ -2854,7 +2918,7 @@ export const useField = create<FieldState>((set, get) => ({
     } finally {
       endProgress(toastKey);
       refreshInflight.delete(id);
-      await get().refresh();
+      await reloadAfterWrite();
     }
   },
 
@@ -2900,7 +2964,7 @@ export const useField = create<FieldState>((set, get) => ({
       const result = await runTracked(
         { type: "draftNotes", paperId: id, prompt, stage: "request", onCancel: cancelChat },
         async (ctx) => {
-          await get().refresh();
+          await reloadAfterWrite();
           const raw = await completeChat({ jobId: ctx.jobId, system: DRAFT_NOTES_SYSTEM, user: prompt, signal: ctx.signal, task: "notes" });
           await ctx.checkpoint();
           ctx.stage("apply");
@@ -2992,7 +3056,7 @@ export const useField = create<FieldState>((set, get) => ({
     } finally {
       endProgress(toastKey);
       draftInflight.delete(id);
-      await get().refresh();
+      await reloadAfterWrite();
     }
   },
 
@@ -3057,7 +3121,7 @@ export const useField = create<FieldState>((set, get) => ({
         }
       }
       dismissAiWrite(recordId);
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({
         tone: "ok",
         text: skipped.length
@@ -3090,7 +3154,7 @@ export const useField = create<FieldState>((set, get) => ({
         if (applied === "conflict") {
           get().setFlash({ tone: "warn", text: "预览期间论文信息有变化，本次没有写入。请重新预览后再确认。" });
           set({ metaPreview: null, dialog: null, dialogPaperId: null });
-          await get().refresh();
+          await reloadAfterWrite();
           return;
         }
       }
@@ -3122,7 +3186,7 @@ export const useField = create<FieldState>((set, get) => ({
         }
       }
       set({ metaPreview: null, dialog: null, dialogPaperId: null });
-      await get().refresh();
+      await reloadAfterWrite();
       get().setFlash({
         tone: "ok",
         text: "已按预览写入论文信息。阅读状态未改动。",
@@ -3170,7 +3234,7 @@ export const useField = create<FieldState>((set, get) => ({
         }
       }
       set({ notePreview: null, dialog: null, dialogPaperId: null });
-      await get().refresh();
+      await reloadAfterWrite();
       const written = kinds.filter((kind) => !kept.includes(kind));
       get().setFlash({
         tone: "ok",
@@ -3194,7 +3258,7 @@ export const useField = create<FieldState>((set, get) => ({
     const job = get().jobs.find((item) => item.id === jobId);
     await cancelTrackedJob(jobId, job ? { paperId: job.paperId, type: job.type } : undefined);
     if (job?.type === "mineruParse" && !options?.silent) get().setFlash({ tone: "ok", text: mineruStopCopy(1) });
-    await get().refresh();
+    await reloadAfterWrite();
   },
 
   saveLlmSettings: async (input, options) => {

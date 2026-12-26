@@ -27,7 +27,9 @@ import { formatDate, isTauri } from "../lib/util";
 import { redactSecrets } from "../lib/redact";
 import { useField, type ExportFormat, type ImportMode } from "../store";
 import { ImportTarget } from "./ImportTarget";
-import { Button, Dialog, Field, Icon } from "./ui";
+import { LineSkeleton } from "./Skeleton";
+import { useDelayedFlag } from "./useDelayedFlag";
+import { Button, Dialog, Field, Icon, LoadError } from "./ui";
 import {
   buildMergedMarkdownExport,
   browserMultiExportFilename,
@@ -1708,13 +1710,17 @@ export function CompareNotesDialog() {
   const selectPaper = useField((s) => s.selectPaper);
   const [papers, setPapers] = useState<PaperDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const open = dialog === "compare-notes" && ids.length > 0;
+  const slow = useDelayedFlag(open && !papers && !error && !failed);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setPapers(null);
     setError(null);
+    setFailed(false);
     Promise.all(ids.map((id) => repo.getPaper(id)))
       .then((rows) => {
         if (cancelled) return;
@@ -1723,13 +1729,13 @@ export function CompareNotesDialog() {
         else setPapers(found);
       })
       .catch(() => {
-        if (!cancelled) setError("读取笔记失败，请稍后重试。");
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
     };
     // ids 来自冻结的勾选集，打开期间不会变；以引用为依赖足够。
-  }, [open, ids]);
+  }, [open, ids, attempt]);
 
   /** 点标题回到论文本身；点笔记格再滚到对应笔记块（与 openPaperFulltext 同一双 rAF 手法）。 */
   async function jumpTo(paper: PaperDetail, kind: NoteKind | null) {
@@ -1748,8 +1754,10 @@ export function CompareNotesDialog() {
     <Dialog open={open} title={`五块笔记对照表 · ${ids.length} 篇`} className="is-wide" onClose={closeDialog}>
       {error ? (
         <p className="ef-error">{error}</p>
+      ) : failed ? (
+        <LoadError text="读取笔记失败，请稍后重试。" onRetry={() => setAttempt((n) => n + 1)} />
       ) : !papers ? (
-        <p aria-live="polite">正在读取选中的论文与笔记…</p>
+        <LineSkeleton rows={Math.min(ids.length + 1, 6)} shown={slow} />
       ) : (
         <div className="ef-compare-wrap">
           <table className="ef-compare-table">
@@ -1928,7 +1936,9 @@ export function ConfirmRetryFailedDialog() {
   const [targets, setTargets] = useState<Array<PaperDetail & { failed: boolean }> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const open = dialog === "confirm-retry";
+  const slow = useDelayedFlag(open && !targets && !loadError);
 
   useEffect(() => {
     if (!open) return;
@@ -1952,7 +1962,7 @@ export function ConfirmRetryFailedDialog() {
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, attempt]);
 
   const failedCount = targets?.filter((row) => row.failed).length ?? 0;
   const pendingCount = (targets?.length ?? 0) - failedCount;
@@ -1985,9 +1995,9 @@ export function ConfirmRetryFailedDialog() {
       }
     >
       {loadError ? (
-        <p className="ef-error">{loadError}</p>
+        <LoadError text={loadError} onRetry={() => setAttempt((n) => n + 1)} />
       ) : !targets ? (
-        <p aria-live="polite">正在统计受影响的论文…</p>
+        <LineSkeleton rows={4} shown={slow} />
       ) : targets.length === 0 ? (
         <p>没有解析失败或尚未提交解析的论文。</p>
       ) : (
