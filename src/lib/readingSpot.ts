@@ -14,7 +14,7 @@ export interface ReadingSpot {
   top: number;
   section: string;
   fulltextOpen: boolean;
-  /** 记录时间（epoch ms）：只保留最近阅读的若干篇。 */
+  /** 记录时间（epoch ms）。 */
   at: number;
 }
 
