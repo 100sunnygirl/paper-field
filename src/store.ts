@@ -51,7 +51,7 @@ import {
 } from "./lib/aiAudit";
 import { cancelJob as cancelTrackedJob, jobDoneStep, runTracked } from "./lib/jobs";
 import { pickProviderFromHealths, providerLabel, summarizeHealths } from "./lib/mineruPlan";
-import { backupLibrary, restoreSummaryLines, writeLastBackup, type BackupSummary } from "./lib/backup";
+import { backupLibrary, cancelBackup, restoreSummaryLines, writeLastBackup, type BackupSummary } from "./lib/backup";
 import { saveReparseSnapshot } from "./lib/reparse";
 import { resetEngine } from "./lib/engine";
 import {
@@ -94,7 +94,7 @@ import {
   takeDeleteUndo,
   type DeleteUndoEntry,
 } from "./lib/deleteUndo";
-import { dismissAll, endProgress, notify, type ToastAction } from "./toasts";
+import { dismissAll, dismissError, endProgress, notify, type ToastAction } from "./toasts";
 import { pushNotice, resolveNotice, type NoticeAction, type NoticeInput } from "./notices";
 import type {
   AppMode,
@@ -106,13 +106,19 @@ import type {
   MetaField,
   NoteKind,
   OpenSource,
+  Paper,
   PaperDetail,
   PaperListItem,
   PreparedMeta,
+  ReadingStatus,
   ReReadRecord,
 } from "./lib/types";
 import { NOTE_DISPLAY_ORDER, NOTE_KINDS, NOTE_LABELS, META_FIELD_LABELS } from "./lib/types";
-import { extractJson, isTauri } from "./lib/util";
+import { extractJson, isTauri, nowIso } from "./lib/util";
+import { beginEdit, hasPendingEdits, pendingPatch, type InstantEdit, type InstantPatch } from "./lib/instantEdits";
+import { startWait } from "./lib/wait";
+import { onJobProgress } from "./lib/jobProgress";
+import { startTask, type TaskHandle } from "./tasks";
 
 
 interface Flash {
@@ -236,7 +242,17 @@ export interface ExportPlan {
   include: ExportContentOptions;
 }
 
+/** 某个控件旁的保存状态（键如 `reading:<论文>`、`open:<论文>`、`order`）。 */
+export interface SaveMarkState {
+  phase: "saving" | "saved" | "failed";
+  reason?: string;
+  retry?: () => void;
+}
+
 interface FieldState {
+  saveMarks: Record<string, SaveMarkState>;
+  /** 改开源状态：先改界面再落库，失败退回并在控件旁给重试。 */
+  setOpenSource: (value: OpenSource, paperId: string) => Promise<void>;
   ready: boolean;
   error: string | null;
   /**
@@ -496,7 +512,7 @@ interface FieldState {
   ) => Promise<void>;
   saveAuthors: (paperId: string, authors: PaperDetail["authors"], options?: { inline?: boolean }) => Promise<void>;
   /** quiet：自动保存用，成功不弹通知（笔记块上自己显示「已保存」）；失败照常提示。 */
-  saveNote: (paperId: string, kind: NoteKind, content: string, options?: { quiet?: boolean }) => Promise<void>;
+  saveNote: (paperId: string, kind: NoteKind, content: string, options?: { quiet?: boolean; inline?: boolean }) => Promise<void>;
   /** 一键保存这篇论文当前全部笔记草稿：逐块落库，失败的块保留草稿并汇总提示。 */
   saveAllNoteDrafts: (paperId?: string) => Promise<void>;
   /** 跨论文一键保存：把当前全部草稿逐块落库（状态条「N 处草稿未保存」的统一出口）。 */
@@ -731,6 +747,16 @@ function paperLabel(paper: { title: string; titleZh?: string | null } | null | u
   return `「${chars.length > TOAST_TITLE_MAX ? `${chars.slice(0, TOAST_TITLE_MAX - 1).join("")}…` : chars.join("")}」`;
 }
 
+/**
+ * 长操作说结果：人已经离开发起的地方、进度卡也露过面，就把卡片原地变成结果；
+ * 否则（很快就完成，或进度就在眼前的对话框 / 设置页里）用普通通知。
+ */
+async function finishTask(task: TaskHandle | null, flash: Flash, inPlace = false): Promise<void> {
+  const { tone, text, action } = flash;
+  const onCard = task ? await task.finish(inPlace ? null : { tone, text, ...(action ? { action } : {}) }) : false;
+  if (!onCard) useField.getState().setFlash(flash);
+}
+
 /** 每次批量操作各有自己的通知（文字相同也不合并），撤销才不会撤到别的一批。 */
 let batchToastSeq = 0;
 function batchToastKey(): string {
@@ -788,6 +814,150 @@ async function reloadAfterWrite(): Promise<void> {
       text: `改动已保存，但界面没有更新：${errText(err)}。`,
       action: { label: "重新读取", run: () => void reloadAfterWrite() },
     });
+  }
+}
+
+/** 备份正在校验：再点「恢复」不会同时开第二次。 */
+let restoreChecking = false;
+/** 领域排序：连续调整依次落库，失败退回最近一次存成的顺序。 */
+let domainOrderSeq = 0;
+let domainOrderSaved: string[] | null = null;
+let domainOrderTail: Promise<void> = Promise.resolve();
+
+function sortDomains(domains: Domain[], orderedIds: string[]): Domain[] {
+  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  return [...domains].sort(
+    (a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+  );
+}
+
+/** 「已保存」在控件旁停留这么久后收起。 */
+const SAVED_MARK_MS = 3000;
+
+function setSaveMark(id: string, mark: SaveMarkState | null): void {
+  const marks = { ...useField.getState().saveMarks };
+  if (mark) marks[id] = mark;
+  else delete marks[id];
+  useField.setState({ saveMarks: marks });
+  if (mark?.phase === "saved") {
+    setTimeout(() => {
+      if (useField.getState().saveMarks[id] === mark) setSaveMark(id, null);
+    }, SAVED_MARK_MS);
+  }
+}
+
+/** 眼前任何一处显示着的这篇论文：先改界面时的「原值」取自这里。 */
+function shownPaper(state: FieldState, id: string): Paper | null {
+  if (state.paper?.id === id) return state.paper;
+  return [state.papers, state.archive, state.intake].flatMap((rows) => rows.find((row) => row.id === id) ?? [])[0] ?? null;
+}
+
+function patchPaper<T extends PaperListItem | PaperDetail>(row: T, patch: InstantPatch, domains: Domain[]): T {
+  const domain = patch.domainId ? domains.find((item) => item.id === patch.domainId) : undefined;
+  if (!domain) return { ...row, ...patch };
+  return "domain" in row
+    ? { ...row, ...patch, domain }
+    : { ...row, ...patch, domainName: domain.name, domainCode: domain.code };
+}
+
+/** 把改动同时画到所有显示这些论文的地方：列表、归档、入库、正文，以及状态条的计数。 */
+function paintPapers(patches: Map<string, InstantPatch>): void {
+  if (![...patches.values()].some((patch) => Object.keys(patch).length)) return;
+  const state = useField.getState();
+  const paint = (rows: PaperListItem[]) =>
+    rows.some((row) => patches.has(row.id))
+      ? rows.map((row) => (patches.has(row.id) ? patchPaper(row, patches.get(row.id)!, state.domains) : row))
+      : rows;
+  let { read, openSource } = state.stats;
+  for (const [id, patch] of patches) {
+    const before = shownPaper(state, id);
+    if (!before) continue;
+    if (patch.readingStatus) read += Number(patch.readingStatus === "read") - Number(before.readingStatus === "read");
+    if (patch.codeOpenSource) openSource += Number(patch.codeOpenSource === "open") - Number(before.codeOpenSource === "open");
+  }
+  const onStage = state.paper ? patches.get(state.paper.id) : undefined;
+  useField.setState({
+    papers: paint(state.papers),
+    archive: paint(state.archive),
+    intake: paint(state.intake),
+    ...(state.paper && onStage ? { paper: patchPaper(state.paper, onStage, state.domains) } : {}),
+    stats: { ...state.stats, read: Math.max(0, read), openSource: Math.max(0, openSource) },
+  });
+}
+
+/** 刚从库里读出来的行盖上还没存完的修改，后台刷新不会把界面短暂改回旧值。 */
+function withPending<T extends PaperListItem | PaperDetail>(row: T, domains: Domain[]): T {
+  const patch = pendingPatch(row.id);
+  return patch ? patchPaper(row, patch, domains) : row;
+}
+
+/** 阅读状态可能从快捷键、工具条或通知里改：控件旁留着「没有保存」，通知里也给重试。 */
+function flashReadingFailure(paperId: string, err: unknown, retry: () => void): void {
+  setSaveMark(`reading:${paperId}`, { phase: "failed", reason: errText(err), retry });
+  useField.getState().setFlash({
+    tone: "error",
+    key: `reading:${paperId}`,
+    text: `更新阅读状态失败：${errText(err)}，数据未改动。`,
+    action: { label: "重试", run: retry },
+  });
+}
+
+/** 与 repo.setReadingStatus 同一套时间戳规则；库里的准确时间随后的重读会带回来。 */
+function readingPatch(
+  before: Paper | null,
+  status: ReadingStatus,
+  restoreReadAt?: string | null,
+  restoreReadingSince?: string | null,
+): InstantPatch {
+  const now = nowIso();
+  return {
+    readingStatus: status,
+    readAt:
+      restoreReadAt !== undefined
+        ? restoreReadAt
+        : status === "unread"
+          ? null
+          : (before?.readAt ?? (status === "read" ? now : null)),
+    readingSince:
+      restoreReadingSince !== undefined
+        ? restoreReadingSince
+        : status === "unread"
+          ? null
+          : (before?.readingSince ?? (status === "reading" ? now : null)),
+  };
+}
+
+/**
+ * 先改界面、再落库：save 在同一篇论文的前一次写入之后执行，失败时界面退回库里的值，
+ * 之后由调用方说明失败并给重试。
+ */
+async function saveInstantly(paperId: string, patch: InstantPatch, save: () => Promise<void>): Promise<void> {
+  const edit = beginEdit(paperId, patch, shownPaper(useField.getState(), paperId));
+  paintPapers(new Map([[paperId, patch]]));
+  try {
+    await edit.turn;
+    await save();
+    edit.saved();
+  } catch (err) {
+    paintPapers(new Map([[paperId, edit.failed()]]));
+    throw err;
+  }
+}
+
+/** 一批论文先改界面；save 整批落库，失败整批退回。 */
+async function saveBatchInstantly(patches: Map<string, InstantPatch>, save: () => Promise<void>): Promise<void> {
+  const state = useField.getState();
+  const edits = new Map<string, InstantEdit>(
+    [...patches].map(([id, patch]) => [id, beginEdit(id, patch, shownPaper(state, id))]),
+  );
+  paintPapers(patches);
+  try {
+    await Promise.all([...edits.values()].map((edit) => edit.turn));
+    await save();
+    edits.forEach((edit) => edit.saved());
+  } catch (err) {
+    paintPapers(new Map([...edits].map(([id, edit]) => [id, edit.failed()])));
+    throw err;
   }
 }
 
@@ -857,6 +1027,7 @@ export const useField = create<FieldState>((set, get) => ({
   pendingReadingUndos: [],
   restorePreview: { phase: "idle" },
   pendingView: null,
+  saveMarks: {},
   loadedView: null,
   viewError: null,
   jobsOpen: false,
@@ -1203,7 +1374,7 @@ export const useField = create<FieldState>((set, get) => ({
           papers = await repo.listPapers(state.selectedDomainId, state.search);
         }
       }
-      const archive = await repo.listArchive({
+      let archive = await repo.listArchive({
         search: state.mode === "archive" ? state.search : "",
         openSource: state.archiveFilter,
         // 范围开关只在归档页的搜索生效（其他页 search 为空，不会触发扩展匹配）；
@@ -1211,7 +1382,7 @@ export const useField = create<FieldState>((set, get) => ({
         ...(state.archiveView.searchNotes ? { searchNotes: true } : {}),
         ...(state.archiveView.searchFulltext ? { searchFulltext: true } : {}),
       });
-      const intake = await repo.listIntake(state.mode === "intake" ? state.search : "");
+      let intake = await repo.listIntake(state.mode === "intake" ? state.search : "");
       // 选中只随用户意图变化：以「现在」的选中为准（不是开始时的快照），论文还在库里就保持，
       // 只是不在当前筛选结果里也不改选；只有被删除、或用户导航要求重选时才回落到第一篇。
       const epoch = selectionEpoch;
@@ -1226,6 +1397,16 @@ export const useField = create<FieldState>((set, get) => ({
       }
       if (seq !== refreshSeq) return;
       const latest = get();
+      // 还没存完的修改（阅读状态、标签、移动…）盖在刚读出来的旧值上。
+      if (hasPendingEdits()) {
+        const field = !hasStructuredQuery(state.search);
+        papers = papers
+          .map((row) => withPending(row, domains))
+          .filter((row) => !field || row.domainId === state.selectedDomainId);
+        archive = archive.map((row) => withPending(row, domains));
+        intake = intake.map((row) => withPending(row, domains));
+        if (paper) paper = withPending(paper, domains);
+      }
       // 勾选集向当前列表裁剪（以现在的勾选为准，刷新期间取消的勾选不会被勾回来）。
       const visible = latest.mode === "archive" ? archive : latest.mode === "intake" ? intake : papers;
       const checkedPaperIds = latest.checkedPaperIds.filter((id) => visible.some((p) => p.id === id));
@@ -1356,8 +1537,9 @@ export const useField = create<FieldState>((set, get) => ({
     // 每次选择都换一个序号：慢的旧请求与在途的 refresh 都不能把选中改回去。
     const epoch = ++selectionEpoch;
     set({ selectedPaperId: id, stageHold: null });
-    const paper = id ? await repo.getPaper(id) : null;
+    const loaded = id ? await repo.getPaper(id) : null;
     if (epoch !== selectionEpoch) return;
+    const paper = loaded ? withPending(loaded, get().domains) : null;
     set({ selectedPaperId: id, paper, stageHold: null });
     if (paper && get().mode === "field") {
       set({ selectedDomainId: paper.domainId });
@@ -1445,17 +1627,34 @@ export const useField = create<FieldState>((set, get) => ({
 
   applyDomainOrder: async (orderedIds) => {
     if (!orderedIds.length) return;
+    // 先按新顺序重排（⌘1-9 与下拉同步跟随），再落库；失败退回上一次存成的顺序。
+    const seq = ++domainOrderSeq;
+    domainOrderSaved ??= get().domains.map((domain) => domain.id);
+    set({ domains: sortDomains(get().domains, orderedIds) });
+    setSaveMark("order", { phase: "saving" });
+    const turn = domainOrderTail;
+    let release = () => {};
+    domainOrderTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     try {
+      await turn;
       await repo.reorderDomains(orderedIds);
-      // 本地立即按新顺序重排（⌘1-9 与下拉同步跟随；refresh 也会带回同样顺序）。
-      const rank = new Map(orderedIds.map((id, index) => [id, index]));
-      const domains = [...get().domains].sort(
-        (a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
-      );
-      set({ domains });
+      domainOrderSaved = orderedIds;
+      if (seq === domainOrderSeq) setSaveMark("order", { phase: "saved" });
     } catch (err) {
-      get().setFlash({ tone: "error", text: `调整领域顺序失败：${errText(err)}，数据未改动。` });
+      if (seq === domainOrderSeq) {
+        set({ domains: sortDomains(get().domains, domainOrderSaved ?? []) });
+        setSaveMark("order", {
+          phase: "failed",
+          reason: errText(err),
+          retry: () => void get().applyDomainOrder(orderedIds).catch(() => {}),
+        });
+      }
       throw err;
+    } finally {
+      if (seq === domainOrderSeq) domainOrderSaved = null;
+      release();
     }
   },
 
@@ -1623,6 +1822,15 @@ export const useField = create<FieldState>((set, get) => ({
     if (!queue.length && !failed.length) throw new Error("请选择至少一个 PDF");
     importSeq += 1;
     const toastKey = `import:${importSeq}`;
+    // 停止 = 当前这篇导完就停：已经入库的留下，剩下的不再导。
+    let stopRequested = false;
+    const task = startTask({
+      kind: "import",
+      title: "正在导入 PDF",
+      total: queue.length,
+      cancel: { label: "停止导入", run: () => (stopRequested = true) },
+    });
+    let inDialog = false;
     try {
       // 逐篇入库以回报真实进度（n/总数 · 当前文件）；单篇失败不中断整批。
       const created: PaperListItem["id"][] = [];
@@ -1631,10 +1839,9 @@ export const useField = create<FieldState>((set, get) => ({
       let done = 0;
       for (const entry of queue) {
         const name = entry.path.split(/[/\\]/).pop() ?? entry.path;
-        // 导入对话框开着时进度就在对话框里；关掉了（或本来没开）才用通知接着报。
-        if (get().dialog !== "paper") {
-          get().setFlash({ tone: "ok", text: `正在导入 ${done + 1} / ${queue.length} 篇…`, key: toastKey, progress: true });
-        }
+        if (stopRequested) break;
+        // 同一份进度：导入对话框开着时显示在对话框里，关掉后在右下角的进度卡。
+        task.update({ detail: name });
         try {
           const result = await repo.importLocalPdfs(entry.domainId, [entry.path]);
           for (const paper of result.created) created.push(paper.id);
@@ -1645,8 +1852,11 @@ export const useField = create<FieldState>((set, get) => ({
           failed.push({ name, path: entry.path, domainId: entry.domainId, message: errText(err) });
         }
         done += 1;
+        task.update({ done });
         onProgress?.(done, queue.length, name);
       }
+      task.dropCancel();
+      const left = queue.length - done;
       // 失败清单持久化（同路径覆盖，按各自目标领域记账）：toast 的重试入口会消失，
       // 这份清单长期留在 INTAKE。
       if (failed.length) {
@@ -1670,7 +1880,8 @@ export const useField = create<FieldState>((set, get) => ({
         set({ importSummary: { created: created.length, skipped: skippedCount, failed, at: Date.now() } });
       }
       // 只关导入对话框本身：长时间导入期间用户打开的其他对话框不被顺手关掉。
-      if (get().dialog === "paper") set({ dialog: null });
+      inDialog = get().dialog === "paper";
+      if (inDialog) set({ dialog: null });
       // 首次导入完成标记（本机）：入库页的下一步引导卡据此出现一次。
       if (created.length && typeof localStorage !== "undefined") {
         try {
@@ -1688,22 +1899,28 @@ export const useField = create<FieldState>((set, get) => ({
       await reloadAfterWrite();
       for (const f of failed) log.warn("store", `PDF 导入失败：${f.name}`, f.message);
       // 一次导入只出一条短结果。失败原因与重试在导入小结卡和入库页「导入待重试」，不塞进通知。
-      const report = (tone: Flash["tone"], tail: string, action?: ToastAction) => {
+      const report = async (tone: Flash["tone"], tail: string, action?: ToastAction) => {
         const counts = [
           created.length ? `已导入 ${created.length} 篇` : "",
           skippedCount ? `跳过 ${skippedCount} 篇已在库中` : "",
           failed.length ? `${failed.length} 篇失败` : "",
+          left ? `停止后有 ${left} 篇没有导入` : "",
         ].filter(Boolean);
         const viewFailures =
           failed.length && !fromIntake ? { label: "查看", run: () => void get().setMode("intake") } : undefined;
         const chosen = viewFailures ?? action;
-        get().setFlash({
-          tone: failed.length ? (created.length ? "warn" : "error") : tone,
-          text: `${counts.join("，")}${tail}。`,
-          key: toastKey,
-          ...(chosen ? { action: chosen } : {}),
-        });
+        await finishTask(
+          task,
+          {
+            tone: failed.length ? (created.length ? "warn" : "error") : tone,
+            text: `${counts.join("，")}${tail}。`,
+            key: toastKey,
+            ...(chosen ? { action: chosen } : {}),
+          },
+          inDialog,
+        );
       };
+      const outcome: ImportOutcome = { created: created.length, skipped: skippedCount, failed };
       // 入库语境下的可选动作：直接开始读第一篇（进入所属领域的阅读页）。
       const readFirstAction = fromIntake && created[0]
         ? {
@@ -1716,14 +1933,14 @@ export const useField = create<FieldState>((set, get) => ({
           }
         : undefined;
       if (!created.length) {
-        if (failed.length) report("error", "");
-        else get().setFlash({ tone: "warn", text: "这些 PDF 已在库中。", key: toastKey });
-        return { created: created.length, skipped: skippedCount, failed };
+        if (failed.length || left) await report(failed.length ? "error" : "warn", "");
+        else await finishTask(task, { tone: "warn", text: "这些 PDF 已在库中。", key: toastKey }, inDialog);
+        return outcome;
       }
       // 「只入库」：不提交解析也不占用解析源判断，论文留在待解析队列，随时可续跑。
       if ((options?.mode ?? "parse-meta") === "library") {
-        report("ok", "，未提交解析", readFirstAction);
-        return { created: created.length, skipped: skippedCount, failed };
+        await report("ok", "，未提交解析", readFirstAction);
+        return outcome;
       }
       // 生效源判断：探测结果可能过期，无结果时先重探一次再下结论。
       let effective = get().effectiveProvider;
@@ -1731,23 +1948,24 @@ export const useField = create<FieldState>((set, get) => ({
         effective = pickProviderFromHealths(get().mineru.order, await get().probeMineru());
       }
       if (!effective) {
-        report(
+        await report(
           "warn",
           "。当前没有可用的 MinerU 解析源，论文已入库但未解析",
           readFirstAction ?? { label: "去设置", run: () => get().openSystemCard("mineru") },
         );
-        return { created: created.length, skipped: skippedCount, failed };
+        return outcome;
       }
-      report(
+      const saying = report(
         "ok",
         `${fromIntake ? "，已定位到本批第一篇" : ""}，正在用${providerLabel(effective)}解析`,
         readFirstAction,
       );
       // 「入库并解析」：解析完不自动排队 AI 补全（host.autoMeta=false）；其余模式与既有流程一致。
       enqueueMineruBatch(mineruHost(options?.mode === "parse" ? false : undefined), created, false);
-      return { created: created.length, skipped: skippedCount, failed };
+      await saying;
+      return outcome;
     } catch (err) {
-      get().setFlash({ tone: "error", text: `导入失败：${errText(err)}，数据未改动。`, key: toastKey });
+      await finishTask(task, { tone: "error", text: `导入失败：${errText(err)}，数据未改动。`, key: toastKey }, inDialog);
       throw err;
     }
   },
@@ -2099,10 +2317,17 @@ export const useField = create<FieldState>((set, get) => ({
       await reloadAfterWrite();
       if (!options?.quiet) get().setFlash({ tone: "ok", text: "笔记已保存。" });
     } catch (err) {
-      get().setFlash({
-        tone: "error",
-        text: err instanceof Error ? `笔记保存失败：${err.message}` : "笔记保存失败，输入已保留，请重试。",
-      });
+      log.error("store", "保存笔记失败", err);
+      // 编辑框还在眼前时，失败写在编辑框旁；已经离开那篇论文才用通知。
+      const inPlace = options?.inline && get().paper?.id === paperId && get().mode !== "system";
+      if (!inPlace) {
+        get().setFlash({
+          tone: "error",
+          key: `note:${writeKey}`,
+          text: `笔记保存失败：${errText(err)}。输入已保留在草稿里。`,
+          action: { label: "重试", run: () => void get().saveNote(paperId, kind, content).catch(() => {}) },
+        });
+      }
       throw err;
     } finally {
       noteWriteInflight.delete(writeKey);
@@ -2158,10 +2383,34 @@ export const useField = create<FieldState>((set, get) => ({
   markRead: async (paperId) => {
     const id = paperId ?? get().paper?.id ?? get().selectedPaperId;
     if (!id) return;
-    const loaded = await repo.getPaper(id);
-    const row = loaded ?? (get().paper?.id === id ? get().paper : null);
+    const shown = shownPaper(get(), id);
+    const retry = () => void get().markRead(id).catch(() => {});
+    const edit = beginEdit(id, readingPatch(shown, "read"), shown);
+    paintPapers(new Map([[id, readingPatch(shown, "read")]]));
+    setSaveMark(`reading:${id}`, { phase: "saving" });
+    dismissError(`reading:${id}`);
+    const fail = (err: unknown) => {
+      paintPapers(new Map([[id, edit.failed()]]));
+      flashReadingFailure(id, err, retry);
+    };
+    let loaded: PaperDetail | null;
+    try {
+      await edit.turn;
+      loaded = await repo.getPaper(id);
+    } catch (err) {
+      fail(err);
+      throw err;
+    }
+    const row = loaded ?? (shown && "domain" in shown ? (shown as PaperDetail) : null);
     if (!row) {
-      await repo.setReadingStatus(id, "read");
+      try {
+        await repo.setReadingStatus(id, "read");
+      } catch (err) {
+        fail(err);
+        throw err;
+      }
+      edit.saved();
+      setSaveMark(`reading:${id}`, null);
       await reloadAfterWrite();
       return;
     }
@@ -2173,6 +2422,8 @@ export const useField = create<FieldState>((set, get) => ({
     };
     try {
       await repo.setReadingStatus(id, "read");
+      edit.saved();
+      setSaveMark(`reading:${id}`, null);
       if (undo.status !== "read") {
         const gen = ++readingUndoGen;
         // 同一篇只留最近一次；更早的提示多半已经消失，留最近 20 条足够。
@@ -2191,7 +2442,7 @@ export const useField = create<FieldState>((set, get) => ({
       }
       await reloadAfterWrite();
     } catch (err) {
-      get().setFlash({ tone: "error", text: `更新阅读状态失败：${errText(err)}，数据未改动。` });
+      fail(err);
       throw err;
     }
   },
@@ -2228,7 +2479,14 @@ export const useField = create<FieldState>((set, get) => ({
     const id = paperId ?? get().paper?.id ?? null;
     if (!id) return;
     set({ pendingReadingUndos: get().pendingReadingUndos.filter((item) => item.paperId !== id) });
+    const shown = shownPaper(get(), id);
+    const patch = readingPatch(shown, status, restoreReadAt, restoreReadingSince);
+    const edit = beginEdit(id, patch, shown);
+    paintPapers(new Map([[id, patch]]));
+    setSaveMark(`reading:${id}`, { phase: "saving" });
+    dismissError(`reading:${id}`);
     try {
+      await edit.turn;
       // 撤销要恢复的是「改之前」的状态与已读/在读时间戳：写库前先取一次当前值。
       const current = await repo.getPaper(id);
       const prevStatus = current?.readingStatus ?? null;
@@ -2238,6 +2496,8 @@ export const useField = create<FieldState>((set, get) => ({
       if (restoreReadAt === undefined) await repo.setReadingStatus(id, status);
       else if (restoreReadingSince === undefined) await repo.setReadingStatus(id, status, restoreReadAt);
       else await repo.setReadingStatus(id, status, restoreReadAt, restoreReadingSince);
+      edit.saved();
+      setSaveMark(`reading:${id}`, null);
       // 同步维护本机镜像（未加载 SQLite 的纯组件夹具仍可读取）。
       noteReadingStatus(id, status);
       // 标已读的核心仪式：真正转入已读时发一次 +1 微反馈脉冲。
@@ -2272,7 +2532,30 @@ export const useField = create<FieldState>((set, get) => ({
       }
       get().setFlash(flash);
     } catch (err) {
-      get().setFlash({ tone: "error", text: `更新阅读状态失败：${errText(err)}，数据未改动。` });
+      paintPapers(new Map([[id, edit.failed()]]));
+      flashReadingFailure(id, err, () =>
+        void get().setReadingStatus(status, id, restoreReadAt, restoreReadingSince).catch(() => {}),
+      );
+      throw err;
+    }
+  },
+
+  setOpenSource: async (value, paperId) => {
+    const mark = `open:${paperId}`;
+    setSaveMark(mark, { phase: "saving" });
+    try {
+      await saveInstantly(paperId, { codeOpenSource: value }, () =>
+        repo.updatePaper(paperId, { codeOpenSource: value }, true),
+      );
+      setSaveMark(mark, { phase: "saved" });
+      await reloadAfterWrite();
+    } catch (err) {
+      log.error("store", "保存开源状态失败", err);
+      setSaveMark(mark, {
+        phase: "failed",
+        reason: errText(err),
+        retry: () => void get().setOpenSource(value, paperId).catch(() => {}),
+      });
       throw err;
     }
   },
@@ -2334,18 +2617,41 @@ export const useField = create<FieldState>((set, get) => ({
     if (!id) return;
     // 去向选择：跟随到目标领域（默认，保持既有行为）或留在原领域继续看原列表。
     const follow = options?.follow !== false;
+    // 先改界面：关对话框、换到目标领域（或把它从本列表移走），列表随后读出来。
+    const before = get();
+    const shown = shownPaper(before, id);
+    const edit = beginEdit(id, { domainId }, shown);
+    paintPapers(new Map([[id, { domainId }]]));
+    const epoch = ++selectionEpoch;
+    if (follow) {
+      const elsewhere = before.selectedDomainId !== domainId;
+      set({
+        dialog: null,
+        dialogPaperId: null,
+        selectedPaperId: id,
+        selectedDomainId: domainId,
+        mode: "field",
+        ...(elsewhere ? { papers: [], pendingView: "domain" as const } : {}),
+      });
+    } else {
+      // 留在原领域：论文已不在本列表，选中回落到第一篇（refresh 兜底）。
+      const papers = before.papers.filter((row) => row.id !== id);
+      set({
+        dialog: null,
+        dialogPaperId: null,
+        selectedPaperId: null,
+        paper: null,
+        papers,
+        pendingView: papers.length ? "stage" : get().pendingView,
+      });
+    }
     try {
+      await edit.turn;
       // 撤销要回到的领域以库里的当前值为准（状态可能滞后）。
       const originRow = await repo.getPaper(id).catch(() => null);
-      const originDomainId = originRow?.domainId ?? get().selectedDomainId;
+      const originDomainId = originRow?.domainId ?? before.selectedDomainId;
       await repo.updatePaper(id, { domainId });
-      selectionEpoch += 1;
-      if (follow) {
-        set({ dialog: null, dialogPaperId: null, selectedPaperId: id, selectedDomainId: domainId, mode: "field" });
-      } else {
-        // 留在原领域：论文已不在本列表，选中回落到第一篇（refresh 兜底）。
-        set({ dialog: null, dialogPaperId: null, selectedPaperId: null, paper: null });
-      }
+      edit.saved();
       // 移入的目标领域同样算一次「最近使用」：下次切换时置顶。
       recordDomainVisit(domainId);
       await reloadAfterWrite();
@@ -2367,7 +2673,28 @@ export const useField = create<FieldState>((set, get) => ({
       }
       get().setFlash(flash);
     } catch (err) {
-      get().setFlash({ tone: "error", text: `移动论文失败：${errText(err)}，数据未改动。` });
+      edit.failed();
+      // 用户没有再去别处：把离开前的列表、选中与正文原样放回，再重读一次。
+      if (epoch === selectionEpoch) {
+        selectionEpoch += 1;
+        set({
+          mode: before.mode,
+          selectedDomainId: before.selectedDomainId,
+          selectedPaperId: before.selectedPaperId,
+          paper: before.paper,
+          papers: before.papers,
+          archive: before.archive,
+          intake: before.intake,
+          pendingView: before.pendingView,
+        });
+      }
+      void get().refresh().catch(() => {});
+      get().setFlash({
+        tone: "error",
+        key: `move:${id}`,
+        text: `移动论文失败：${errText(err)}，数据未改动。`,
+        action: { label: "重试", run: () => void get().movePaper(domainId, id, options).catch(() => {}) },
+      });
       throw err;
     }
   },
@@ -2569,119 +2896,21 @@ export const useField = create<FieldState>((set, get) => ({
   moveCheckedPapers: async (domainId) => {
     // 移动 move-checked 对话框打开时冻结的那批：确认期间勾选变化不影响本批。
     const frozen = get().dialogPaperIds;
-    const ids = frozen.length ? [...frozen] : [...get().checkedPaperIds];
-    if (!ids.length) return;
-    const key = batchToastKey();
-    try {
-      // 撤销要回到的领域各篇可能不同：移动前逐篇记下。
-      const origins = new Map<string, string>();
-      for (const id of ids) {
-        const from = (await repo.getPaper(id).catch(() => null))?.domainId;
-        if (from && from !== domainId) origins.set(id, from);
-      }
-      await repo.movePapers(ids, domainId);
-      selectionEpoch += 1;
-      set({ dialog: null, dialogPaperIds: [] });
-      // 批量模式保留：refresh 会把勾选裁剪到当前可见列表（移走的自动退出勾选集）。
-      await reloadAfterWrite();
-      const domain = get().domains.find((d) => d.id === domainId);
-      get().setFlash({
-        tone: "ok",
-        text: domain ? `已将 ${ids.length} 篇论文移动到「${domain.name}」。` : `已将 ${ids.length} 篇论文移动到新领域。`,
-        key,
-        ...(origins.size
-          ? { durationMs: MOVE_UNDO_TOAST_MS, action: { label: "撤销移回", run: () => void undoBatchMove(origins, domainId, key) } }
-          : {}),
-      });
-    } catch (err) {
-      get().setFlash({ tone: "error", text: `批量移动失败：${errText(err)}，数据未改动。` });
-      throw err;
-    }
+    await moveBatch(frozen.length ? [...frozen] : [...get().checkedPaperIds], domainId);
   },
 
   setCheckedReadingStatus: async (status) => {
-    const ids = [...new Set(get().checkedPaperIds)].filter(Boolean);
-    if (!ids.length) return;
-    const labels = { unread: "未读", reading: "在读", read: "已读" };
-    const changed: ReadingUndo[] = [];
-    const undo = async () => {
-      try {
-        let restored = 0;
-        for (const before of changed) {
-          // 批量标记之后又改过状态的论文保持现状。
-          if ((await repo.getPaper(before.paperId))?.readingStatus !== status) continue;
-          if (before.readingSince === undefined) await repo.setReadingStatus(before.paperId, before.status, before.readAt);
-          else await repo.setReadingStatus(before.paperId, before.status, before.readAt, before.readingSince);
-          noteReadingStatus(before.paperId, before.status);
-          restored += 1;
-        }
-        await reloadAfterWrite();
-        get().setFlash({ tone: "ok", text: `已撤销 ${restored} 篇论文的阅读状态。`, key });
-      } catch (err) {
-        get().setFlash({ tone: "error", text: `撤销批量标记失败：${errText(err)}` });
-      }
-    };
-    set({ pendingReadingUndos: get().pendingReadingUndos.filter((item) => !ids.includes(item.paperId)) });
-    const key = batchToastKey();
-    try {
-      for (const id of ids) {
-        const before = await repo.getPaper(id);
-        // 只有用户入口走到这里（AI 永远不会批量标已读）；repo 内维护 read_at 往返语义。
-        await repo.setReadingStatus(id, status);
-        noteReadingStatus(id, status);
-        if (before && before.readingStatus !== status)
-          changed.push({
-            paperId: id,
-            status: before.readingStatus,
-            readAt: before.readAt,
-            ...(before.readingSince !== undefined ? { readingSince: before.readingSince } : {}),
-          });
-      }
-      await reloadAfterWrite();
-      get().setFlash({
-        tone: "ok",
-        text: `已将 ${ids.length} 篇论文标为${labels[status]}。`,
-        key,
-        ...(changed.length ? { action: { label: "撤销", run: () => void undo() } } : {}),
-      });
-    } catch (err) {
-      get().setFlash({ tone: "error", text: `批量标记失败：${errText(err)}，数据未改动。` });
-      throw err;
-    }
+    await markBatch([...new Set(get().checkedPaperIds)].filter(Boolean), status);
   },
 
   addTagsToChecked: async (tags) => {
     const frozen = get().dialogPaperIds;
-    const ids = frozen.length ? [...frozen] : [...get().checkedPaperIds];
-    const wanted = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
-    if (!ids.length || !wanted.length) return;
-    try {
-      const changed = await tagChanges(ids, wanted, "add");
-      await repo.applyTagsToPapers(ids, wanted, "add");
-      set({ dialog: null, dialogPaperIds: [] });
-      await reloadAfterWrite();
-      flashTagChange(`已为 ${ids.length} 篇论文添加标签：${wanted.join("、")}。`, changed, "add");
-    } catch (err) {
-      get().setFlash({ tone: "error", text: `批量添加标签失败：${errText(err)}，数据未改动。` });
-      throw err;
-    }
+    await tagBatch(frozen.length ? [...frozen] : [...get().checkedPaperIds], tags, "add");
   },
 
   removeTagsFromChecked: async (tags) => {
     const frozen = get().dialogPaperIds;
-    const ids = frozen.length ? [...frozen] : [...get().checkedPaperIds];
-    const wanted = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
-    if (!ids.length || !wanted.length) return;
-    try {
-      const changed = await tagChanges(ids, wanted, "remove");
-      await repo.applyTagsToPapers(ids, wanted, "remove");
-      set({ dialog: null, dialogPaperIds: [] });
-      await reloadAfterWrite();
-      flashTagChange(`已从 ${ids.length} 篇论文移除标签：${wanted.join("、")}。`, changed, "remove");
-    } catch (err) {
-      get().setFlash({ tone: "error", text: `批量移除标签失败：${errText(err)}，数据未改动。` });
-      throw err;
-    }
+    await tagBatch(frozen.length ? [...frozen] : [...get().checkedPaperIds], tags, "remove");
   },
 
   runPrepareMeta: async (paperId, overwrite = false, quiet = false, options) => {
@@ -3380,12 +3609,24 @@ export const useField = create<FieldState>((set, get) => ({
     if (get().backupRun.phase === "running") return;
     const key = "backup";
     set({ backupRun: { phase: "running" } });
-    get().setFlash({ tone: "ok", text: "正在备份文库…", key, progress: true });
+    // 位置还没选好时什么也不说；选好之后 Rust 发来第一条进度才开始计。
+    let task: TaskHandle | null = null;
+    const off = await onJobProgress("backup", ({ done, total }) => {
+      task ??= startTask({
+        kind: "backup",
+        title: "正在备份文库",
+        cancel: { label: "取消备份", run: () => void cancelBackup().catch(() => {}) },
+      });
+      task.update({ done, total });
+    });
+    const onCard = () => get().mode === "system";
     try {
       const where = await backupLibrary();
       // 没有选位置就关掉了：不算失败。
-      set({ backupRun: { phase: "idle" } });
-      if (!where) return;
+      if (!where) {
+        set({ backupRun: { phase: "idle" } });
+        return;
+      }
       // 记录上次成功备份（本机 localStorage）：设置页据此显示「距上次备份 N 天」与过期提醒。
       let pdfs: number | null = null;
       try {
@@ -3394,11 +3635,17 @@ export const useField = create<FieldState>((set, get) => ({
         pdfs = null;
       }
       writeLastBackup({ at: Date.now(), where, papers: get().stats.total, pdfs });
-      get().setFlash({ tone: "ok", text: `已备份到 ${where}`, key, durationMs: EXPORT_TOAST_MS });
+      set({ backupRun: { phase: "idle" } });
+      await finishTask(task, { tone: "ok", text: `已备份到 ${where}`, key, durationMs: EXPORT_TOAST_MS }, onCard());
     } catch (err) {
       if (String(err).includes("DESKTOP_ONLY")) {
         set({ backupRun: { phase: "idle" } });
         get().setFlash({ tone: "warn", text: "备份与恢复仅在桌面版可用。", key });
+        return;
+      }
+      if (String(err).includes("BACKUP_CANCELLED")) {
+        set({ backupRun: { phase: "idle" } });
+        await finishTask(task, { tone: "ok", text: "已取消备份，没有留下未写完的文件。", key }, onCard());
         return;
       }
       const reason = errText(err);
@@ -3406,7 +3653,7 @@ export const useField = create<FieldState>((set, get) => ({
       set({ backupRun: { phase: "failed", reason } });
       // 人还在设置页：原因和「重试」就在备份卡上；已经离开才再说一声。
       if (get().mode !== "system") {
-        get().setFlash({
+        await finishTask(task, {
           tone: "error",
           text: "备份失败，原因见设置页的备份卡。",
           key,
@@ -3414,7 +3661,8 @@ export const useField = create<FieldState>((set, get) => ({
         });
       }
     } finally {
-      endProgress(key);
+      off();
+      await (task as TaskHandle | null)?.finish(null);
     }
   },
 
@@ -3423,6 +3671,12 @@ export const useField = create<FieldState>((set, get) => ({
       get().setFlash({ tone: "warn", text: "备份与恢复仅在桌面版可用。" });
       return;
     }
+    if (restoreChecking) return;
+    restoreChecking = true;
+    let task: TaskHandle | null = null;
+    const off = await onJobProgress("restore", () => {
+      task ??= startTask({ kind: "restore", title: "正在校验备份" });
+    });
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const summary = await invoke<BackupSummary | null>("restore_library_backup");
@@ -3436,6 +3690,7 @@ export const useField = create<FieldState>((set, get) => ({
           RESTORE_TITLE_CAP,
         );
         const lost = diff.onlyCurrent.rows.length + diff.onlyCurrent.hidden;
+        await (task as TaskHandle | null)?.finish(null);
         set({
           restorePreview: {
             phase: "previewed",
@@ -3447,10 +3702,18 @@ export const useField = create<FieldState>((set, get) => ({
       } catch (err) {
         await invoke("restore_abandon");
         set({ restorePreview: { phase: "idle" } });
-        get().setFlash({ tone: "error", text: `无法读取备份标题，已取消恢复，文库未改动。${errText(err)}` });
+        await finishTask(
+          task,
+          { tone: "error", text: `无法读取备份标题，已取消恢复，文库未改动。${errText(err)}` },
+          get().mode === "system",
+        );
       }
     } catch (err) {
-      get().setFlash({ tone: "error", text: `恢复失败：${errText(err)}` });
+      await finishTask(task, { tone: "error", text: `恢复失败：${errText(err)}` }, get().mode === "system");
+    } finally {
+      restoreChecking = false;
+      off();
+      await (task as TaskHandle | null)?.finish(null);
     }
   },
 
@@ -3493,20 +3756,14 @@ export const useField = create<FieldState>((set, get) => ({
     if (!domainId) return;
     const domain = await repo.getDomain(domainId);
     if (!domain) return;
-    const papers = await repo.papersForExport(domainId);
-    const key = "export";
+    const reading = readingTask();
     try {
-      get().setFlash({ tone: "ok", text: `正在导出 ${papers.length} 篇…`, key, progress: true });
-      const where = await exportDomain(domain, papers);
-      get().setFlash({ tone: "ok", text: `已导出 ${papers.length} 篇 · ${where}`, key, durationMs: EXPORT_TOAST_MS });
+      const papers = await repo.papersForExport(domainId, reading.onRead);
+      await reading.done();
+      await writeExport(`${papers.length} 篇`, () => exportDomain(domain, papers));
     } catch (err) {
-      if (String(err).includes("EXPORT_CANCELLED")) {
-        set({ flash: null });
-        return;
-      }
-      get().setFlash({ tone: "error", text: err instanceof Error ? err.message : String(err), key });
-    } finally {
-      endProgress(key);
+      await reading.done();
+      exportFailed(err);
     }
   },
 
@@ -3515,7 +3772,7 @@ export const useField = create<FieldState>((set, get) => ({
     const now = new Date();
     const sections: Array<{ domain: Domain; papers: PaperDetail[] }> = [];
     let browserName = "paper-field-export.md";
-    const key = "export";
+    const reading = readingTask();
     try {
       if (plan.scope === "current") {
         const domainId = state.selectedDomainId;
@@ -3525,12 +3782,17 @@ export const useField = create<FieldState>((set, get) => ({
         }
         const domain = await repo.getDomain(domainId);
         if (!domain) return;
-        sections.push({ domain, papers: await repo.papersForExport(domainId) });
+        sections.push({ domain, papers: await repo.papersForExport(domainId, reading.onRead) });
         browserName = browserExportFilename(domain);
       } else if (plan.scope === "all" || plan.scope === "read") {
         // 全库 / 仅已读按领域分文件夹；同一时间戳让这批文件夹在磁盘上排在一起。
+        let before = 0;
         for (const domain of await repo.listDomains()) {
-          const papers = await repo.papersForExport(domain.id);
+          // 总数按全库算：进度跨领域连续走，不在每个领域归零。
+          const papers = await repo.papersForExport(domain.id, (done, total) =>
+            reading.onRead(before + done, Math.max(state.stats.total, before + total)),
+          );
+          before += papers.length;
           const kept = plan.scope === "read" ? papers.filter((p) => p.readingStatus === "read") : papers;
           if (kept.length) sections.push({ domain, papers: kept });
         }
@@ -3546,8 +3808,9 @@ export const useField = create<FieldState>((set, get) => ({
         }
         // 勾选集可能跨领域：按所属领域分组，各自落进对应文件夹。
         const byDomain = new Map<string, PaperDetail[]>();
-        for (const id of ids) {
+        for (const [index, id] of ids.entries()) {
           const detail = await repo.getPaper(id);
+          if (!reading.onRead(index + 1, ids.length)) throw new Error("EXPORT_CANCELLED");
           if (!detail) continue;
           const list = byDomain.get(detail.domainId) ?? [];
           list.push(detail);
@@ -3575,7 +3838,6 @@ export const useField = create<FieldState>((set, get) => ({
         get().setFlash({ tone: "warn", text: "所选范围内没有可导出的论文。" });
         return;
       }
-      get().setFlash({ tone: "ok", text: `正在导出 ${count} ${noun}…`, key, progress: true });
       // 格式：默认按领域分文件夹；BibTeX 只含著录信息，合并版把全部内容写进一个 .md。
       const format = plan.format ?? "folders";
       const files =
@@ -3587,16 +3849,12 @@ export const useField = create<FieldState>((set, get) => ({
               ? buildMergedMarkdownExport(sections, now, plan.include)
               : sections.flatMap((section) => buildDomainExport(section.domain, section.papers, now, plan.include));
       if (format !== "folders") browserName = files[0]?.relativePath ?? browserName;
-      const where = await writeExportFiles(files, browserName);
-      get().setFlash({ tone: "ok", text: `已导出 ${count} ${noun} · ${where}`, key, durationMs: EXPORT_TOAST_MS });
+      await reading.done();
+      await writeExport(`${count} ${noun}`, () => writeExportFiles(files, browserName));
     } catch (err) {
-      if (String(err).includes("EXPORT_CANCELLED")) {
-        set({ flash: null });
-        return;
-      }
-      get().setFlash({ tone: "error", text: err instanceof Error ? err.message : String(err), key });
+      exportFailed(err);
     } finally {
-      endProgress(key);
+      await reading.done();
     }
   },
 
@@ -3851,9 +4109,8 @@ async function tagChanges(ids: string[], wanted: string[], mode: "add" | "remove
   return changed;
 }
 
-function flashTagChange(text: string, changed: Map<string, string[]>, mode: "add" | "remove"): void {
+function flashTagChange(text: string, changed: Map<string, string[]>, mode: "add" | "remove", key: string): void {
   const { setFlash, refresh } = useField.getState();
-  const key = batchToastKey();
   const undo = async () => {
     try {
       // 标签组合相同的论文一起写回。
@@ -3945,4 +4202,216 @@ async function dropUnreachableLinks(paperId: string): Promise<void> {
     // 校验可能要十几秒：期间用户改过这个链接就不再动它（条件写入）。
     if (next !== undefined && next !== raw) await repo.replaceLinkIf(paperId, key, raw, next);
   }
+}
+
+async function moveBatch(ids: string[], domainId: string): Promise<void> {
+  if (!ids.length) return;
+  const { setFlash } = useField.getState();
+  const key = batchToastKey();
+  const before = useField.getState();
+  selectionEpoch += 1;
+  useField.setState({ dialog: null, dialogPaperIds: [] });
+  const wait = startWait(() => setFlash({ tone: "ok", key, progress: true, text: `正在移动 ${ids.length} 篇论文…` }));
+  let shortened: PaperListItem[] | null = null;
+  try {
+    const origins = new Map<string, string>();
+    const saving = saveBatchInstantly(new Map(ids.map((id) => [id, { domainId }])), async () => {
+      // 撤销要回到的领域各篇可能不同：移动前逐篇记下。
+      for (const id of ids) {
+        const from = (await repo.getPaper(id).catch(() => null))?.domainId;
+        if (from && from !== domainId) origins.set(id, from);
+      }
+      await repo.movePapers(ids, domainId);
+    });
+    // 移走的先从本领域列表里拿掉（跨领域检索的结果仍然列着它们）。
+    if (!hasStructuredQuery(before.search) && domainId !== before.selectedDomainId) {
+      shortened = useField.getState().papers.filter((row) => !ids.includes(row.id));
+      useField.setState({ papers: shortened });
+    }
+    await saving;
+    // 批量模式保留：refresh 会把勾选裁剪到当前可见列表（移走的自动退出勾选集）。
+    await reloadAfterWrite();
+    await wait.end();
+    const domain = useField.getState().domains.find((d) => d.id === domainId);
+    setFlash({
+      tone: "ok",
+      text: domain ? `已将 ${ids.length} 篇论文移动到「${domain.name}」。` : `已将 ${ids.length} 篇论文移动到新领域。`,
+      key,
+      ...(origins.size
+        ? { durationMs: MOVE_UNDO_TOAST_MS, action: { label: "撤销移回", run: () => void undoBatchMove(origins, domainId, key) } }
+        : {}),
+    });
+  } catch (err) {
+    if (shortened && useField.getState().papers === shortened) useField.setState({ papers: before.papers });
+    else void useField.getState().refresh().catch(() => {});
+    await wait.end();
+    setFlash({
+      tone: "error",
+      key,
+      text: `批量移动失败：${errText(err)}，数据未改动。`,
+      action: { label: "重试", run: () => void moveBatch(ids, domainId).catch(() => {}) },
+    });
+    throw err;
+  }
+}
+
+/** 批量改阅读状态：界面一次全改，逐篇落库；中途失败时只退回没存成的那些，并如实报数。 */
+async function markBatch(ids: string[], status: ReadingStatus): Promise<void> {
+  if (!ids.length) return;
+  const { setFlash } = useField.getState();
+  const labels = { unread: "未读", reading: "在读", read: "已读" };
+  const changed: ReadingUndo[] = [];
+  const key = batchToastKey();
+  const undo = async () => {
+    try {
+      let restored = 0;
+      for (const before of changed) {
+        // 批量标记之后又改过状态的论文保持现状。
+        if ((await repo.getPaper(before.paperId))?.readingStatus !== status) continue;
+        if (before.readingSince === undefined) await repo.setReadingStatus(before.paperId, before.status, before.readAt);
+        else await repo.setReadingStatus(before.paperId, before.status, before.readAt, before.readingSince);
+        noteReadingStatus(before.paperId, before.status);
+        restored += 1;
+      }
+      await reloadAfterWrite();
+      setFlash({ tone: "ok", text: `已撤销 ${restored} 篇论文的阅读状态。`, key });
+    } catch (err) {
+      setFlash({ tone: "error", text: `撤销批量标记失败：${errText(err)}` });
+    }
+  };
+  const state = useField.getState();
+  useField.setState({ pendingReadingUndos: state.pendingReadingUndos.filter((item) => !ids.includes(item.paperId)) });
+  const patches = new Map(ids.map((id) => [id, readingPatch(shownPaper(state, id), status)]));
+  const edits = ids.map((id) => ({ id, edit: beginEdit(id, patches.get(id)!, shownPaper(state, id)) }));
+  paintPapers(patches);
+  let done = 0;
+  const wait = startWait(() =>
+    setFlash({ tone: "ok", key, progress: true, text: `正在标为${labels[status]}（${done}/${ids.length}）…` }),
+  );
+  const undoAction = () => (changed.length ? { action: { label: "撤销", run: () => void undo() } } : {});
+  try {
+    for (const { id, edit } of edits) {
+      await edit.turn;
+      const before = await repo.getPaper(id);
+      // 只有用户入口走到这里（AI 永远不会批量标已读）；repo 内维护 read_at 往返语义。
+      await repo.setReadingStatus(id, status);
+      edit.saved();
+      done += 1;
+      wait.update();
+      noteReadingStatus(id, status);
+      if (before && before.readingStatus !== status)
+        changed.push({
+          paperId: id,
+          status: before.readingStatus,
+          readAt: before.readAt,
+          ...(before.readingSince !== undefined ? { readingSince: before.readingSince } : {}),
+        });
+    }
+    await reloadAfterWrite();
+    await wait.end();
+    setFlash({ tone: "ok", text: `已将 ${ids.length} 篇论文标为${labels[status]}。`, key, ...undoAction() });
+  } catch (err) {
+    const rest = edits.slice(done);
+    paintPapers(new Map(rest.map(({ id, edit }) => [id, edit.failed()])));
+    if (done) await reloadAfterWrite();
+    await wait.end();
+    setFlash({
+      tone: "error",
+      key,
+      text: done
+        ? `${done} 篇已标为${labels[status]}，${rest.length} 篇没有保存：${errText(err)}。`
+        : `批量标记失败：${errText(err)}，数据未改动。`,
+      action: { label: "重试", run: () => void markBatch(rest.map(({ id }) => id), status).catch(() => {}) },
+    });
+    throw err;
+  }
+}
+
+async function tagBatch(ids: string[], tags: string[], mode: "add" | "remove"): Promise<void> {
+  const wanted = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))];
+  if (!ids.length || !wanted.length) return;
+  const state = useField.getState();
+  const { setFlash } = state;
+  const key = batchToastKey();
+  const patches = new Map<string, InstantPatch>();
+  for (const id of ids) {
+    const shown = shownPaper(state, id);
+    if (!shown) continue;
+    patches.set(id, {
+      tags:
+        mode === "add"
+          ? [...shown.tags, ...wanted.filter((tag) => !shown.tags.includes(tag))]
+          : shown.tags.filter((tag) => !wanted.includes(tag)),
+    });
+  }
+  useField.setState({ dialog: null, dialogPaperIds: [] });
+  const wait = startWait(() => setFlash({ tone: "ok", key, progress: true, text: `正在更新 ${ids.length} 篇论文的标签…` }));
+  try {
+    let changed = new Map<string, string[]>();
+    await saveBatchInstantly(patches, async () => {
+      changed = await tagChanges(ids, wanted, mode);
+      await repo.applyTagsToPapers(ids, wanted, mode);
+    });
+    await reloadAfterWrite();
+    await wait.end();
+    flashTagChange(
+      mode === "add"
+        ? `已为 ${ids.length} 篇论文添加标签：${wanted.join("、")}。`
+        : `已从 ${ids.length} 篇论文移除标签：${wanted.join("、")}。`,
+      changed,
+      mode,
+      key,
+    );
+  } catch (err) {
+    await wait.end();
+    setFlash({
+      tone: "error",
+      key,
+      text: `批量${mode === "add" ? "添加" : "移除"}标签失败：${errText(err)}，数据未改动。`,
+      action: { label: "重试", run: () => void tagBatch(ids, wanted, mode).catch(() => {}) },
+    });
+    throw err;
+  }
+}
+
+/** 导出前逐篇读库：显示读到第几篇，可以取消。读完就收起，系统的文件夹选择框开着时界面保持安静。 */
+function readingTask(): { onRead: (done: number, total: number) => boolean; done: () => Promise<void> } {
+  let stop = false;
+  const task = startTask({
+    kind: "export",
+    title: "正在读取论文",
+    cancel: { label: "取消导出", run: () => (stop = true) },
+  });
+  return {
+    onRead: (done, total) => {
+      task.update({ done, total });
+      return !stop;
+    },
+    done: async () => void (await task.finish(null)),
+  };
+}
+
+/** 选好文件夹之后才开始计进度；写完报位置。 */
+async function writeExport(what: string, write: () => Promise<string>): Promise<void> {
+  let task: TaskHandle | null = null;
+  const off = await onJobProgress("export", ({ done, total }) => {
+    task ??= startTask({ kind: "export", title: "正在写入导出文件" });
+    task.update({ done, total });
+  });
+  try {
+    const where = await write();
+    await finishTask(task, { tone: "ok", text: `已导出 ${what} · ${where}`, key: "export", durationMs: EXPORT_TOAST_MS });
+  } finally {
+    off();
+    await (task as TaskHandle | null)?.finish(null);
+  }
+}
+
+/** 取消（在进度卡上，或关掉系统的选择框）不算失败，也不用再说一遍。 */
+function exportFailed(err: unknown): void {
+  if (String(err).includes("EXPORT_CANCELLED")) {
+    useField.setState({ flash: null });
+    return;
+  }
+  useField.getState().setFlash({ tone: "error", text: err instanceof Error ? err.message : String(err), key: "export" });
 }

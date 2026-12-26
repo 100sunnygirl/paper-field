@@ -386,6 +386,38 @@ kbd, code, pre {
   background: var(--pf-ink);
   color: var(--pf-on-dark);
 }
+/* 忙碌中：忙碌点放进左内边距；有图标的按钮放在图标位置。文字和宽度都不变。 */
+.ef-btn[aria-busy="true"] { cursor: default; }
+.ef-btn[aria-busy="true"]:active { transform: none; }
+.ef-btn > .ef-pulse {
+  position: absolute;
+  left: var(--pf-space-1);
+  margin: 0;
+}
+.ef-btn-sm > .ef-pulse { left: 3px; width: 6px; height: 6px; }
+.ef-btn-primary > .ef-pulse { background: var(--pf-ink); }
+.ef-btn-danger-solid > .ef-pulse { background: white; outline-color: white; }
+.ef-btn:has(> .ef-ico) > .ef-pulse { left: calc(var(--pf-space-4) + 4px); width: 8px; height: 8px; }
+.ef-btn-sm:has(> .ef-ico) > .ef-pulse { left: calc(var(--pf-space-3) + 4px); }
+.ef-btn.is-busy > .ef-ico { visibility: hidden; }
+/* 控件旁固定位置的保存状态。 */
+.ef-save-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+  margin-left: auto;
+  font-weight: 400;
+  font-size: var(--pf-fs-tag);
+  line-height: var(--pf-lh-tight);
+  color: var(--pf-muted);
+  white-space: nowrap;
+}
+.ef-save-mark .is-ok { color: var(--pf-success); }
+.ef-save-mark .is-error { color: var(--pf-danger); }
+.ef-save-mark button { padding: 0; color: var(--pf-ink); font-size: inherit; line-height: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.ef-os-label { display: flex; align-items: center; }
+.ef-order-save { display: flex; min-height: 1.2em; margin: 0 0 var(--pf-space-2); }
+.ef-edit-hint.is-error { color: var(--pf-danger); }
 .ef-icon-btn {
   width: 36px;
   min-height: 36px;
@@ -4959,6 +4991,43 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   font-weight: 600;
 }
+/* 长操作的进度：一行内容、一条进度、一行时间；行数固定，数字变化不挤动别处。 */
+.ef-task { min-width: 0; font-size: var(--pf-fs-caption); line-height: var(--pf-lh-ui); color: var(--pf-muted); }
+.ef-task > .ef-task-line,
+.ef-notices .ef-notice .ef-task-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-3);
+  min-height: 24px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ef-task-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pf-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ef-task .ef-btn { min-height: 24px; margin-right: calc(-1 * var(--pf-space-2)); padding: 0 var(--pf-space-2); font-size: inherit; }
+.ef-task .ef-btn > .ef-pulse { left: -4px; }
+.ef-task-bar { position: relative; height: 4px; overflow: hidden; background: var(--pf-fill-hover); }
+.ef-task-bar > i { display: block; height: 100%; background: var(--pf-ink); transition: width var(--pf-t-settle); }
+/* 数不出总量：沿用加载条的扫动，不假装有比例。 */
+.ef-task-bar.is-open > i { width: 36%; }
+.ef-shell .ef-task-bar.is-open > i,
+.ef-backdrop .ef-task-bar.is-open > i { animation: calSweep var(--pf-t-sweep) infinite; }
+.ef-notice.is-task { --tone: var(--pf-ink); }
+.ef-notice.is-task.is-ok { --tone: var(--pf-success); }
+.ef-notice.is-task.is-warn { --tone: var(--pf-signal); }
+.ef-notice.is-task.is-error { --tone: var(--pf-danger); }
+/* 比按钮高出的 12px 用负边距收回：进度出现时对话框不长高。 */
+.ef-dialog-foot > .ef-task { flex: 1; margin-block: -6px; }
+.ef-dialog-foot > .ef-task ~ .ef-btn { align-self: center; flex: none; }
+.ef-dialog-status { flex: 1; align-self: center; margin: 0; color: var(--pf-muted); font-size: var(--pf-fs-caption); }
+.ef-backup-lines { min-height: 61px; margin-bottom: var(--pf-space-3); }
+.ef-backup-lines > :last-child { margin-bottom: 0; }
 /* 未读通知数：状态条作业入口；窄屏没有状态条，挂在「入库」上。 */
 .ef-notice-count {
   display: inline-flex;

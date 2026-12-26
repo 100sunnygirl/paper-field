@@ -76,6 +76,8 @@ import { formatDate, isTauri } from "../lib/util";
 import { diffStage, type StageField } from "../lib/readingHolds";
 import { useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
+import { announce } from "./Announcer";
+import { SaveMark } from "./SaveMark";
 import { PaperPageSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
 import { Button, Dialog, Empty, ExternalResource, Icon, SourceBadge, type IconName } from "./ui";
@@ -254,8 +256,10 @@ function NoteEditor({
   const value = editing ? draft : proseText;
   const noteHeadings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  // 自动保存成功后块头显示「已保存」（不弹通知）；再次编辑时收起。
+  const [autosaving, setAutosaving] = useState(false);
+  const showSaving = useDelayedFlag(saving || autosaving);
+  const [failed, setFailed] = useState<string | null>(null);
+  // 保存成功后块头显示「已保存」（不弹通知）；再次编辑时收起。
   const [autosaved, setAutosaved] = useState(false);
   // 点「引用解析全文」却没选中段落：提示写在编辑框下方。
   const [needsPick, setNeedsPick] = useState(false);
@@ -266,7 +270,7 @@ function NoteEditor({
       textareaRef.current?.focus();
       setAutosaved(false);
     } else {
-      setFailed(false);
+      setFailed(null);
       setNeedsPick(false);
     }
   }, [editing]);
@@ -281,12 +285,14 @@ function NoteEditor({
   async function commit(): Promise<boolean> {
     if (saving) return false;
     setSaving(true);
-    setFailed(false);
+    setFailed(null);
     try {
-      await saveNote(paper.id, kind, value);
+      await saveNote(paper.id, kind, value, { quiet: true, inline: true });
+      setAutosaved(true);
+      announce(`${label.zh}已保存`);
       return true;
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : String(err));
       return false;
     } finally {
       setSaving(false);
@@ -306,17 +312,21 @@ function NoteEditor({
       setNoteDraft(paper.id, kind, null);
       return;
     }
+    setAutosaving(true);
+    setFailed(null);
     try {
-      await saveNote(paper.id, kind, current, { quiet: true });
+      await saveNote(paper.id, kind, current, { quiet: true, inline: true });
       setAutosaved(true);
-    } catch {
-      // saveNote 已弹失败提示；草稿保留，编辑框仍在，行内给出可重试状态。
-      setFailed(true);
+    } catch (err) {
+      // 草稿保留，编辑框仍在：失败写在编辑框下方，旁边的按钮就是重试。
+      setFailed(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAutosaving(false);
     }
   }
 
   function cancel() {
-    setFailed(false);
+    setFailed(null);
     setNoteDraft(paper.id, kind, null);
   }
 
@@ -439,11 +449,15 @@ function NoteEditor({
             placeholder={NOTE_HINT_QUESTIONS[kind]}
           />
           <div className="ef-edit-actions">
-            <span className="ef-edit-hint" role={needsPick ? "alert" : undefined}>
-              {saving
-                ? "保存中…"
+            <span
+              className={failed && !showSaving ? "ef-edit-hint is-error" : "ef-edit-hint"}
+              role={needsPick || failed ? "alert" : undefined}
+              title={failed ?? undefined}
+            >
+              {showSaving
+                ? "保存中"
                 : failed
-                  ? "保存失败，输入已保留，可重试。"
+                  ? "没有保存，输入已保留。"
                   : needsPick && !fulltextPick
                     ? "先在解析全文中选中要引用的段落，再点「引用解析全文」。"
                     : "编辑中 · 尚未保存"}
@@ -471,9 +485,9 @@ function NoteEditor({
               variant="primary"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => void commit()}
-              disabled={saving}
+              busy={saving}
             >
-              {saving ? "保存中…" : "保存笔记"}
+              {failed ? "重新保存" : "保存笔记"}
             </Button>
           </div>
         </>
@@ -558,7 +572,7 @@ function ReparseCompareNote({ paper }: { paper: PaperDetail }) {
         {prevStats.chars === record.next.chars && prevStats.sections === record.next.sections ? " · 两版统计一致" : ""}
       </p>
       <p className="ef-reparse-actions">
-        <Button type="button" size="sm" disabled={busy} onClick={() => void restoreOld()}>
+        <Button type="button" size="sm" busy={busy} onClick={() => void restoreOld()}>
           恢复旧版
         </Button>
         <Button type="button" size="sm" variant="primary" onClick={adoptNew}>
@@ -1028,8 +1042,8 @@ function LookupRetryForm({ paper }: { paper: PaperDetail }) {
             disabled={busy}
           />
         </label>
-        <Button type="button" size="sm" disabled={busy} onClick={() => void retry()}>
-          {busy ? "重查中…" : "补充并重查"}
+        <Button type="button" size="sm" busy={busy} onClick={() => void retry()}>
+          补充并重查
         </Button>
       </div>
       {error ? (
@@ -1176,8 +1190,8 @@ function AiOnboardingCard() {
           disabled={busy}
           onChange={(e) => setApiKey(e.target.value)}
         />
-        <Button type="button" size="sm" variant="primary" disabled={busy || !apiKey.trim()} onClick={() => void saveAndTest()}>
-          {busy ? "保存中…" : "保存并测试"}
+        <Button type="button" size="sm" variant="primary" busy={busy} disabled={!apiKey.trim()} onClick={() => void saveAndTest()}>
+          保存并测试
         </Button>
       </div>
     </div>
@@ -1385,6 +1399,7 @@ function ContextPanel({
 }) {
   const settings = useField((s) => s.settings);
   const jobs = useField((s) => s.jobs);
+  const setOpenSource = useField((s) => s.setOpenSource);
   const setReadingStatus = useField((s) => s.setReadingStatus);
   const runPrepareMeta = useField((s) => s.runPrepareMeta);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
@@ -1394,7 +1409,6 @@ function ContextPanel({
   const effectiveProvider = useField((s) => s.effectiveProvider);
   const openSystemCard = useField((s) => s.openSystemCard);
   const cancelJob = useField((s) => s.cancelJob);
-  const savePaperPatch = useField((s) => s.savePaperPatch);
   const setMode = useField((s) => s.setMode);
   const lookupHint = useField((s) => s.lookupHint);
   const lookupOutcome = useField((s) => s.lookupOutcome);
@@ -1549,13 +1563,16 @@ function ContextPanel({
         </div>
       </section>
       <section className="ef-context-block">
-        <h2 className="ef-context-title">阅读状态</h2>
+        <h2 className="ef-context-title">
+          阅读状态
+          <SaveMark id={`reading:${paper.id}`} />
+        </h2>
         <label className="ef-status-select">
           <Icon name={paper.readingStatus === "read" ? "check" : "file"} />
           <select
             aria-label="修改阅读状态"
             value={paper.readingStatus}
-            onChange={(e) => void setReadingStatus(e.target.value as ReadingStatus, paper.id)}
+            onChange={(e) => void setReadingStatus(e.target.value as ReadingStatus, paper.id)?.catch(() => {})}
           >
             {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((status) => (
               <option key={status} value={status}>
@@ -1621,10 +1638,13 @@ function ContextPanel({
           <span className="mono">{[venue, yearLabel].filter(Boolean).join(" ") || "未提供"}</span>
         </div>
         <label className="ef-os-select">
-          <span>开源状态</span>
+          <span className="ef-os-label">
+            开源状态
+            <SaveMark id={`open:${paper.id}`} />
+          </span>
           <select
             value={paper.codeOpenSource}
-            onChange={(e) => void savePaperPatch(paper.id, { codeOpenSource: e.target.value as OpenSource })}
+            onChange={(e) => void setOpenSource(e.target.value as OpenSource, paper.id).catch(() => {})}
             aria-label="开源状态"
           >
             <option value="unknown">未知</option>
@@ -2426,8 +2446,8 @@ export function ReadingStage({
                     placeholder="arXiv 链接 / DOI"
                     aria-label="粘贴 arXiv 链接或 DOI 快速建档"
                   />
-                  <Button type="button" disabled={!quickRaw.trim() || quickBusy} onClick={() => void submitQuickEntry()}>
-                    {quickBusy ? "建档中…" : "快速建档"}
+                  <Button type="button" busy={quickBusy} disabled={!quickRaw.trim()} onClick={() => void submitQuickEntry()}>
+                    快速建档
                   </Button>
                 </div>
                 {quickError ? <p className="ef-error">{quickError}</p> : null}
@@ -2737,8 +2757,8 @@ export function ReadingStage({
                   <small>{pdfProblem.reason}</small>
                 </p>
                 {isTauri() ? (
-                  <Button type="button" size="sm" disabled={relinking} onClick={() => void relinkPdf(paper)}>
-                    {relinking ? "处理中…" : "重新关联"}
+                  <Button type="button" size="sm" busy={relinking} onClick={() => void relinkPdf(paper)}>
+                    重新关联
                   </Button>
                 ) : null}
                 <Button type="button" size="sm" variant="text" onClick={() => setPdfProblem(null)}>

@@ -70,7 +70,7 @@ export function MergeDomainDialog() {
     };
   }, [open, fromId, intoId, previewDomainMerge, attempt]);
 
-  const ready = Boolean(fromId && intoId && fromId !== intoId && !busy);
+  const ready = Boolean(fromId && intoId && fromId !== intoId);
 
   return (
     <Dialog
@@ -86,8 +86,9 @@ export function MergeDomainDialog() {
           <Button
             type="button"
             variant="primary"
+            busy={busy}
             disabled={!ready}
-            onClick={() => {
+onClick={() => {
               if (!ready) return;
               setError(null);
               setBusy(true);
@@ -96,7 +97,7 @@ export function MergeDomainDialog() {
                 .catch(() => setBusy(false));
             }}
           >
-            {busy ? "合并中…" : "确认合并"}
+            确认合并
           </Button>
         </>
       }

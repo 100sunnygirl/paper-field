@@ -24,6 +24,7 @@ import { JobsPanel } from "./components/JobsPanel";
 import { Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
 import { Toasts } from "./components/Toasts";
+import { Announcer } from "./components/Announcer";
 import { MigrationNotices } from "./components/MigrationNotices";
 import { PremigrateList } from "./components/PremigrateList";
 import { RestoreNotice } from "./components/RestoreNotice";
@@ -351,6 +352,7 @@ export default function App() {
       <NoticeCards />
       {/* 短通知：顶栏下方居中，各自自动消失（错误类停留更久）、可手动关闭；
           挂在各 Dialog 之后，浏览器顶层（popover）不可用时由 z-index 变量控制。 */}
+      <Announcer />
       <Toasts />
     </div>
   );

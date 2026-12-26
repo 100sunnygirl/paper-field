@@ -143,10 +143,11 @@ describe("SystemView · MinerU 三源卡片", () => {
     expect(screen.queryByText(/解析源均未通过探测/)).toBeNull();
   });
 
-  it("五态：全局探测进行中（启动 / 保存触发）状态条显示探测中", () => {
+  it("五态：全局探测进行中（启动 / 保存触发）状态条显示探测中，之前不先说未通过", async () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: null, mineruHealth: [], mineruProbing: true });
     render(<SystemView />);
-    expect(screen.getByText("正在探测各解析源…")).toBeInTheDocument();
+    expect(screen.queryByText(/解析源均未通过探测/)).toBeNull();
+    expect(await screen.findByText("正在探测各解析源")).toBeInTheDocument();
     expect(screen.queryByText(/尚未探测/)).toBeNull();
   });
 
@@ -195,6 +196,23 @@ describe("SystemView · MinerU 一键自检与试解析引导", () => {
     }
     expect(await screen.findByText(/三个源都已逐个测试/)).toBeInTheDocument();
     spy.mockRestore();
+  });
+
+  it("自检进行中写明第几项、正在测哪个源", async () => {
+    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
+    let release = () => {};
+    const spy = vi.spyOn(mineruModule, "testMineru").mockImplementation(
+      () => new Promise((resolve) => (release = () => resolve("连接正常"))),
+    );
+    render(<SystemView />);
+    fireEvent.click(screen.getByRole("button", { name: "一键自检" }));
+    expect(await screen.findByText(/正在自检 1\/3：/)).toBeInTheDocument();
+    release();
+    expect(await screen.findByText(/正在自检 2\/3：/)).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
+    release();
+    expect(await screen.findByText(/三个源都已逐个测试/)).toBeInTheDocument();
   });
 
   it("未启用任何源：自检给配置指引而不是空转", async () => {
@@ -1150,10 +1168,14 @@ describe("SystemView · 备份状态与预检", () => {
     expect(record.papers).toBe(2);
   });
 
-  it("备份进行中按钮停用；没完成时原因留在卡片上，按钮变成重试", () => {
+  it("备份进行中按钮按不动但不丢焦点；没完成时原因留在卡片上，按钮变成重试", () => {
     render(<SystemView />);
     act(() => useField.setState({ backupRun: { phase: "running" } }));
-    expect(within(backupBlock()).getByRole("button", { name: "备份中…" })).toBeDisabled();
+    for (const name of ["备份", "恢复"]) {
+      const button = within(backupBlock()).getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toBeDisabled();
+    }
     act(() => useField.setState({ backupRun: { phase: "failed", reason: "磁盘已满" } }));
     expect(within(backupBlock()).getByRole("alert")).toHaveTextContent("备份没有完成：磁盘已满");
     expect(within(backupBlock()).getByRole("button", { name: "重试" })).toBeInTheDocument();

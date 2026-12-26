@@ -102,10 +102,11 @@ export function ImportTarget() {
               type="button"
               size="sm"
               variant="secondary"
-              disabled={!newName.trim() || creating}
+              busy={creating}
+              disabled={!newName.trim()}
               onClick={() => void createDomain()}
             >
-              {creating ? "创建中…" : "新建并设为目标"}
+              新建并设为目标
             </Button>
           </div>
           {error ? <p className="ef-error">{error}</p> : null}

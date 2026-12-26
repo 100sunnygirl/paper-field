@@ -10,6 +10,12 @@ export async function backupLibrary(): Promise<string | null> {
   return invoke<string | null>("create_library_backup");
 }
 
+/** 当前文件写完就停；没写完的备份会删掉，原来的备份文件不变。 */
+export async function cancelBackup(): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("cancel_library_backup");
+}
+
 /** Mirrors Rust `restore::BackupSummary`. */
 export interface BackupSummary {
   papers: number;

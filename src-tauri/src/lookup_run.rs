@@ -44,6 +44,8 @@ pub struct LookupOutcome {
     pub notices: Vec<LookupNotice>,
     pub openalex_remaining_usd: Option<f64>,
     pub openalex_limit_usd: Option<f64>,
+    /// 没有命中，而且有来源断网 / 暂时失败：不能说成「没有查到」。
+    pub incomplete: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -948,6 +950,7 @@ pub async fn execute_lookup<F: Fetcher + Sync, S: Sleeper>(
                 notices,
                 openalex_remaining_usd: budget.remaining_usd,
                 openalex_limit_usd: budget.limit_usd,
+                incomplete: false,
             };
         }
     }
@@ -1216,12 +1219,14 @@ pub async fn execute_lookup<F: Fetcher + Sync, S: Sleeper>(
     }
 
     // 只缓存干净的结果：有来源 429/403/断网时，下次还要重新问
-    if !watch.transient.load(Ordering::Relaxed) {
+    let transient = watch.transient.load(Ordering::Relaxed);
+    if !transient {
         if let (Some(key), Some(found)) = (key, hit.clone()) {
             cache.put(key, *now, found);
         }
     }
     LookupOutcome {
+        incomplete: hit.is_none() && transient,
         hit,
         notices,
         openalex_remaining_usd: budget.remaining_usd,
@@ -2516,6 +2521,22 @@ mod tests {
             assert_eq!(outcome.hit.unwrap().source_name, "openalex");
         }
         assert_eq!(request_count(&script), 4);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_source_is_not_reported_as_no_match() {
+        let doi = Some("10.5555/3295222.3295349");
+        let mut rig = harness();
+        let offline = scripted(vec![Err("offline".into()), Err("offline".into())]);
+        let outcome = lookup_with(&offline, &mut rig, None, doi, None, false).await;
+        assert!(outcome.hit.is_none());
+        assert!(outcome.incomplete);
+
+        let mut rig = harness();
+        let missing = scripted(vec![status(404), status(404)]);
+        let outcome = lookup_with(&missing, &mut rig, None, doi, None, false).await;
+        assert!(outcome.hit.is_none());
+        assert!(!outcome.incomplete);
     }
 
     #[tokio::test]
