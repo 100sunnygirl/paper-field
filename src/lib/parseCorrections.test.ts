@@ -59,6 +59,12 @@ describe("人工校正层", () => {
     expect(getCorrections("p1", MD)).toBeNull();
   });
 
+  it("同一篇论文多个小节的校正都保留（之前保存第二个小节会丢掉第一个）", () => {
+    saveCorrection({ paperId: "p1", markdown: MD, sectionId: "ft-sec-1", sectionLabel: "§1", note: "a", fixed: "A" });
+    saveCorrection({ paperId: "p1", markdown: MD, sectionId: "ft-sec-2", sectionLabel: "§2", note: "b", fixed: "B" });
+    expect(getCorrections("p1", MD)?.corrections.map((item) => item.sectionId)).toEqual(["ft-sec-1", "ft-sec-2"]);
+  });
+
   it("不同论文互不影响", () => {
     saveCorrection({ paperId: "p1", markdown: MD, sectionId: "ft-sec-1", sectionLabel: "§1", note: "n", fixed: "f" });
     expect(getCorrections("p2", MD)).toBeNull();

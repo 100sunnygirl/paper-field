@@ -180,7 +180,7 @@ describe("ReadingStage · 解析结果的人工校正层", () => {
     fireEvent.change(within(editor).getByLabelText("校正说明"), { target: { value: "公式编号错位" } });
     fireEvent.change(within(editor).getByLabelText("校正后的内容"), { target: { value: "方法正文第一段（已校正）。" } });
     fireEvent.click(within(editor).getByRole("button", { name: "保存校正" }));
-    expect(useField.getState().flash?.text).toContain("仅本机展示层生效");
+    expect(useField.getState().flash?.text).toContain("存在文库里、随备份走");
     // 展示层已替换
     expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段（已校正）。");
     expect(screen.getByRole("note", { name: "本地校正层" }).textContent).toContain("本机校正 1 处");

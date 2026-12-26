@@ -3,6 +3,10 @@ import { ConflictError, getEngine, type BatchStep, type SqlEngine } from "./engi
 import { planPreparedMeta } from "./mergeMeta";
 import { readAllLegacyReadingSince } from "./readingSince";
 import { readAllLegacyReReads } from "./reReads";
+import { markLocalReadingOpen } from "./localReadingDb";
+import { hydrateCorrections, readLegacyCorrections } from "./parseCorrections";
+import { hydrateReadingSpots, readLegacyReadingSpots } from "./readingSpot";
+import { hydrateReadNext, readLegacyReadNext } from "./readNext";
 import { seedIfEmpty } from "./seed";
 import type {
   Domain,
@@ -543,10 +547,111 @@ async function importLegacyLocalReading(engine: SqlEngine): Promise<void> {
   await engine.batch(steps);
 }
 
+const LEGACY_LOCAL_READING_V8_KEY = "legacy_local_reading_migrated_v8";
+
+async function existingPaperIds(engine: SqlEngine, ids: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let i = 0; i < ids.length; i += 400) {
+    const chunk = ids.slice(i, i + 400);
+    if (!chunk.length) continue;
+    const rows = await engine.select<{ id: string }>(
+      `SELECT id FROM papers WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+      chunk,
+    );
+    for (const row of rows) found.add(row.id);
+  }
+  return found;
+}
+
+/**
+ * 一次性幂等导入旧版 localStorage 中的阅读位置、「接下来读」队列与解析校正（第 8 版）：
+ * 只写库里还在的论文，已有的行不覆盖，不删除原 localStorage 键，导入标记落 app_meta。
+ */
+async function importLegacyLocalReadingV8(engine: SqlEngine): Promise<void> {
+  const done = await engine.select<{ value: string }>("SELECT value FROM app_meta WHERE key = ?", [
+    LEGACY_LOCAL_READING_V8_KEY,
+  ]);
+  if (done.length) return;
+  const spots = readLegacyReadingSpots();
+  const queue = readLegacyReadNext();
+  const corrections = readLegacyCorrections();
+  const ids = [
+    ...new Set([...Object.keys(spots), ...queue, ...corrections.map((record) => record.paperId)]),
+  ].filter(Boolean);
+  const existing = await existingPaperIds(engine, ids);
+  const steps: BatchStep[] = [];
+  for (const [paperId, spot] of Object.entries(spots)) {
+    if (!existing.has(paperId)) continue;
+    steps.push({
+      sql: `INSERT OR IGNORE INTO paper_reading_spots (paper_id, top, section, fulltext_open, at)
+            VALUES (?, ?, ?, ?, ?)`,
+      params: [paperId, spot.top, spot.section, spot.fulltextOpen ? 1 : 0, spot.at],
+    });
+  }
+  const queued = await engine.select<{ c: number }>("SELECT COUNT(*) AS c FROM read_next");
+  if (Number(queued[0]?.c ?? 0) === 0) {
+    queue
+      .filter((paperId) => existing.has(paperId))
+      .forEach((paperId, index) => {
+        steps.push({ sql: "INSERT OR IGNORE INTO read_next (paper_id, sort_order) VALUES (?, ?)", params: [paperId, index] });
+      });
+  }
+  for (const record of corrections) {
+    if (!existing.has(record.paperId)) continue;
+    for (const item of record.corrections) {
+      if (!item?.sectionId) continue;
+      steps.push({
+        sql: `INSERT OR IGNORE INTO parse_corrections
+                (paper_id, section_id, section_label, fulltext_chars, note, fixed, at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          record.paperId,
+          item.sectionId,
+          item.sectionLabel ?? "",
+          Number(item.fulltextChars ?? record.fulltextChars),
+          item.note ?? "",
+          item.fixed ?? "",
+          Number(item.at) || 0,
+        ],
+      });
+    }
+  }
+  steps.push({
+    sql: "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
+    params: [LEGACY_LOCAL_READING_V8_KEY, nowIso()],
+  });
+  await engine.batch(steps);
+}
+
+/** 把第 8 版三张表读进各模块的内存表，之后它们的读写都以数据库为准。 */
+async function hydrateLocalReading(engine: SqlEngine): Promise<void> {
+  const [spots, queue, corrections] = await Promise.all([
+    engine.select<{ paper_id: string; top: number; section: string; fulltext_open: number; at: number }>(
+      "SELECT paper_id, top, section, fulltext_open, at FROM paper_reading_spots",
+    ),
+    engine.select<{ paper_id: string }>("SELECT paper_id FROM read_next ORDER BY sort_order ASC, paper_id ASC"),
+    engine.select<{
+      paper_id: string;
+      section_id: string;
+      section_label: string;
+      fulltext_chars: number;
+      note: string;
+      fixed: string;
+      at: number;
+    }>("SELECT paper_id, section_id, section_label, fulltext_chars, note, fixed, at FROM parse_corrections"),
+  ]);
+  hydrateReadingSpots(spots);
+  hydrateReadNext(queue);
+  hydrateCorrections(corrections);
+  markLocalReadingOpen(true);
+}
+
 async function prepareLibrary(): Promise<void> {
   const engine = await getEngine();
   await seedIfEmpty(engine);
   await importLegacyLocalReading(engine);
+  await importLegacyLocalReadingV8(engine);
+  await hydrateLocalReading(engine);
   // 应用上次退出（崩溃 / 强杀）时残留的 queued/running 作业永远不会自行结束，
   // 会把状态栏钉在「作业运行中」并把论文钉在入库模式；启动时统一清扫为 error。
   await engine.execute(
@@ -1877,12 +1982,18 @@ export const repo = {
     const links: Record<string, unknown>[] = [];
     const parses: Record<string, unknown>[] = [];
     const rereads: Record<string, unknown>[] = [];
+    const spots: Record<string, unknown>[] = [];
+    const readNext: Record<string, unknown>[] = [];
+    const corrections: Record<string, unknown>[] = [];
     const authorIds = new Set<string>();
     for (const paper of papers) {
       const paperId = String(paper.id);
       notes.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM notes WHERE paper_id = ?", [paperId])));
       parses.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_parse WHERE paper_id = ?", [paperId])));
       rereads.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_rereads WHERE paper_id = ?", [paperId])));
+      spots.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_reading_spots WHERE paper_id = ?", [paperId])));
+      readNext.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM read_next WHERE paper_id = ?", [paperId])));
+      corrections.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM parse_corrections WHERE paper_id = ?", [paperId])));
       const rows = await engine.select<{ author_id: string }>("SELECT author_id FROM paper_authors WHERE paper_id = ?", [paperId]);
       for (const row of rows) authorIds.add(row.author_id);
       links.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_authors WHERE paper_id = ?", [paperId])));
@@ -1898,6 +2009,9 @@ export const repo = {
       links,
       parses,
       rereads,
+      spots,
+      readNext,
+      corrections,
       deletedAt: nowIso(),
     };
     const snapshotId = `domain-trash:${id}`;
@@ -1955,6 +2069,9 @@ export const repo = {
       links: Array<Record<string, unknown>>;
       parses: Array<Record<string, unknown>>;
       rereads?: Array<Record<string, unknown>>;
+      spots?: Array<Record<string, unknown>>;
+      readNext?: Array<Record<string, unknown>>;
+      corrections?: Array<Record<string, unknown>>;
     };
     // 领域行沿用原 id 重建（论文行的 domain_id 无需改写）。
     const steps: BatchStep[] = [];
@@ -2000,6 +2117,25 @@ export const repo = {
       steps.push({
         sql: "INSERT OR IGNORE INTO paper_rereads (id, paper_id, read_at, note, sort_order) VALUES (?, ?, ?, ?, ?)",
         params: [reread.id, reread.paper_id, reread.read_at, reread.note ?? null, reread.sort_order ?? 0],
+      });
+    }
+    for (const spot of snapshot.spots ?? []) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO paper_reading_spots (paper_id, top, section, fulltext_open, at) VALUES (?, ?, ?, ?, ?)",
+        params: [spot.paper_id, spot.top, spot.section, spot.fulltext_open ?? 0, spot.at],
+      });
+    }
+    for (const item of snapshot.readNext ?? []) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO read_next (paper_id, sort_order) VALUES (?, ?)",
+        params: [item.paper_id, item.sort_order ?? 0],
+      });
+    }
+    for (const item of snapshot.corrections ?? []) {
+      steps.push({
+        sql: `INSERT OR IGNORE INTO parse_corrections (paper_id, section_id, section_label, fulltext_chars, note, fixed, at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [item.paper_id, item.section_id, item.section_label, item.fulltext_chars, item.note ?? "", item.fixed ?? "", item.at],
       });
     }
     await engine.batch(steps);

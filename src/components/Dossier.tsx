@@ -595,7 +595,7 @@ function FulltextDoc({
     }
   }
   const setFlash = useField((s) => s.setFlash);
-  // 人工校正层（本机 localStorage，不进数据库、不随备份走）：原始结果不动，只改本机展示。
+  // 人工校正层（第 8 版起存在文库数据库 parse_corrections，随备份走）：原始解析结果不动，只改展示。
   const [correctionRecord, setCorrectionRecord] = useState(() => getCorrections(paper.id, paper.parsedMarkdown));
   useEffect(() => {
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
@@ -629,7 +629,7 @@ function FulltextDoc({
     });
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
-    setFlash({ tone: "ok", text: "已保存本地校正：仅本机展示层生效，原始解析结果保留；重新解析后自动作废。" });
+    setFlash({ tone: "ok", text: "已保存校正：存在文库里、随备份走，只改展示层，原始解析结果保留；重新解析后自动作废。" });
   }
 
   function deleteCorrection(sectionId: string) {

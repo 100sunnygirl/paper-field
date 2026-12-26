@@ -6,7 +6,7 @@ import type { BatchStep, SqlEngine } from "./engine";
  * `CREATE TRIGGER IF NOT EXISTS` is not used for the final bodies: an existing
  * database would otherwise keep a stale trigger forever.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const DOMAIN_CASCADE_SQL = `CREATE TRIGGER pf_domain_cascade
     AFTER DELETE ON domains
@@ -24,6 +24,17 @@ const PAPER_CASCADE_LEGACY_SQL = `CREATE TRIGGER pf_paper_cascade
       DELETE FROM paper_authors WHERE paper_id = OLD.id;
     END`;
 
+/** V7 的触发器体：那一版还没有 V8 的三张表，V7 只能引用到 paper_rereads。 */
+const PAPER_CASCADE_V7_SQL = `CREATE TRIGGER pf_paper_cascade
+    AFTER DELETE ON papers
+    BEGIN
+      DELETE FROM llm_jobs WHERE paper_id = OLD.id;
+      DELETE FROM paper_parse WHERE paper_id = OLD.id;
+      DELETE FROM notes WHERE paper_id = OLD.id;
+      DELETE FROM paper_authors WHERE paper_id = OLD.id;
+      DELETE FROM paper_rereads WHERE paper_id = OLD.id;
+    END`;
+
 export const PAPER_CASCADE_SQL = `CREATE TRIGGER pf_paper_cascade
     AFTER DELETE ON papers
     BEGIN
@@ -32,6 +43,9 @@ export const PAPER_CASCADE_SQL = `CREATE TRIGGER pf_paper_cascade
       DELETE FROM notes WHERE paper_id = OLD.id;
       DELETE FROM paper_authors WHERE paper_id = OLD.id;
       DELETE FROM paper_rereads WHERE paper_id = OLD.id;
+      DELETE FROM paper_reading_spots WHERE paper_id = OLD.id;
+      DELETE FROM read_next WHERE paper_id = OLD.id;
+      DELETE FROM parse_corrections WHERE paper_id = OLD.id;
     END`;
 
 /**
@@ -433,6 +447,47 @@ async function migrateV7(engine: SqlEngine): Promise<BatchStep[]> {
       sql: "CREATE INDEX IF NOT EXISTS idx_paper_rereads_paper ON paper_rereads(paper_id, sort_order, read_at)",
     },
     { sql: "DROP TRIGGER IF EXISTS pf_paper_cascade" },
+    { sql: PAPER_CASCADE_V7_SQL },
+  ];
+}
+
+/**
+ * 之前只存在本机 localStorage、不进备份的三类阅读记录入库（启动时一次性导入旧键，不删原键）：
+ * - paper_reading_spots：每篇论文的阅读位置（滚动位置、所在区段、全文是否展开），取消原 50 篇上限。
+ * - read_next：「接下来读」队列及顺序。
+ * - parse_corrections：解析全文的人工校正，按（论文, 小节）一行，取消原 20 篇上限。
+ * 只新建表并替换删除论文的级联触发器，不改动任何已有行。
+ */
+async function migrateV8(): Promise<BatchStep[]> {
+  return [
+    {
+      sql: `CREATE TABLE IF NOT EXISTS paper_reading_spots (
+        paper_id TEXT PRIMARY KEY,
+        top REAL NOT NULL,
+        section TEXT NOT NULL,
+        fulltext_open INTEGER NOT NULL DEFAULT 0,
+        at INTEGER NOT NULL
+      )`,
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS read_next (
+        paper_id TEXT PRIMARY KEY,
+        sort_order INTEGER NOT NULL
+      )`,
+    },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS parse_corrections (
+        paper_id TEXT NOT NULL,
+        section_id TEXT NOT NULL,
+        section_label TEXT NOT NULL,
+        fulltext_chars INTEGER NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        fixed TEXT NOT NULL DEFAULT '',
+        at INTEGER NOT NULL,
+        PRIMARY KEY (paper_id, section_id)
+      )`,
+    },
+    { sql: "DROP TRIGGER IF EXISTS pf_paper_cascade" },
     { sql: PAPER_CASCADE_SQL },
   ];
 }
@@ -450,6 +505,7 @@ export const MIGRATIONS: readonly MigrationDef[] = [
   { version: 5, up: migrateV5 },
   { version: 6, up: migrateV6 },
   { version: 7, up: migrateV7 },
+  { version: 8, up: migrateV8 },
 ];
 
 export async function userVersion(engine: SqlEngine): Promise<number> {

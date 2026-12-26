@@ -159,7 +159,7 @@ async function seedProtectedAssets(engine: SqlEngine): Promise<void> {
 describe("迁移防线：受保护论文指纹核对与自动回退", () => {
   const SNAP = `paper-field.db.premigrate-v${SCHEMA_VERSION}-to-v${SCHEMA_VERSION + 1}-1700000000000`;
 
-  it.each([1, 2, 3, 4, 5, 6])(
+  it.each([1, 2, 3, 4, 5, 6, 7])(
     "在 v%i 结构上采集的受保护论文指纹，升级到最新版本后逐篇一致（指纹读取兼容各版本缺列）",
     async (startVersion) => {
       const db = await rawDb();
@@ -234,6 +234,41 @@ describe("迁移防线：受保护论文指纹核对与自动回退", () => {
       "SELECT reading_status FROM papers WHERE id = 'p-read'",
     );
     expect(status[0]?.reading_status).toBe("read");
+  });
+
+  it("故障注入：未读论文只有阅读位置、队列位置或解析校正，被迁移改掉或删掉同样拦截并回退", async () => {
+    const db = await rawDb();
+    const engine = new SqlJsEngine(db, { persist: false });
+    await applySchema(engine);
+    await seedProtectedAssets(engine);
+    await engine.execute(
+      "INSERT INTO papers (id, domain_id, title, reading_status, created_at, updated_at) VALUES ('p-spot', 'dom-1', 'Only Spot', 'unread', '2025-04-01T00:00:00.000Z', '2025-04-01T00:00:00.000Z')",
+    );
+    await engine.execute(
+      "INSERT INTO paper_reading_spots (paper_id, top, section, fulltext_open, at) VALUES ('p-spot', 420, 'method', 1, 1700000000000)",
+    );
+    await engine.execute("INSERT INTO read_next (paper_id, sort_order) VALUES ('p-spot', 0)");
+    await engine.execute(
+      "INSERT INTO parse_corrections (paper_id, section_id, section_label, fulltext_chars, note, fixed, at) VALUES ('p-read', 'sec-1', '1 Introduction', 26, '公式断行', '修正后的段落', 1700000000001)",
+    );
+
+    const before = await captureProtectedSnapshot(engine);
+    expect(before.has("p-spot")).toBe(true);
+    expect(before.get("p-read")?.corrections).toHaveLength(1);
+
+    for (const [sql, reason] of [
+      ["UPDATE paper_reading_spots SET top = 0 WHERE paper_id = 'p-spot'", /阅读位置被改动/],
+      ["DELETE FROM read_next", /readNextOrder 被改动/],
+      ["DELETE FROM parse_corrections", /解析校正被改动/],
+    ] as const) {
+      const bad: MigrationDef = { version: SCHEMA_VERSION + 1, up: async () => [{ sql }] };
+      await expect(
+        applySchema(engine, { migrations: [...MIGRATIONS, bad], targetVersion: SCHEMA_VERSION + 1 }),
+      ).rejects.toThrow(reason);
+      expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
+    }
+    const after = await captureProtectedSnapshot(engine);
+    expect([...after.entries()]).toEqual([...before.entries()]);
   });
 
   it("桌面端路径：迁移前传入版本跨度生成快照，校验失败时调用 rollback_premigrate_database 自动回滚", async () => {

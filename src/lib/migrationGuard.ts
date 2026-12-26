@@ -24,6 +24,23 @@ export interface ProtectedReReadItem {
   note: string | null;
 }
 
+export interface ProtectedCorrectionItem {
+  sectionId: string;
+  sectionLabel: string;
+  fulltextChars: number;
+  note: string;
+  fixed: string;
+  at: number;
+}
+
+/** 第 8 版起进库的「读到哪儿」现场；表不存在或没有记录时为 null。 */
+export interface ProtectedReadingSpot {
+  top: number;
+  section: string;
+  fulltextOpen: boolean;
+  at: number;
+}
+
 export interface ProtectedPaperFingerprint {
   id: string;
   domainId: string;
@@ -49,6 +66,9 @@ export interface ProtectedPaperFingerprint {
   authors: ProtectedAuthorItem[];
   notes: ProtectedNoteItem[];
   reReads: ProtectedReReadItem[];
+  readingSpot: ProtectedReadingSpot | null;
+  readNextOrder: number | null;
+  corrections: ProtectedCorrectionItem[];
   parsedMarkdown: string;
 }
 
@@ -102,7 +122,8 @@ function colExpr(existing: Set<string>, col: string, fallbackSql = "NULL"): stri
 
 /**
  * 提取受保护论文的规范化快照：
- * - `targetIds` 未传时（迁移前）：提取所有「已读 / 在读 / 手写或改过笔记 / 手改过元数据 / 有复读记录」的论文。
+ * - `targetIds` 未传时（迁移前）：提取所有「已读 / 在读 / 手写或改过笔记 / 手改过元数据 / 有复读记录 /
+ *   有阅读位置 / 在「接下来读」队列里 / 有解析校正」的论文。
  * - `targetIds` 传入时（迁移后）：精确按迁移前锁定的论文 ID 集合逐篇提取，即便状态在迁移中被篡改也能精确定位字段差异。
  */
 export async function captureProtectedSnapshot(
@@ -115,13 +136,26 @@ export async function captureProtectedSnapshot(
   const paperTableCols = new Set(
     (await engine.select<{ name: string }>("PRAGMA table_info(papers)")).map((r) => r.name),
   );
-  const [hasDomains, hasNotes, hasAuthors, hasPaperAuthors, hasParse, hasReReads] = await Promise.all([
+  const [
+    hasDomains,
+    hasNotes,
+    hasAuthors,
+    hasPaperAuthors,
+    hasParse,
+    hasReReads,
+    hasSpots,
+    hasReadNext,
+    hasCorrections,
+  ] = await Promise.all([
     tableExists(engine, "domains"),
     tableExists(engine, "notes"),
     tableExists(engine, "authors"),
     tableExists(engine, "paper_authors"),
     tableExists(engine, "paper_parse"),
     tableExists(engine, "paper_rereads"),
+    tableExists(engine, "paper_reading_spots"),
+    tableExists(engine, "read_next"),
+    tableExists(engine, "parse_corrections"),
   ]);
 
   const selectCols = [
@@ -183,12 +217,69 @@ export async function captureProtectedSnapshot(
     }
   }
 
+  // 第 8 版起进库的三类本机阅读记录：读到哪儿、「接下来读」的位置、解析校正。
+  const spotByPaper = new Map<string, ProtectedReadingSpot>();
+  if (hasSpots) {
+    const spotRows = await engine.select<{
+      paper_id: string;
+      top: number;
+      section: string;
+      fulltext_open: number | null;
+      at: number;
+    }>("SELECT paper_id, top, section, fulltext_open, at FROM paper_reading_spots");
+    for (const row of spotRows) {
+      spotByPaper.set(row.paper_id, {
+        top: Number(row.top),
+        section: String(row.section),
+        fulltextOpen: Number(row.fulltext_open ?? 0) !== 0,
+        at: Number(row.at),
+      });
+    }
+  }
+  const readNextByPaper = new Map<string, number>();
+  if (hasReadNext) {
+    const queueRows = await engine.select<{ paper_id: string; sort_order: number }>(
+      "SELECT paper_id, sort_order FROM read_next",
+    );
+    for (const row of queueRows) readNextByPaper.set(row.paper_id, Number(row.sort_order));
+  }
+  const correctionsByPaper = new Map<string, ProtectedCorrectionItem[]>();
+  if (hasCorrections) {
+    const corrRows = await engine.select<{
+      paper_id: string;
+      section_id: string;
+      section_label: string;
+      fulltext_chars: number;
+      note: string | null;
+      fixed: string | null;
+      at: number;
+    }>(
+      `SELECT paper_id, section_id, section_label, fulltext_chars, note, fixed, at
+         FROM parse_corrections
+        ORDER BY paper_id ASC, section_id ASC`,
+    );
+    for (const row of corrRows) {
+      const list = correctionsByPaper.get(row.paper_id) ?? [];
+      list.push({
+        sectionId: String(row.section_id),
+        sectionLabel: String(row.section_label),
+        fulltextChars: Number(row.fulltext_chars),
+        note: String(row.note ?? ""),
+        fixed: String(row.fixed ?? ""),
+        at: Number(row.at),
+      });
+      correctionsByPaper.set(row.paper_id, list);
+    }
+  }
+
   const selectedPapers = allPapers.filter((row) => {
     if (targetIds) return targetIds.has(row.id);
     const status = row.reading_status ?? "unread";
     if (status === "read" || status === "reading") return true;
     if (Number(row.user_notes_touched ?? 0) !== 0 || Number(row.user_meta_touched ?? 0) !== 0) return true;
     if ((reReadsByPaper.get(row.id)?.length ?? 0) > 0) return true;
+    if (spotByPaper.has(row.id) || readNextByPaper.has(row.id)) return true;
+    if ((correctionsByPaper.get(row.id)?.length ?? 0) > 0) return true;
     const notes = notesByPaper.get(row.id) ?? [];
     return notes.some((n) => n.userEdited || (n.source === "manual" && n.content.trim() !== ""));
   });
@@ -275,6 +366,9 @@ export async function captureProtectedSnapshot(
       authors: authorsByPaper.get(row.id) ?? [],
       notes: notesByPaper.get(row.id) ?? [],
       reReads: reReadsByPaper.get(row.id) ?? [],
+      readingSpot: spotByPaper.get(row.id) ?? null,
+      readNextOrder: readNextByPaper.get(row.id) ?? null,
+      corrections: correctionsByPaper.get(row.id) ?? [],
       parsedMarkdown: parseByPaper.get(row.id) ?? "",
     });
   }
@@ -302,6 +396,7 @@ const SCALAR_KEYS: Array<keyof ProtectedPaperFingerprint> = [
   "readingStatus",
   "readAt",
   "readingSince",
+  "readNextOrder",
   "parsedMarkdown",
 ];
 
@@ -319,6 +414,12 @@ function firstPaperDiff(before: ProtectedPaperFingerprint, after: ProtectedPaper
   }
   if (JSON.stringify(before.reReads) !== JSON.stringify(after.reReads)) {
     return "复读记录被改动";
+  }
+  if (JSON.stringify(before.readingSpot) !== JSON.stringify(after.readingSpot)) {
+    return "阅读位置被改动";
+  }
+  if (JSON.stringify(before.corrections) !== JSON.stringify(after.corrections)) {
+    return "解析校正被改动";
   }
   return null;
 }
