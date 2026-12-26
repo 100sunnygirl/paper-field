@@ -6,13 +6,22 @@ import type { BatchStep, SqlEngine } from "./engine";
  * `CREATE TRIGGER IF NOT EXISTS` is not used for the final bodies: an existing
  * database would otherwise keep a stale trigger forever.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const DOMAIN_CASCADE_SQL = `CREATE TRIGGER pf_domain_cascade
     AFTER DELETE ON domains
     BEGIN
       DELETE FROM papers WHERE domain_id = OLD.id;
       DELETE FROM authors WHERE id NOT IN (SELECT author_id FROM paper_authors);
+    END`;
+
+const PAPER_CASCADE_LEGACY_SQL = `CREATE TRIGGER pf_paper_cascade
+    AFTER DELETE ON papers
+    BEGIN
+      DELETE FROM llm_jobs WHERE paper_id = OLD.id;
+      DELETE FROM paper_parse WHERE paper_id = OLD.id;
+      DELETE FROM notes WHERE paper_id = OLD.id;
+      DELETE FROM paper_authors WHERE paper_id = OLD.id;
     END`;
 
 export const PAPER_CASCADE_SQL = `CREATE TRIGGER pf_paper_cascade
@@ -22,6 +31,7 @@ export const PAPER_CASCADE_SQL = `CREATE TRIGGER pf_paper_cascade
       DELETE FROM paper_parse WHERE paper_id = OLD.id;
       DELETE FROM notes WHERE paper_id = OLD.id;
       DELETE FROM paper_authors WHERE paper_id = OLD.id;
+      DELETE FROM paper_rereads WHERE paper_id = OLD.id;
     END`;
 
 /**
@@ -228,7 +238,7 @@ async function migrateV1(engine: SqlEngine): Promise<BatchStep[]> {
     { sql: "DROP TRIGGER IF EXISTS pf_domain_cascade" },
     { sql: "DROP TRIGGER IF EXISTS pf_paper_cascade" },
     { sql: DOMAIN_CASCADE_SQL },
-    { sql: PAPER_CASCADE_SQL },
+    { sql: PAPER_CASCADE_LEGACY_SQL },
   );
   return steps;
 }
@@ -339,7 +349,7 @@ async function migrateV3(engine: SqlEngine): Promise<BatchStep[]> {
   }
   steps.push(
     { sql: DOMAIN_CASCADE_SQL },
-    { sql: PAPER_CASCADE_SQL },
+    { sql: PAPER_CASCADE_LEGACY_SQL },
     ...(await addColumn(engine, "papers", "author_replace", "author_replace TEXT")),
     {
       sql: `CREATE TABLE IF NOT EXISTS pf_author_stage (
@@ -403,6 +413,30 @@ async function migrateV6(engine: SqlEngine): Promise<BatchStep[]> {
   return steps;
 }
 
+/**
+ * - papers.reading_since：「在读起点」入库（替代 localStorage 200 篇上限，随备份/导出保留）。
+ * - paper_rereads：复读记录与备注统一入库（替代 localStorage 500 篇上限），不改动任何已有行值。
+ */
+async function migrateV7(engine: SqlEngine): Promise<BatchStep[]> {
+  return [
+    ...(await addColumn(engine, "papers", "reading_since", "reading_since TEXT")),
+    {
+      sql: `CREATE TABLE IF NOT EXISTS paper_rereads (
+        id TEXT PRIMARY KEY,
+        paper_id TEXT NOT NULL,
+        read_at TEXT NOT NULL,
+        note TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      )`,
+    },
+    {
+      sql: "CREATE INDEX IF NOT EXISTS idx_paper_rereads_paper ON paper_rereads(paper_id, sort_order, read_at)",
+    },
+    { sql: "DROP TRIGGER IF EXISTS pf_paper_cascade" },
+    { sql: PAPER_CASCADE_SQL },
+  ];
+}
+
 export interface MigrationDef {
   version: number;
   up: (engine: SqlEngine) => Promise<BatchStep[]>;
@@ -415,6 +449,7 @@ export const MIGRATIONS: readonly MigrationDef[] = [
   { version: 4, up: migrateV4 },
   { version: 5, up: migrateV5 },
   { version: 6, up: migrateV6 },
+  { version: 7, up: migrateV7 },
 ];
 
 export async function userVersion(engine: SqlEngine): Promise<number> {

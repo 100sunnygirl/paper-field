@@ -370,6 +370,25 @@ describe("导出 markdown 不让元数据注入结构（SEC-013）", () => {
   });
 });
 
+describe("阅读生命周期导出（v7 reading_since + paper_rereads）", () => {
+  const now = new Date(2026, 11, 19, 12, 0, 0);
+
+  it("Markdown 导出包含 Reading since 与完整复读列表（含安全转义）", () => {
+    const p = makePaper({
+      readingSince: "2026-01-01T08:00:00.000Z",
+      reReads: [
+        { at: "2026-03-01T10:00:00.000Z", note: "重读 <script> 消融" },
+        { at: "2026-06-01T10:00:00.000Z" },
+      ],
+    });
+    const body = buildDomainExport(makeDomain(), [p], now)[1]!.content;
+    expect(body).toContain("- Reading since: 2026-01-01T08:00:00.000Z");
+    expect(body).toContain("- Re-reads: 2");
+    expect(body).toContain("  1. 2026-03-01T10:00:00.000Z — 重读 \\<script\\> 消融");
+    expect(body).toContain("  2. 2026-06-01T10:00:00.000Z");
+  });
+});
+
 describe("结构化 JSON 导出", () => {
   const now = new Date(2026, 11, 19, 12, 0, 0);
 
@@ -440,5 +459,29 @@ describe("结构化 JSON 导出", () => {
       ["p-2", "MM-01"],
       ["p-3", "IA-02"],
     ]);
+  });
+});
+
+describe("JSON 导出带上第 7 版的阅读记录", () => {
+  it("readingSince 与复读记录原样写出，没有时为 null 与空数组", () => {
+    const now = new Date(2026, 11, 19, 12, 0, 0);
+    const withHistory = makePaper({
+      readingSince: "2026-01-01T08:00:00.000Z",
+      reReads: [{ at: "2026-03-01T10:00:00.000Z", note: "重读 <script> 消融" }, { at: "2026-06-01T10:00:00.000Z" }],
+    });
+    const plain = makePaper({ id: "p-plain" });
+    const files = buildJsonExport([{ domain: makeDomain(), papers: [withHistory, plain] }], now, {
+      notes: false,
+      abstract: false,
+      parsedText: false,
+    });
+    const papers = (JSON.parse(files[0]!.content) as PaperFieldJsonExport).papers;
+    expect(papers[0]!.readingSince).toBe("2026-01-01T08:00:00.000Z");
+    expect(papers[0]!.reReads).toEqual([
+      { at: "2026-03-01T10:00:00.000Z", note: "重读 <script> 消融" },
+      { at: "2026-06-01T10:00:00.000Z", note: null },
+    ]);
+    expect(papers[1]!.readingSince).toBeNull();
+    expect(papers[1]!.reReads).toEqual([]);
   });
 });

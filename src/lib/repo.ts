@@ -1,6 +1,8 @@
 import { captureDomainDelete, capturePaperDelete, restoreDeleteUndo, type DeleteUndoEntry } from "./deleteUndo";
 import { ConflictError, getEngine, type BatchStep, type SqlEngine } from "./engine";
 import { planPreparedMeta } from "./mergeMeta";
+import { readAllLegacyReadingSince } from "./readingSince";
+import { readAllLegacyReReads } from "./reReads";
 import { seedIfEmpty } from "./seed";
 import type {
   Domain,
@@ -25,6 +27,7 @@ import type {
   PaperListItem,
   PreparedMeta,
   ReadingStatus,
+  ReReadRecord,
 } from "./types";
 import { NOTE_DISPLAY_ORDER, NOTE_KINDS } from "./types";
 import { safeHttpUrl, withDefaultScheme } from "./urls";
@@ -56,6 +59,7 @@ interface PaperRow {
   project_page: string | null;
   reading_status: ReadingStatus;
   read_at: string | null;
+  reading_since?: string | null;
   llm_prepared_at: string | null;
   notes_drafted_by_llm: number;
   user_notes_touched: number;
@@ -106,6 +110,14 @@ interface NoteRow {
   user_edited: number;
   rev?: number | null;
   revised_at: string | null;
+}
+
+interface ReReadRow {
+  id: string;
+  paper_id: string;
+  read_at: string;
+  note: string | null;
+  sort_order: number;
 }
 
 interface JobRow {
@@ -257,6 +269,7 @@ function mapPaper(row: PaperRow): Paper {
     projectPage: row.project_page,
     readingStatus: row.reading_status,
     readAt: row.read_at,
+    readingSince: row.reading_since ?? null,
     llmPreparedAt: row.llm_prepared_at,
     notesDraftedByLlm: Boolean(row.notes_drafted_by_llm),
     userNotesTouched: Boolean(row.user_notes_touched),
@@ -470,9 +483,70 @@ function emptyNoteSteps(paperId: string, at: string): BatchStep[] {
   }));
 }
 
+const LEGACY_LOCAL_READING_KEY = "legacy_local_reading_migrated_v7";
+
+/**
+ * 一次性幂等导入旧版 localStorage 中的「在读起点」与「复读记录」至 SQLite：
+ * 仅对库内仍存在的 paper_id 写入，不删除原 localStorage 键，导入标记落 app_meta。
+ */
+async function importLegacyLocalReading(engine: SqlEngine): Promise<void> {
+  const done = await engine.select<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = ?",
+    [LEGACY_LOCAL_READING_KEY],
+  );
+  if (done.length) return;
+  const legacySince = readAllLegacyReadingSince();
+  const legacyReReads = readAllLegacyReReads();
+  const candidateIds = [...new Set([...Object.keys(legacySince), ...Object.keys(legacyReReads)])].filter(Boolean);
+  const steps: BatchStep[] = [];
+  if (candidateIds.length) {
+    const existingPapers = new Set<string>();
+    for (let i = 0; i < candidateIds.length; i += 400) {
+      const chunk = candidateIds.slice(i, i + 400);
+      const rows = await engine.select<{ id: string }>(
+        `SELECT id FROM papers WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+        chunk,
+      );
+      for (const row of rows) existingPapers.add(row.id);
+    }
+    for (const [paperId, iso] of Object.entries(legacySince)) {
+      if (!existingPapers.has(paperId)) continue;
+      steps.push({
+        sql: "UPDATE papers SET reading_since = COALESCE(reading_since, ?) WHERE id = ?",
+        params: [iso, paperId],
+      });
+    }
+    for (const [paperId, records] of Object.entries(legacyReReads)) {
+      if (!existingPapers.has(paperId) || !records.length) continue;
+      const existing = await engine.select<{ read_at: string; note: string | null }>(
+        "SELECT read_at, note FROM paper_rereads WHERE paper_id = ?",
+        [paperId],
+      );
+      const seen = new Set(existing.map((r) => `${r.read_at}\0${r.note ?? ""}`));
+      let order = existing.length;
+      for (const record of records) {
+        const note = record.note?.trim() || null;
+        const sig = `${record.at}\0${note ?? ""}`;
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+        steps.push({
+          sql: "INSERT INTO paper_rereads (id, paper_id, read_at, note, sort_order) VALUES (?, ?, ?, ?, ?)",
+          params: [uid(), paperId, record.at, note, order++],
+        });
+      }
+    }
+  }
+  steps.push({
+    sql: "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
+    params: [LEGACY_LOCAL_READING_KEY, nowIso()],
+  });
+  await engine.batch(steps);
+}
+
 async function prepareLibrary(): Promise<void> {
   const engine = await getEngine();
   await seedIfEmpty(engine);
+  await importLegacyLocalReading(engine);
   // 应用上次退出（崩溃 / 强杀）时残留的 queued/running 作业永远不会自行结束，
   // 会把状态栏钉在「作业运行中」并把论文钉在入库模式；启动时统一清扫为 error。
   await engine.execute(
@@ -857,6 +931,10 @@ export const repo = {
       "SELECT markdown FROM paper_parse WHERE paper_id = ?",
       [id],
     );
+    const rereadRows = await engine.select<ReReadRow>(
+      "SELECT * FROM paper_rereads WHERE paper_id = ? ORDER BY sort_order ASC, read_at ASC",
+      [id],
+    );
     return {
       ...paper,
       parsedMarkdown: parsed[0]?.markdown ?? "",
@@ -873,7 +951,42 @@ export const repo = {
         isCorresponding: Boolean(row.is_corresponding),
       })),
       notes,
+      reReads: rereadRows.map((row) => ({
+        at: row.read_at,
+        ...(row.note ? { note: row.note } : {}),
+      })),
     };
+  },
+
+  async listReReads(paperId: string): Promise<ReReadRecord[]> {
+    if (!paperId) return [];
+    const engine = await getEngine();
+    const rows = await engine.select<ReReadRow>(
+      "SELECT * FROM paper_rereads WHERE paper_id = ? ORDER BY sort_order ASC, read_at ASC",
+      [paperId],
+    );
+    return rows.map((row) => ({
+      at: row.read_at,
+      ...(row.note ? { note: row.note } : {}),
+    }));
+  },
+
+  async recordReRead(paperId: string, note?: string, now: Date = new Date()): Promise<ReReadRecord[]> {
+    if (!paperId) return [];
+    const engine = await getEngine();
+    const cleanNote = note?.trim() ? note.trim() : null;
+    await engine.execute(
+      `INSERT INTO paper_rereads (id, paper_id, read_at, note, sort_order)
+       VALUES (?, ?, ?, ?, COALESCE((SELECT MAX(sort_order) + 1 FROM paper_rereads WHERE paper_id = ?), 0))`,
+      [uid(), paperId, now.toISOString(), cleanNote, paperId],
+    );
+    return this.listReReads(paperId);
+  },
+
+  async clearReReads(paperId: string): Promise<void> {
+    if (!paperId) return;
+    const engine = await getEngine();
+    await engine.execute("DELETE FROM paper_rereads WHERE paper_id = ?", [paperId]);
   },
 
   async pdfPaths(): Promise<string[]> {
@@ -1140,12 +1253,18 @@ export const repo = {
     }
   },
 
-  async setReadingStatus(id: string, status: ReadingStatus, restoreReadAt?: string | null): Promise<void> {
+  async setReadingStatus(
+    id: string,
+    status: ReadingStatus,
+    restoreReadAt?: string | null,
+    restoreReadingSince?: string | null,
+  ): Promise<void> {
     const engine = await getEngine();
     const at = nowIso();
     // read → reading → read 的往返不应把最初标记已读的时间覆盖成新时间：
     // 已读取历史值（无则记现在），在读保留历史值，未读清空。
-    // restoreReadAt（撤销路径）：精确写回撤销前库里的已读时间戳（含 null），不重新起算。
+    // reading_since：改为 reading 时无记录则记现在、已有保留；改为 read 时保留；改为 unread 清空。
+    // restoreReadAt / restoreReadingSince（撤销路径）：精确写回撤销前库里的时间戳（含 null）。
     const rows = await engine.select<PaperRow>("SELECT * FROM papers WHERE id = ?", [id]);
     const prev = rows[0];
     const readAt =
@@ -1156,9 +1275,17 @@ export const repo = {
           : status === "reading"
             ? prev?.read_at ?? null
             : null;
+    const readingSince =
+      restoreReadingSince !== undefined
+        ? restoreReadingSince
+        : status === "unread"
+          ? null
+          : status === "reading"
+            ? prev?.reading_since ?? at
+            : prev?.reading_since ?? null;
     await engine.execute(
-      "UPDATE papers SET reading_status = ?, read_at = ?, updated_at = ? WHERE id = ?",
-      [status, readAt, at, id],
+      "UPDATE papers SET reading_status = ?, read_at = ?, reading_since = ?, updated_at = ? WHERE id = ?",
+      [status, readAt, readingSince, at, id],
     );
   },
 
@@ -1749,11 +1876,13 @@ export const repo = {
     const authors: Record<string, unknown>[] = [];
     const links: Record<string, unknown>[] = [];
     const parses: Record<string, unknown>[] = [];
+    const rereads: Record<string, unknown>[] = [];
     const authorIds = new Set<string>();
     for (const paper of papers) {
       const paperId = String(paper.id);
       notes.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM notes WHERE paper_id = ?", [paperId])));
       parses.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_parse WHERE paper_id = ?", [paperId])));
+      rereads.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_rereads WHERE paper_id = ?", [paperId])));
       const rows = await engine.select<{ author_id: string }>("SELECT author_id FROM paper_authors WHERE paper_id = ?", [paperId]);
       for (const row of rows) authorIds.add(row.author_id);
       links.push(...(await engine.select<Record<string, unknown>>("SELECT * FROM paper_authors WHERE paper_id = ?", [paperId])));
@@ -1768,6 +1897,7 @@ export const repo = {
       authors,
       links,
       parses,
+      rereads,
       deletedAt: nowIso(),
     };
     const snapshotId = `domain-trash:${id}`;
@@ -1824,6 +1954,7 @@ export const repo = {
       authors: Array<Record<string, unknown>>;
       links: Array<Record<string, unknown>>;
       parses: Array<Record<string, unknown>>;
+      rereads?: Array<Record<string, unknown>>;
     };
     // 领域行沿用原 id 重建（论文行的 domain_id 无需改写）。
     const steps: BatchStep[] = [];
@@ -1863,6 +1994,12 @@ export const repo = {
       steps.push({
         sql: "INSERT OR IGNORE INTO paper_authors (paper_id, author_id, sort_order, is_corresponding) VALUES (?, ?, ?, ?)",
         params: [link.paper_id, link.author_id, link.sort_order, link.is_corresponding ?? 0],
+      });
+    }
+    for (const reread of snapshot.rereads ?? []) {
+      steps.push({
+        sql: "INSERT OR IGNORE INTO paper_rereads (id, paper_id, read_at, note, sort_order) VALUES (?, ?, ?, ?, ?)",
+        params: [reread.id, reread.paper_id, reread.read_at, reread.note ?? null, reread.sort_order ?? 0],
       });
     }
     await engine.batch(steps);

@@ -108,6 +108,7 @@ import type {
   PaperDetail,
   PaperListItem,
   PreparedMeta,
+  ReReadRecord,
 } from "./lib/types";
 import { NOTE_DISPLAY_ORDER, NOTE_KINDS, NOTE_LABELS, META_FIELD_LABELS } from "./lib/types";
 import { extractJson, isTauri } from "./lib/util";
@@ -489,7 +490,14 @@ interface FieldState {
    * 修改阅读状态（只有用户入口会调用）。restoreReadAt 为撤销路径专用：
    * 精确写回撤销前库里的已读时间戳（含 null），不重新起算。
    */
-  setReadingStatus: (status: "unread" | "reading" | "read", paperId?: string, restoreReadAt?: string | null) => Promise<void>;
+  setReadingStatus: (
+    status: "unread" | "reading" | "read",
+    paperId?: string,
+    restoreReadAt?: string | null,
+    restoreReadingSince?: string | null,
+  ) => Promise<void>;
+  recordPaperReRead: (paperId: string, note?: string) => Promise<ReReadRecord[]>;
+  clearPaperReReads: (paperId: string) => Promise<void>;
   movePaper: (domainId: string, paperId?: string, options?: { follow?: boolean }) => Promise<void>;
   /** 「撤销移回」的落点：移回原领域并带着用户回去（不再二次提供撤销）。 */
   movePaperBack: (originDomainId: string, paperId: string) => Promise<void>;
@@ -2056,7 +2064,12 @@ export const useField = create<FieldState>((set, get) => ({
       await get().refresh();
       return;
     }
-    const undo: ReadingUndo = { paperId: id, status: row.readingStatus, readAt: row.readAt };
+    const undo: ReadingUndo = {
+      paperId: id,
+      status: row.readingStatus,
+      readAt: row.readAt,
+      ...(row.readingSince !== undefined ? { readingSince: row.readingSince } : {}),
+    };
     try {
       await repo.setReadingStatus(id, "read");
       if (undo.status !== "read") {
@@ -2080,8 +2093,12 @@ export const useField = create<FieldState>((set, get) => ({
     if (!armed || armed.gen !== gen) return;
     set({ pendingReadingUndo: null });
     try {
-      for (const status of readingUndoPlan(armed)) {
-        await repo.setReadingStatus(armed.paperId, status);
+      if (armed.readingSince !== undefined) {
+        await repo.setReadingStatus(armed.paperId, armed.status, armed.readAt, armed.readingSince);
+      } else {
+        for (const status of readingUndoPlan(armed)) {
+          await repo.setReadingStatus(armed.paperId, status);
+        }
       }
       await get().refresh();
       get().setFlash({ tone: "ok", text: "已撤销标记已读。" });
@@ -2099,19 +2116,21 @@ export const useField = create<FieldState>((set, get) => ({
     await get().setReadingStatus("unread", paperId);
   },
 
-  setReadingStatus: async (status, paperId, restoreReadAt) => {
+  setReadingStatus: async (status, paperId, restoreReadAt, restoreReadingSince) => {
     const id = paperId ?? get().paper?.id ?? null;
     if (!id) return;
     set({ pendingReadingUndo: null });
     try {
-      // 撤销要恢复的是「改之前」的状态与已读时间戳：写库前先取一次当前值。
+      // 撤销要恢复的是「改之前」的状态与已读/在读时间戳：写库前先取一次当前值。
       const current = await repo.getPaper(id);
       const prevStatus = current?.readingStatus ?? null;
       const prevReadAt = current?.readAt ?? null;
+      const prevReadingSince = current?.readingSince;
       // 常规路径保持两参调用（既有测试与语义不变）；撤销路径显式带回归档时间戳。
       if (restoreReadAt === undefined) await repo.setReadingStatus(id, status);
-      else await repo.setReadingStatus(id, status, restoreReadAt);
-      // 「在读起点」本机记账（在读第 N 天用；库里没有状态变更时间戳）。
+      else if (restoreReadingSince === undefined) await repo.setReadingStatus(id, status, restoreReadAt);
+      else await repo.setReadingStatus(id, status, restoreReadAt, restoreReadingSince);
+      // 同步维护本机镜像（未加载 SQLite 的纯组件夹具仍可读取）。
       noteReadingStatus(id, status);
       // 标已读的核心仪式：真正转入已读时发一次 +1 微反馈脉冲。
       if (status === "read" && prevStatus !== "read") {
@@ -2126,7 +2145,7 @@ export const useField = create<FieldState>((set, get) => ({
         flash.action = {
           label: "撤销",
           run: () => {
-            void get().setReadingStatus(prevStatus, id, prevReadAt);
+            void get().setReadingStatus(prevStatus, id, prevReadAt, prevReadingSince);
           },
         };
       }
@@ -2134,6 +2153,24 @@ export const useField = create<FieldState>((set, get) => ({
     } catch (err) {
       get().setFlash({ tone: "error", text: `更新阅读状态失败：${errText(err)}，数据未改动。` });
       throw err;
+    }
+  },
+
+  recordPaperReRead: async (paperId, note) => {
+    const records = await repo.recordReRead(paperId, note);
+    const current = get().paper;
+    if (current && current.id === paperId) {
+      set({ paper: { ...current, reReads: records } });
+    }
+    get().setFlash({ tone: "ok", text: note?.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
+    return records;
+  },
+
+  clearPaperReReads: async (paperId) => {
+    await repo.clearReReads(paperId);
+    const current = get().paper;
+    if (current && current.id === paperId) {
+      set({ paper: { ...current, reReads: [] } });
     }
   },
 
@@ -2437,7 +2474,8 @@ export const useField = create<FieldState>((set, get) => ({
         for (const before of changed) {
           // 批量标记之后又改过状态的论文保持现状。
           if ((await repo.getPaper(before.paperId))?.readingStatus !== status) continue;
-          await repo.setReadingStatus(before.paperId, before.status, before.readAt);
+          if (before.readingSince === undefined) await repo.setReadingStatus(before.paperId, before.status, before.readAt);
+          else await repo.setReadingStatus(before.paperId, before.status, before.readAt, before.readingSince);
           noteReadingStatus(before.paperId, before.status);
           restored += 1;
         }
@@ -2455,7 +2493,12 @@ export const useField = create<FieldState>((set, get) => ({
         await repo.setReadingStatus(id, status);
         noteReadingStatus(id, status);
         if (before && before.readingStatus !== status)
-          changed.push({ paperId: id, status: before.readingStatus, readAt: before.readAt });
+          changed.push({
+            paperId: id,
+            status: before.readingStatus,
+            readAt: before.readAt,
+            ...(before.readingSince !== undefined ? { readingSince: before.readingSince } : {}),
+          });
       }
       await get().refresh();
       get().setFlash({

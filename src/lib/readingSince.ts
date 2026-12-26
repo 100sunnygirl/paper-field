@@ -65,6 +65,11 @@ export function noteReadingStatus(paperId: string, status: "unread" | "reading" 
   persist(records);
 }
 
+/** 读取旧版 localStorage 中的全部「在读起点」（供 v7 首次启动幂等迁入 SQLite，不删除原键）。 */
+export function readAllLegacyReadingSince(): Record<string, string> {
+  return load();
+}
+
 /** 这篇论文本机记录的「在读起点」；没有记录返回 null。 */
 export function readingSinceFor(paperId: string): string | null {
   return load()[paperId] ?? null;

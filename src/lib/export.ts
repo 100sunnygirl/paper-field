@@ -104,10 +104,24 @@ function paperMarkdown(paper: PaperDetail, include: ExportContentOptions = DEFAU
   const link = (value: string | null | undefined) =>
     value && /^https?:\/\/[^\s<>]+$/i.test(value.trim()) ? `<${value.trim()}>` : field(value);
 
+  const readingMetaLines = [
+    `- Status: ${inlineText(paper.readingStatus)}${paper.readAt ? ` (${inlineText(paper.readAt)})` : ""}`,
+    ...(paper.readingSince ? [`- Reading since: ${inlineText(paper.readingSince)}`] : []),
+    ...(paper.reReads?.length
+      ? [
+          `- Re-reads: ${paper.reReads.length}`,
+          ...paper.reReads.map(
+            (record, idx) =>
+              `  ${idx + 1}. ${inlineText(record.at)}${record.note ? ` — ${inlineText(record.note)}` : ""}`,
+          ),
+        ]
+      : []),
+  ].join("\n");
+
   return `# ${inlineText(paper.title)}
 
 ${paper.titleZh ? `> ${inlineText(paper.titleZh)}\n` : ""}
-- Status: ${inlineText(paper.readingStatus)}${paper.readAt ? ` (${inlineText(paper.readAt)})` : ""}
+${readingMetaLines}
 - Year: ${field(paper.year)}
 - Venue: ${field(paper.venue)}
 - DOI: ${field(paper.doi)}
@@ -312,6 +326,9 @@ export interface PaperFieldJsonExport {
     labs: Array<{ name: string; institution: string }>;
     readingStatus: string;
     readAt: string | null;
+    /** 第 7 版起：开始在读的时间与复读记录（之前只在本机缓存）。 */
+    readingSince: string | null;
+    reReads: Array<{ at: string; note: string | null }>;
     authors: Array<{
       name: string;
       nameZh: string | null;
@@ -401,6 +418,8 @@ export function buildJsonExport(
         labs: paper.labs.map((lab) => ({ name: lab.name, institution: lab.institution })),
         readingStatus: paper.readingStatus,
         readAt: paper.readAt ?? null,
+        readingSince: paper.readingSince ?? null,
+        reReads: (paper.reReads ?? []).map((r) => ({ at: r.at, note: r.note ?? null })),
         authors: paper.authors.map((author) => ({
           name: author.name,
           nameZh: author.nameZh ?? null,

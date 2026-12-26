@@ -42,6 +42,7 @@ export interface ReadingUndo {
   paperId: string;
   status: ReadingStatus;
   readAt: string | null;
+  readingSince?: string | null;
 }
 
 export interface LibraryTitle {
