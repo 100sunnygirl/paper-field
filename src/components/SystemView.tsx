@@ -46,6 +46,7 @@ import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
 import { stageMotion, useListMotion, useSection } from "./motion";
 import { startTask } from "../tasks";
+import { ScrollArea } from "./ScrollArea";
 import { TaskView, useRunningTask } from "./TaskProgress";
 import { useDelayedFlag } from "./useDelayedFlag";
 import { Button, Dialog, Field, Icon, SlowNote } from "./ui";
@@ -206,7 +207,7 @@ export function SystemView() {
   const [query, setQuery] = useState("");
   const [activeCard, setActiveCard] = useState<SystemCardId>("llm");
   const [focusedCard, setFocusedCard] = useState<SystemCardId | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLElement | null>(null);
 
   const visibleCards = SYSTEM_CARDS.filter((card) => settingsCardMatches(card, query));
   const show = (id: SystemCardId) => visibleCards.some((card) => card.id === id);
@@ -302,7 +303,7 @@ export function SystemView() {
 
   return (
     <section ref={stageMotion} className="ef-read" id="stage" aria-labelledby="system-title">
-      <div className="ef-system" ref={scrollRef}>
+      <ScrollArea className="ef-system" rootClassName="ef-system-scroll" ref={scrollRef}>
         <div className="ef-system-inner">
           <div className="ef-system-head">
             <h1 id="system-title">设置</h1>
@@ -378,7 +379,7 @@ export function SystemView() {
             </div>
           </div>
         </div>
-      </div>
+      </ScrollArea>
 
       {/* 离开守卫三选：保存修改 / 放弃修改 / 留在此页；Esc 与遮罩等同「留在此页」。 */}
       <Dialog
@@ -2562,7 +2563,7 @@ function UpdateBlock({ focused }: { focused: boolean }) {
           {info.notes ? (
             <div className="ef-update-notes">
               <b>版本说明</b>
-              <pre>{info.notes}</pre>
+              <ScrollArea as="pre" lane="list">{info.notes}</ScrollArea>
             </div>
           ) : null}
           <div className="ef-ai-buttons">

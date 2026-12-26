@@ -30,6 +30,7 @@ import { cancelTask } from "../tasks";
 import { ImportTarget } from "./ImportTarget";
 import { useListMotion, useRoomResize, useSection } from "./motion";
 import { SaveMark } from "./SaveMark";
+import { ScrollArea } from "./ScrollArea";
 import { LineSkeleton } from "./Skeleton";
 import { TaskProgress, useTasks } from "./TaskProgress";
 import { useDelayedFlag } from "./useDelayedFlag";
@@ -78,7 +79,7 @@ const DOMAIN_TEMPLATES: Array<{ id: string; name: string; summary: string }> = [
 ];
 
 export function PaperDialog() {
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLElement>(null);
   useListMotion(listRef);
   const section = useSection();
   const dialog = useField((s) => s.dialog);
@@ -525,7 +526,7 @@ export function PaperDialog() {
               </span>
             </div>
           ) : null}
-          <ul ref={listRef} className="ef-import-list">
+          <ScrollArea as="ul" ref={listRef} lane="list" className="ef-import-list">
             {multiDir
               ? groupEntries.map(([dir, groupItems]) => (
                   <Fragment key={dir}>
@@ -558,7 +559,7 @@ export function PaperDialog() {
                   </Fragment>
                 ))
               : items.map(renderItem)}
-          </ul>
+          </ScrollArea>
           {/* 提交前预检：官方 API 在启用链里时，把页数与额度算在明处（可算的部分）。 */}
           {fresh.length ? <ImportPreflight files={fresh.length} settings={mineru} /> : null}
         </>
@@ -1808,7 +1809,7 @@ export function CompareNotesDialog() {
       ) : !papers ? (
         <LineSkeleton rows={Math.min(ids.length + 1, 6)} shown={slow} />
       ) : (
-        <div className="ef-compare-wrap">
+        <ScrollArea axis="both" lane="list" className="ef-compare-wrap">
           <table className="ef-compare-table">
             <thead>
               <tr>
@@ -1865,7 +1866,7 @@ export function CompareNotesDialog() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollArea>
       )}
     </Dialog>
   );
@@ -2055,7 +2056,7 @@ export function ConfirmRetryFailedDialog() {
           <p>
             将影响 <strong>{targets.length}</strong> 篇（解析失败 {failedCount} 篇 · 尚未提交 {pendingCount} 篇），覆盖全部领域
           </p>
-          <ul className="ef-retry-list">
+          <ScrollArea as="ul" lane="list" className="ef-retry-list" rootClassName="ef-retry-scroll">
             {targets.map((row) => (
               <li key={row.id}>
                 <em className={row.failed ? "is-failed" : "is-pending"}>{row.failed ? "失败" : "尚未提交"}</em>
@@ -2063,7 +2064,7 @@ export function ConfirmRetryFailedDialog() {
                 <span className="mono">{row.domain.code || row.domain.name}</span>
               </li>
             ))}
-          </ul>
+          </ScrollArea>
         </>
       )}
     </Dialog>
@@ -2161,7 +2162,7 @@ export function ConfirmNotesDialog() {
         </>
       }
     >
-      <ul className="ef-confirm-list">
+      <ScrollArea as="ul" lane="list" className="ef-confirm-list">
         {rows.map((row) => (
           <li key={row.key} className={row.userEdited ? "is-manual" : ""}>
             <label>
@@ -2174,7 +2175,7 @@ export function ConfirmNotesDialog() {
             </label>
           </li>
         ))}
-      </ul>
+      </ScrollArea>
       <p className="ef-confirm-hint">
         已勾选 {checked.size} / {rows.length} 块
         <Button type="button" size="sm" variant="text" onClick={() => setChecked(new Set())}>
@@ -2473,7 +2474,7 @@ export function ConfirmMetaDialog() {
     >
       {rows.length ? (
         <>
-          <ul className="ef-confirm-list">
+          <ScrollArea as="ul" lane="list" className="ef-confirm-list">
             {rows.map((row) => (
               <li key={row.key} className="is-manual">
                 <label>
@@ -2483,7 +2484,7 @@ export function ConfirmMetaDialog() {
                 </label>
               </li>
             ))}
-          </ul>
+          </ScrollArea>
           <p className="ef-confirm-hint">
             已勾选 {checked.size} / {rows.length} 项
             <Button type="button" size="sm" variant="text" onClick={() => setChecked(new Set(rows.map((row) => row.key)))}>

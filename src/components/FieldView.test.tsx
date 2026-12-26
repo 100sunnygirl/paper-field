@@ -1556,3 +1556,31 @@ describe("PaperNav · 批量补全空白信息", () => {
     expect(retryFailedMetaJobs).not.toHaveBeenCalled();
   });
 });
+
+describe("PaperNav · ↑↓ 选中的论文滚进列表可视区", () => {
+  it("只有 ↑↓ 会带动列表；直接选中不动，免得盖掉恢复的列表位置", async () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.querySelector("h3")?.textContent ?? "");
+    };
+    try {
+      vi.spyOn(repo, "getPaper").mockResolvedValue(null);
+      useField.setState({
+        mode: "intake",
+        intake: [intakeItem("a", null), intakeItem("b", null), intakeItem("c", null)],
+        selectedPaperId: "a",
+      });
+      render(<PaperNav />);
+      await act(() => useField.getState().selectPaper("c"));
+      expect(scrolled).toEqual([]);
+      await act(() => useField.getState().navigatePapers(-1));
+      expect(scrolled).toEqual(["论文 b"]);
+      expect(useField.getState().revealPaperId).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+      if (original) Element.prototype.scrollIntoView = original;
+      else delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+});

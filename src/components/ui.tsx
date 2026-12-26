@@ -7,6 +7,7 @@ import { dialogEntrance } from "../lib/motion";
 import { menuDownLeft } from "./motion";
 import { LOADING_LONG_MS } from "../lib/wait";
 import { announce, DialogAnnouncer } from "./Announcer";
+import { ScrollArea } from "./ScrollArea";
 import { useDelayedFlag } from "./useDelayedFlag";
 
 export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "link";
@@ -274,20 +275,22 @@ export function Dialog({
         aria-labelledby={titleId}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <header className="ef-dialog-head">
-          <h2 id={titleId}>{title}</h2>
-          <Button
-            type="button"
-            variant="text"
-            className="ef-icon-btn"
-            onClick={() => guardClose()}
-            aria-label="关闭对话框"
-          >
-            <Icon name="close" />
-          </Button>
-        </header>
-        <div className="ef-dialog-body">{children}</div>
-        {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        <ScrollArea className="ef-dialog-view">
+          <header className="ef-dialog-head">
+            <h2 id={titleId}>{title}</h2>
+            <Button
+              type="button"
+              variant="text"
+              className="ef-icon-btn"
+              onClick={() => guardClose()}
+              aria-label="关闭对话框"
+            >
+              <Icon name="close" />
+            </Button>
+          </header>
+          <div className="ef-dialog-body">{children}</div>
+          {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        </ScrollArea>
         <DialogAnnouncer />
       </div>
     </div>,

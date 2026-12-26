@@ -5,6 +5,7 @@ import { READING_STATUS_LABELS, type PaperListItem } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { menuDownCenter, useSection } from "./motion";
+import { ScrollArea } from "./ScrollArea";
 import { useDelayedFlag } from "./useDelayedFlag";
 import { Icon, LoadError } from "./ui";
 
@@ -152,7 +153,7 @@ export function PaperSearch() {
         </div>
       ) : null}
       {scopeOpen && query ? (
-        <div ref={menuDownCenter} className="ef-search-scope" aria-label="跨领域搜索结果" aria-busy={scopeSearching || undefined}>
+        <ScrollArea rootRef={menuDownCenter} className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="跨领域搜索结果" aria-busy={scopeSearching || undefined}>
           <div className="ef-search-scope-head">
             <span>
               {scopeResults ? `全部领域共匹配 ${scopeResults.length} 篇` : "全部领域"}
@@ -184,7 +185,7 @@ export function PaperSearch() {
           ) : (
             <p className="ef-search-scope-tip">没有匹配的论文</p>
           )}
-        </div>
+        </ScrollArea>
       ) : null}
     </div>
   );
