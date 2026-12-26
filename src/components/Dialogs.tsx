@@ -1874,6 +1874,7 @@ export function ExportCheckedDialog() {
           disabled={busy}
         >
           <option value="merged">单文件 Markdown</option>
+          <option value="json">结构化 JSON</option>
           <option value="bibtex">BibTeX</option>
           <option value="folders">Markdown 文件夹</option>
         </select>

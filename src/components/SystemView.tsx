@@ -41,6 +41,7 @@ import { formatDate, isTauri, modLabel, pad2, uid } from "../lib/util";
 import { useField } from "../store";
 import { LogPanel } from "./LogPanel";
 import { DomainTrashCard } from "./DomainTrashCard";
+import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
 import { Button, Dialog, Field, Icon } from "./ui";
@@ -137,7 +138,7 @@ const SYSTEM_CARDS = [
     title: "密钥与令牌",
     keywords: ["密钥", "Key", "Token", "令牌", "清除", "钥匙串", "机密"],
   },
-  { id: "export", title: "数据导出", keywords: ["导出", "Markdown", "分享", "md"] },
+  { id: "export", title: "数据导出", keywords: ["导出", "Markdown", "JSON", "BibTeX", "分享", "md", "json", "bib"] },
   { id: "backup", title: "备份与恢复", keywords: ["备份", "恢复", "zip", "原数据", "文库"] },
   { id: "domain-trash", title: "领域回收站", keywords: ["回收站", "领域", "恢复", "删除", "误删", "快照"] },
   { id: "shortcuts", title: "快捷键", keywords: ["快捷键", "键盘", "⌘", "shortcut"] },
@@ -532,6 +533,7 @@ type ExportScopeId = (typeof EXPORT_SCOPES)[number]["id"];
 const EXPORT_FORMATS = [
   { id: "folders", label: "Markdown 文件夹" },
   { id: "merged", label: "单文件 Markdown" },
+  { id: "json", label: "结构化 JSON" },
   { id: "bibtex", label: "BibTeX" },
 ] as const;
 
@@ -934,6 +936,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
           </Button>
         </div>
       ) : null}
+      <PremigrateList />
       <PreRestoreList />
       <DomainTrashCard />
     </article>

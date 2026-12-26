@@ -25,8 +25,44 @@ import { Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
 import { Toasts } from "./components/Toasts";
 import { MigrationNotices } from "./components/MigrationNotices";
+import { PremigrateList } from "./components/PremigrateList";
 import { RestoreNotice } from "./components/RestoreNotice";
+import { Button } from "./components/ui";
+import { revealAppDataDir } from "./lib/premigrate";
 import { useField } from "./store";
+
+function StorageSelfRescue({ error }: { error: string }) {
+  const [actionError, setActionError] = useState("");
+  const desktop = isTauri();
+
+  return (
+    <div className="empty" style={{ padding: 48, maxWidth: 760, margin: "0 auto", textAlign: "left" }}>
+      <RestoreNotice />
+      <MigrationNotices />
+      <h2>存储无法打开</h2>
+      <p>{error}</p>
+      {desktop ? (
+        <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <Button
+              type="button"
+              onClick={() => {
+                setActionError("");
+                void revealAppDataDir().catch((err) => {
+                  setActionError(err instanceof Error ? err.message : String(err));
+                });
+              }}
+            >
+              打开应用数据目录
+            </Button>
+          </div>
+          {actionError ? <p role="status">操作失败：{actionError}</p> : null}
+          <PremigrateList allowDelete={false} heading="可回滚的升级前数据库快照" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function typingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -240,14 +276,7 @@ export default function App() {
   }
 
   if (error) {
-    return (
-      <div className="empty" style={{ padding: 48 }}>
-        <RestoreNotice />
-        <MigrationNotices />
-        <h2>存储无法打开</h2>
-        <p>{error}</p>
-      </div>
-    );
+    return <StorageSelfRescue error={error} />;
   }
 
   const shellClass = [

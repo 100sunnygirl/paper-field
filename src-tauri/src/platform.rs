@@ -121,6 +121,40 @@ pub(crate) fn reveal_pre_restore(app: AppHandle) -> Result<(), String> {
         .map_err(|e| format!("无法打开原数据目录：{e}"))
 }
 
+/// 在文件管理器中打开当前应用的数据配置目录（路径仅由 Rust 解析，不接受前端传入）。
+#[tauri::command]
+pub(crate) fn reveal_app_data_dir(app: AppHandle) -> Result<String, String> {
+    let dir = crate::app_config_dir(&app)?;
+    let target = dir.join("paper-field.db");
+    if target.exists() {
+        app.opener()
+            .reveal_item_in_dir(&target)
+            .map_err(|e| format!("无法打开应用数据目录：{e}"))?;
+    } else {
+        app.opener()
+            .open_path(dir.to_string_lossy(), None::<&str>)
+            .map_err(|e| format!("无法打开应用数据目录：{e}"))?;
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// 在文件管理器中定位指定的迁移前快照（文件名必须通过白名单格式校验，且位于应用数据目录下）。
+#[tauri::command]
+pub(crate) fn reveal_premigrate_backup(app: AppHandle, name: String) -> Result<(), String> {
+    if crate::backup::parse_premigrate_name(&name).is_none() {
+        return Err("不是有效的迁移前快照名称".into());
+    }
+    let dir = crate::app_config_dir(&app)?;
+    let target = dir.join(&name);
+    let meta = std::fs::symlink_metadata(&target).map_err(|_| "快照文件不存在".to_string())?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err("快照文件无效".into());
+    }
+    app.opener()
+        .reveal_item_in_dir(&target)
+        .map_err(|e| format!("无法在文件管理器中显示快照：{e}"))
+}
+
 fn pre_restore_dir(config_dir: &Path, pre: &str) -> Option<std::path::PathBuf> {
     let path = Path::new(pre);
     let name = path.file_name()?.to_str()?;
