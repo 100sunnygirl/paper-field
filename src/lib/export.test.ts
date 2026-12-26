@@ -4,10 +4,13 @@ import {
   browserMultiExportFilename,
   buildBibtexExport,
   buildDomainExport,
+  buildJsonExport,
   buildMergedMarkdownExport,
   DEFAULT_EXPORT_CONTENT,
   paperBibtex,
+  type PaperFieldJsonExport,
 } from "./export";
+import { SCHEMA_VERSION } from "./schema";
 import type { Domain, PaperDetail } from "./types";
 
 function makeDomain(overrides: Partial<Domain> = {}): Domain {
@@ -364,5 +367,78 @@ describe("导出 markdown 不让元数据注入结构（SEC-013）", () => {
     expect(readme.split("\n")[0]).toBe("# 多模态 # x / MM-01");
     expect(readme).toContain("\\<b\\>s\\</b\\>");
     expect(readme).toContain("1. [A\\](evil) \\[B](./");
+  });
+});
+
+describe("结构化 JSON 导出", () => {
+  const now = new Date(2026, 11, 19, 12, 0, 0);
+
+  it("文本原样写出、不做 Markdown 转义；PDF 只留库内文件名，不泄露本机路径", () => {
+    const rawTitle = "A_B *Title* with <tag> & $O(n^2)$";
+    const rawNote = "笔记含 `code <T>` 与 [link](https://example.com)";
+    const p = makePaper({
+      title: rawTitle,
+      pdfPath: "/Users/alice/Library/Application Support/com.paperfield.notes/library/1700-paper.pdf",
+      parsedMarkdown: "# Raw Fulltext",
+      notes: {
+        ...makePaper().notes,
+        summary: { ...makePaper().notes.summary, content: rawNote, source: "manual", userEdited: true },
+      },
+    });
+    const files = buildJsonExport([{ domain: makeDomain(), papers: [p] }], now, {
+      notes: true,
+      abstract: true,
+      parsedText: true,
+    });
+    expect(files).toHaveLength(1);
+    expect(files[0]!.relativePath).toBe("paper-field-export-20261219-120000.json");
+
+    const parsed = JSON.parse(files[0]!.content) as PaperFieldJsonExport;
+    expect(parsed.format).toBe("paper-field-library");
+    expect(parsed.formatVersion).toBe(1);
+    expect(parsed.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(parsed.domains.map((d) => d.code)).toEqual(["MM-01"]);
+
+    const out = parsed.papers[0]!;
+    expect(out.title).toBe(rawTitle);
+    expect(out.notes?.summary).toEqual({ content: rawNote, source: "manual", userEdited: true, revisedAt: null });
+    expect(out.pdfFile).toBe("1700-paper.pdf");
+    expect(files[0]!.content).not.toContain("alice");
+    expect(out.readingStatus).toBe("read");
+    expect(out.readAt).toBe("2024-01-02T00:00:00.000Z");
+    expect(out.authors[0]).toMatchObject({ name: "Haotian Liu", affiliation: "UW-Madison", isCorresponding: true });
+    expect(out.parsedMarkdown).toBe("# Raw Fulltext");
+  });
+
+  it("遵守内容勾选：关掉笔记、摘要与全文时不输出这些字段", () => {
+    const files = buildJsonExport(
+      [{ domain: makeDomain(), papers: [makePaper({ parsedMarkdown: "secret text" })] }],
+      now,
+      { notes: false, abstract: false, parsedText: false },
+    );
+    const out = (JSON.parse(files[0]!.content) as PaperFieldJsonExport).papers[0]!;
+    expect(out.notes).toBeUndefined();
+    expect(out.abstract).toBeUndefined();
+    expect(out.parsedMarkdown).toBeUndefined();
+    expect(files[0]!.content).not.toContain("secret text");
+  });
+
+  it("跨领域导出时每个领域只列一次", () => {
+    const other = makeDomain({ id: "domain-2", name: "指令对齐", code: "IA-02" });
+    const files = buildJsonExport(
+      [
+        { domain: makeDomain(), papers: [makePaper(), makePaper({ id: "p-2" })] },
+        { domain: other, papers: [makePaper({ id: "p-3", domainId: "domain-2" })] },
+        { domain: makeDomain({ id: "domain-3" }), papers: [] },
+      ],
+      now,
+    );
+    const parsed = JSON.parse(files[0]!.content) as PaperFieldJsonExport;
+    expect(parsed.domains.map((d) => d.id)).toEqual(["domain-1", "domain-2"]);
+    expect(parsed.papers.map((p) => [p.id, p.domainCode])).toEqual([
+      ["paper-0001", "MM-01"],
+      ["p-2", "MM-01"],
+      ["p-3", "IA-02"],
+    ]);
   });
 });

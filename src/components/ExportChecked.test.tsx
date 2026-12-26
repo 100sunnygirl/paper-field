@@ -43,6 +43,23 @@ describe("ExportCheckedDialog · 批量勾选导出", () => {
     });
   });
 
+  it("切到结构化 JSON：保留内容选择，导出带 json 格式", async () => {
+    const exportPapers = vi.fn(async () => undefined);
+    useField.setState({ dialog: "export-checked", dialogPaperIds: ["a"], exportPapers });
+    render(<ExportCheckedDialog />);
+    fireEvent.change(screen.getByLabelText("导出格式"), { target: { value: "json" } });
+    expect(screen.getByLabelText("摘要")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => {
+      expect(exportPapers).toHaveBeenCalledWith({
+        scope: "checked",
+        format: "json",
+        include: { notes: true, abstract: true, parsedText: false },
+      });
+    });
+  });
+
   it("没有勾选时对话框不打开", () => {
     useField.setState({ dialog: "export-checked", dialogPaperIds: [] });
     const { container } = render(<ExportCheckedDialog />);

@@ -1893,6 +1893,7 @@ export function ExportCheckedDialog() {
           disabled={busy}
         >
           <option value="merged">合并 Markdown（单文件，含所选内容）</option>
+          <option value="json">结构化 JSON（无损完整数据，便于外部工具读取）</option>
           <option value="bibtex">BibTeX 书目（仅著录信息）</option>
           <option value="folders">按领域分文件夹（每篇一个 Markdown）</option>
         </select>
