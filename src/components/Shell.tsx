@@ -66,8 +66,8 @@ export function Rail({ mode }: { mode: AppMode }) {
 }
 
 /**
- * 顶栏只放品牌。搜索与「添加论文」都作用于论文列表，放在列表栏里（PaperSearch /
- * PaperNav 底部），不在顶栏悬空。
+ * 品牌格：导航轨顶端的一格（窄屏是一条顶栏）。搜索与「添加论文」都作用于论文列表，
+ * 放在列表栏里（PaperSearch / PaperNav 底部）。
  */
 export function Dock() {
   return (

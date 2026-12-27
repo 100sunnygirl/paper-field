@@ -880,6 +880,9 @@ describe("PaperNav · 入库组合筛选（领域/日期/解析源）", () => {
     rerender(<PaperNav />);
     expect(useField.getState().intakeView).toEqual({ domainId: null, period: "all", provider: "" });
     expect(document.querySelectorAll(".ef-row")).toHaveLength(3);
+    // 没有条件时按钮不在；焦点留在筛选区，不掉回页面开头。
+    expect(screen.queryByRole("button", { name: "清空条件" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("按领域筛选入库"));
   });
 
   it("解析源下拉含「未记录来源」并可筛选", () => {

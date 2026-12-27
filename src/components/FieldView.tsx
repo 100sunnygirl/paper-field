@@ -911,11 +911,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           ) : null}
           {/* 入库漏斗：今日导入 / 解析中 / 排队 / 待读 / 失败，计数可点即筛选；
               全库待处理 vs 当前命中并排可见（搜索与分组筛选都会改写「当前命中」）。 */}
-          <div
-            className="ef-intake-funnel"
-            aria-label="入库漏斗统计"
-            style={{ "--pf-count-ch": `${Math.max(2, String(intake.length).length)}ch` } as CSSProperties}
-          >
+          <div className="ef-intake-funnel" aria-label="入库漏斗统计">
             <span>
               今日导入 <b className="mono">{todayImportedCount}</b>
             </span>
@@ -930,7 +926,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </button>
             <button
               type="button"
-              className="ef-funnel-error"
+              className={failedParseCount ? "ef-funnel-error" : undefined}
               onClick={() => setIntakeStage("error")}
               title="只看解析失败的论文"
             >
@@ -1317,17 +1313,23 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               {intake.some((p) => !p.mineruProvider) ? <option value="__none__">未记录来源</option> : null}
             </select>
           </label>
-          <div className="ef-tool-actions">
-            <Button
-              type="button"
-              size="sm"
-              variant="text"
-              title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
-              onClick={() => setIntakeView(DEFAULT_INTAKE_VIEW)}
-            >
-              清空条件
-            </Button>
-          </div>
+          {intakeView.domainId || intakeView.period !== "all" || intakeView.provider ? (
+            <div className="ef-tool-actions">
+              <Button
+                type="button"
+                size="sm"
+                variant="text"
+                title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
+                onClick={(e) => {
+                  // 清空后这个按钮随即消失：焦点先交给第一个下拉，键盘操作不断线。
+                  e.currentTarget.closest(".ef-archive-tools")?.querySelector("select")?.focus();
+                  setIntakeView(DEFAULT_INTAKE_VIEW);
+                }}
+              >
+                清空条件
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
