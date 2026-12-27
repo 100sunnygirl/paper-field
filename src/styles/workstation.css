@@ -63,7 +63,7 @@
   --pf-accent-amber: #8a6512;
 
   /* ---- Type ---- */
-  --pf-font-ui: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --pf-font-ui: Inter, "Inter Fallback", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   /* tag 状态与徽标 / caption 元信息 / ui 控件与面板正文 / title 条目标题 /
      h2 区块与对话框标题 / h1 页面标题 / display 论文主标题。 */
@@ -802,6 +802,9 @@ kbd {
   font-size: var(--pf-fs-ui);
 }
 .ef-search input::placeholder { color: var(--pf-muted); }
+/* 右端一格：快捷键提示定宽，清空按钮叠在它的位置上。 */
+.ef-search-end { display: inline-grid; align-items: center; justify-items: end; flex: none; }
+.ef-search-end > * { grid-area: 1 / 1; }
 .ef-search-clear {
   display: inline-flex;
   align-items: center;
@@ -1116,6 +1119,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
+/* 每个数按本领域总篇数的位数留宽：标一篇已读不推动旁边。 */
+.ef-progress-segments b { display: inline-block; min-width: var(--pf-count-ch); font-weight: inherit; font-variant-numeric: tabular-nums; }
 /* 与论文行的状态标签同一组颜色。 */
 .ef-progress-segments span[class]::before {
   content: "";
@@ -1275,6 +1280,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-bottom: var(--pf-space-1);
 }
 .ef-row-status {
+  /* 三种状态同宽（按带对勾的「已读」算，含内边距与描边）：标已读时标题不变窄。 */
+  min-width: calc(2em + 12px + var(--pf-space-1) + 14px);
+  justify-content: center;
   display: inline-flex;
   gap: var(--pf-space-1);
   align-items: center;
@@ -1317,6 +1325,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   min-width: 0;
 }
+/* 草稿标记挤进同一行：作者与出处让出宽度，行高不变。 */
+.ef-row-meta.has-draft span { white-space: nowrap; }
+.ef-row-meta.has-draft span:first-child { overflow: hidden; text-overflow: ellipsis; }
 /* 批量选择：列表头工具栏（全选 / 计数 / 删除 / 退出）与行首复选方块。
    is-batch 允许换行：窄屏导航列 272px 时四个控件一行放不下。 */
 .ef-list-head.is-batch { flex-wrap: wrap; gap: var(--pf-space-2) var(--pf-space-2); }
@@ -2453,7 +2464,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-bottom: 0;
 }
 /* 「保存本篇全部」：有草稿时出现在阅读笔记标题行右端的统一出口。 */
-.ef-notes-heading .ef-save-all { flex: none; }
+/* 上下负外边距：按钮比标题行高，出现时不把下面推开。 */
+.ef-notes-heading .ef-save-all { flex: none; margin-block: calc(-1 * var(--pf-space-2)); }
 /* Esc 收起编辑器后的常驻提示：草稿还在，块头可见。 */
 .ef-note-draft-chip {
   padding: 0 var(--pf-space-2);
@@ -2484,6 +2496,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-note-fold .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-t-section); }
 .ef-note-fold:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 .ef-note-fold[aria-expanded="false"] .ef-ico { transform: rotate(-90deg); }
+/* 编辑中隐去的折叠开关：只留位置。 */
+.ef-note-fold.is-placeholder { visibility: hidden; }
 /* 空块没有内容可折叠，不摆箭头。 */
 .ef-note.is-empty .ef-note-fold[aria-expanded="true"] { visibility: hidden; }
 .ef-note-collapsed-hint {
@@ -4034,6 +4048,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-status > span:first-child { padding-left: 0; }
 .ef-status > span + span:not(.right) { background: linear-gradient(var(--pf-line-strong), var(--pf-line-strong)) left center / 1px 12px no-repeat; }
 .ef-status b {
+  display: inline-block;
+  text-align: right;
   color: var(--pf-ink);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -5352,7 +5368,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border: 1px solid var(--pf-control-border);
   border-radius: var(--pf-radius);
 }
-.ef-log-count { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
+.ef-log-count { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .ef-log-toolbar {
   display: flex;
   align-items: center;
@@ -5918,7 +5934,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: nowrap;
   font-size: var(--pf-fs-caption);
 }
-.ef-queue-meta { color: var(--pf-muted); white-space: nowrap; }
+/* 「下一篇」比「排队」多一个字：按长的留宽，换位时标题不变宽。 */
+.ef-queue-meta { min-width: calc(6em + 3ch); text-align: right; color: var(--pf-muted); white-space: nowrap; }
 .ef-queue-row.is-next .ef-queue-meta { color: var(--pf-ink); }
 /* 调序控件：置顶 / 上移 / 下移，只在同批排队 ≥ 2 篇时出现；text 按钮缩到行高内。 */
 .ef-queue-move { display: inline-flex; align-items: center; gap: var(--pf-space-1); }
@@ -6677,8 +6694,9 @@ html[data-receded] body { background: var(--pf-canvas); }
   color: var(--pf-ink);
 }
 .ef-ft-search input:focus { outline: none; box-shadow: none; }
-.ef-ft-search-count { flex: none; font-size: var(--pf-fs-tag); color: var(--pf-muted); white-space: nowrap; }
-.ef-ft-search > button {
+.ef-ft-search-count { flex: none; min-width: 7em; text-align: right; font-size: var(--pf-fs-tag); color: var(--pf-muted); white-space: nowrap; }
+.ef-ft-search-hits { display: inline-flex; align-items: center; gap: var(--pf-space-2); flex: none; }
+.ef-ft-search-hits > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6690,9 +6708,9 @@ html[data-receded] body { background: var(--pf-canvas); }
   border-radius: var(--pf-radius);
   transition: background-color var(--pf-motion), color var(--pf-motion);
 }
-.ef-ft-search > button .ef-ico { width: 12px; height: 12px; }
-.ef-ft-search > button:hover:not(:disabled) { background: var(--pf-hover-flat); color: var(--pf-ink); }
-.ef-ft-search > button:disabled { opacity: 0.35; cursor: default; }
+.ef-ft-search-hits > button .ef-ico { width: 12px; height: 12px; }
+.ef-ft-search-hits > button:hover:not(:disabled) { background: var(--pf-hover-flat); color: var(--pf-ink); }
+.ef-ft-search-hits > button:disabled { opacity: 0.35; cursor: default; }
 mark.ef-ft-hit {
   background: #fbeeb4;
   color: var(--pf-ink);
@@ -6799,6 +6817,8 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 }
 .ef-focus-pager .ef-btn { min-height: 32px; padding: 0 var(--pf-space-3); }
 .ef-focus-pager .ef-ico { width: 16px; height: 16px; }
+/* 「标已读」与「已读」同宽：点完翻页按钮还在原处。 */
+.ef-focus-pager .ef-focus-pager-read { min-width: calc(3em + 16px + var(--pf-space-2) + 2 * var(--pf-space-3) + 2px); }
 .ef-focus-pager-pos {
   flex: none;
   min-width: 44px;

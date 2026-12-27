@@ -89,7 +89,7 @@ export function PaperRow({
           {READING_STATUS_LABELS[paper.readingStatus]}
         </span>
       </div>
-      <div className="ef-row-meta">
+      <div className={`ef-row-meta${hasDraft ? " has-draft" : ""}`}>
         <span>
           {[paper.firstAuthor || "作者待补充", [paper.venue, paper.year].filter(Boolean).join(" ")]
             .filter(Boolean)

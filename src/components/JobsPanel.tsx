@@ -955,42 +955,40 @@ function QueueList({
                 </span>
                 {movable ? (
                   <span className="ef-queue-move">
-                    {position > 0 ? (
-                      <>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="text"
-                          aria-label={`置顶到下一篇：${item.title}`}
-                          title="置顶到下一篇（本批先解析它）"
-                          onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
-                        >
-                          置顶
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="text"
-                          aria-label={`上移一位：${item.title}`}
-                          title="上移一位"
-                          onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
-                        >
-                          <Icon name="up" />
-                        </Button>
-                      </>
-                    ) : null}
-                    {position < batchPending - 1 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="text"
-                        aria-label={`下移一位：${item.title}`}
-                        title="下移一位"
-                        onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
-                      >
-                        <Icon name="down" />
-                      </Button>
-                    ) : null}
+                    {/* 三个按钮在首尾行也占着位置（停用）：连着点上移 / 下移时，指针底下一直是同一个按钮。 */}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="text"
+                      aria-label={`置顶到下一篇：${item.title}`}
+                      title="置顶到下一篇（本批先解析它）"
+                      disabled={position === 0}
+                      onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
+                    >
+                      置顶
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="text"
+                      aria-label={`上移一位：${item.title}`}
+                      title="上移一位"
+                      disabled={position === 0}
+                      onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
+                    >
+                      <Icon name="up" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="text"
+                      aria-label={`下移一位：${item.title}`}
+                      title="下移一位"
+                      disabled={position >= batchPending - 1}
+                      onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
+                    >
+                      <Icon name="down" />
+                    </Button>
                   </span>
                 ) : null}
                 {item.kind === "mineru" ? (

@@ -107,18 +107,21 @@ export function DomainMenu() {
                     {item.code}
                     {stat ? ` · 已读 ${read} / ${total}` : ""}
                   </span>
-                  {stat && total ? (
-                    <span className="ef-domain-menu-bar" aria-hidden="true">
-                      <i
-                        style={{
-                          width: `${fill}%`,
-                          ...(domainAccentVar(item.accent)
-                            ? { background: domainAccentVar(item.accent)! }
-                            : {}),
-                        }}
-                      />
-                    </span>
-                  ) : null}
+                  {/* 进度条的位置一直在：统计晚到时各行不长高。 */}
+                  <span
+                    className="ef-domain-menu-bar"
+                    style={stat && total ? undefined : { visibility: "hidden" }}
+                    aria-hidden="true"
+                  >
+                    <i
+                      style={{
+                        width: `${fill}%`,
+                        ...(domainAccentVar(item.accent)
+                          ? { background: domainAccentVar(item.accent)! }
+                          : {}),
+                      }}
+                    />
+                  </span>
                 </span>
                 {index < 9 ? <kbd>{shortcut(String(index + 1))}</kbd> : null}
               </button>
