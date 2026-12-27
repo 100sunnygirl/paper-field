@@ -3,6 +3,7 @@ import { latestAiWrite, noteVersions, type AiWriteRecord, type NoteVersion } fro
 import { BIBLIO_PROVIDER_LABELS, META_FIELD_LABELS, NOTE_DISPLAY_ORDER, NOTE_LABELS, type NoteKind } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { useField } from "../store";
+import { ScrollArea } from "./ScrollArea";
 import { Button, Dialog, Icon } from "./ui";
 
 /** diff 行里旧值 / 新值的显示上限：够认出内容即可，整段对照在正文里看。 */
@@ -76,8 +77,8 @@ export function AiDiffDialog() {
             关闭
           </Button>
           {record ? (
-            <Button busy={busy} type="button" variant="danger" disabled={busy} onClick={() => void undo()}>
-              {busy ? "撤销中…" : "撤销本次 AI 写入"}
+            <Button type="button" variant="danger" busy={busy} onClick={() => void undo()}>
+              撤销本次 AI 写入
             </Button>
           ) : null}
         </>
@@ -202,8 +203,8 @@ export function MetaPreviewDialog() {
           <Button type="button" onClick={dismissMetaPreview}>
             不写入
           </Button>
-          <Button busy={busy} type="button" variant="primary" disabled={busy || !metaPreview.changes.length} onClick={() => void apply()}>
-            {busy ? "写入中…" : `写入 ${metaPreview.changes.length} 项`}
+          <Button type="button" variant="primary" busy={busy} disabled={!metaPreview.changes.length} onClick={() => void apply()}>
+            {`写入 ${metaPreview.changes.length} 项`}
           </Button>
         </>
       }
@@ -291,16 +292,16 @@ export function NotePreviewDialog() {
             全部放弃
           </Button>
           <Button
-            busy={busy}
             type="button"
             variant="primary"
-            disabled={busy || !checked.size}
+            busy={busy}
+            disabled={!checked.size}
             onClick={() => {
               setBusy(true);
               void applyNotePreview([...checked]).finally(() => setBusy(false));
             }}
           >
-            {busy ? "写入中…" : `采纳 ${checked.size} 块`}
+            {`采纳 ${checked.size} 块`}
           </Button>
         </>
       }
@@ -309,7 +310,7 @@ export function NotePreviewDialog() {
         《{notePreview.paperTitle}》
       </p>
       {hasDraftDiff ? (
-        <ul className="ef-confirm-list ef-draft-list">
+        <ScrollArea as="ul" lane="list" className="ef-confirm-list ef-draft-list">
           {notePreview.kinds.map((kind) => {
             const change = notePreview.changes.find((item) => item.kind === kind);
             const current = drafts[paperId]?.[kind] ?? notePreview.before[kind]?.content ?? "";
@@ -350,7 +351,7 @@ export function NotePreviewDialog() {
               </li>
             );
           })}
-        </ul>
+        </ScrollArea>
       ) : (
         <p>没有变化</p>
       )}

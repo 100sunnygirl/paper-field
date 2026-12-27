@@ -15,11 +15,16 @@ import {
   type NoticeAction,
 } from "../notices";
 import { useField } from "../store";
+import { useListMotion } from "./motion";
+import { dismissTask, type Task } from "../tasks";
+import { announce } from "./Announcer";
+import { TaskView, useTasks } from "./TaskProgress";
 import { useModalOpen, useTopLayer } from "./Toasts";
 import { Button, Icon } from "./ui";
 
 /** 屏幕上最多同时显示几张（窄屏只露最新一张），其余在作业面板的列表里。 */
 const CARD_LIMIT = 3;
+const STACK_MOTION = { stack: "bottom" } as const;
 const NARROW = "(max-width: 700px)";
 
 function subscribeNarrow(listener: () => void): () => void {
@@ -99,16 +104,79 @@ function NoticeActions({ notice }: { notice: Notice }) {
   );
 }
 
+const SETTINGS_TASKS = new Set<Task["kind"]>(["backup", "restore", "update"]);
+
+/** 进度卡：操作进行时是进度，结束后原地变成结果；整张结果卡点开就去看。 */
+function TaskCard({ task, returnFocus }: { task: Task; returnFocus: () => void }) {
+  const { result } = task;
+  const spoken = result ? result.text : "";
+  useEffect(() => {
+    if (spoken) announce(spoken);
+  }, [spoken]);
+  if (!result) {
+    return (
+      <article className="ef-notice is-task" aria-label={task.title}>
+        <TaskView task={task} />
+      </article>
+    );
+  }
+  const close = () => {
+    dismissTask(task.id);
+    returnFocus();
+  };
+  return (
+    <article
+      className={`ef-notice is-task is-${result.tone}`}
+      aria-label={result.text}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        close();
+      }}
+    >
+      <header>
+        <strong>{result.text}</strong>
+        <Button type="button" variant="text" className="ef-icon-btn" aria-label={`关闭通知：${result.text}`} onClick={close}>
+          <Icon name="close" />
+        </Button>
+      </header>
+      {result.action ? (
+        <span className="ef-notice-actions">
+          <Button
+            type="button"
+            size="sm"
+            className="ef-task-open"
+            onClick={() => {
+              dismissTask(task.id);
+              result.action!.run();
+            }}
+          >
+            {result.action.label}
+          </Button>
+        </span>
+      ) : null}
+    </article>
+  );
+}
+
 /**
  * 通知卡片：右下角、状态条之上，每页都在；不自动消失，直到打开、处理或关闭。
  * 作业面板开着时不重复弹（面板顶部就是同一份列表）；模态对话框开着时等它关掉再出现。
  */
 export function NoticeCards() {
   const notices = useNotices();
+  const tasks = useTasks();
+  const onSettings = useField((s) => s.mode === "system");
   const jobsOpen = useField((s) => s.jobsOpen);
   const setJobsOpen = useField((s) => s.setJobsOpen);
   const pending = notices.filter((item) => item.onScreen);
-  const modalOpen = useModalOpen(pending.length > 0);
+  // 备份、恢复、更新的进度在设置页里已经显示着；离开设置页才到这里来。
+  const running = tasks.filter(
+    (task) => task.shown && (task.result || !(onSettings && SETTINGS_TASKS.has(task.kind))),
+  );
+  // 任务一开始就看有没有对话框，不等到 300ms 露面时：否则卡片会在对话框后面闪一下。
+  const modalOpen = useModalOpen(pending.length > 0 || tasks.length > 0);
+  const taskCards = modalOpen ? [] : running;
   const limit = useCardLimit();
   const cards = jobsOpen || modalOpen ? [] : pending.slice(0, limit);
   const more = cards.length ? pending.length - cards.length : 0;
@@ -117,16 +185,17 @@ export function NoticeCards() {
   /** 焦点进卡片之前在哪：关掉后还回去。 */
   const returnTo = useRef<HTMLElement | null>(null);
   useTopLayer(hostRef);
+  useListMotion(hostRef, STACK_MOTION);
 
   // 播报区常驻，只换文字；每条到达时念一次。启动时已经在屏幕上的不重念。
-  const [announce, setAnnounce] = useState("");
+  const [arrival, setArrival] = useState("");
   const newestId = notices[0]?.id ?? null;
   const announced = useRef(newestId);
   const announceNewest = useEffectEvent(() => {
     const newest = notices[0];
     if (!newest || newest.id === announced.current) return;
     announced.current = newest.id;
-    if (newest.onScreen) setAnnounce(`${newest.title}。${newest.body}`);
+    if (newest.onScreen) setArrival(`${newest.title}。${newest.body}`);
   });
   useEffect(() => {
     announceNewest();
@@ -146,14 +215,14 @@ export function NoticeCards() {
   return (
     <>
       <p className="sr-only" role="status">
-        {announce}
+        {arrival}
       </p>
       <div
         ref={hostRef}
         className="ef-notices"
         role="region"
         aria-label="通知"
-        hidden={cards.length === 0}
+        hidden={cards.length === 0 && taskCards.length === 0}
         onFocusCapture={(event) => {
           const from = event.relatedTarget;
           if (from instanceof HTMLElement && !event.currentTarget.contains(from)) returnTo.current = from;
@@ -189,6 +258,9 @@ export function NoticeCards() {
             <NoticeActions notice={notice} />
           </article>
         ))}
+        {taskCards.map((task) => (
+          <TaskCard key={task.id} task={task} returnFocus={() => returnTo.current?.focus({ preventScroll: true })} />
+        ))}
         {more > 0 ? (
           <Button type="button" size="sm" className="ef-notices-more" onClick={() => setJobsOpen(true)}>
             另有 {more} 条，在作业面板查看
@@ -206,6 +278,8 @@ export function NoticeList() {
   useEffect(() => {
     markNoticesSeen();
   }, []);
+  const listRef = useRef<HTMLOListElement>(null);
+  useListMotion(listRef);
   if (!notices.length) return null;
   const unread = unreadNotices(notices);
   const clearable = notices.some((item) => item.read || !item.needsDecision);
@@ -215,7 +289,7 @@ export function NoticeList() {
         通知
         <span className="ef-count mono">{pad2(notices.length)}</span>
       </h3>
-      <ol className="ef-notice-list">
+      <ol ref={listRef} className="ef-notice-list">
         {notices.map((notice) => (
           <li key={notice.id} className={`ef-notice is-${notice.tone}${notice.read ? " is-read" : ""}`}>
             <header>

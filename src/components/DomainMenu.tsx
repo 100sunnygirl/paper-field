@@ -4,6 +4,8 @@ import type { DomainCensus } from "../lib/types";
 import { domainAccentVar } from "../lib/domainExtras";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
+import { menuDownLeft } from "./motion";
+import { ScrollArea } from "./ScrollArea";
 import { Icon } from "./ui";
 
 /**
@@ -71,7 +73,7 @@ export function DomainMenu() {
         </span>
       </button>
       {open ? (
-        <div className="ef-domain-menu" role="menu" aria-label="领域快捷切换">
+        <ScrollArea rootRef={menuDownLeft} className="ef-domain-menu-view" rootClassName="ef-domain-menu" lane="menu" role="menu" aria-label="领域快捷切换">
           {domains.map((item, index) => {
             const stat = census?.[item.id] ?? null;
             const read = stat?.read ?? 0;
@@ -106,20 +108,20 @@ export function DomainMenu() {
                     {stat ? ` · 已读 ${read} / ${total}` : ""}
                   </span>
                   {/* 进度条的位置一直在：统计晚到时各行不长高。 */}
-                    <span
-                      className="ef-domain-menu-bar"
-                      style={stat && total ? undefined : { visibility: "hidden" }}
-                      aria-hidden="true"
-                    >
-                      <i
-                        style={{
-                          width: `${fill}%`,
-                          ...(domainAccentVar(item.accent)
-                            ? { background: domainAccentVar(item.accent)! }
-                            : {}),
-                        }}
-                      />
-                    </span>
+                  <span
+                    className="ef-domain-menu-bar"
+                    style={stat && total ? undefined : { visibility: "hidden" }}
+                    aria-hidden="true"
+                  >
+                    <i
+                      style={{
+                        width: `${fill}%`,
+                        ...(domainAccentVar(item.accent)
+                          ? { background: domainAccentVar(item.accent)! }
+                          : {}),
+                      }}
+                    />
+                  </span>
                 </span>
                 {index < 9 ? <kbd>{shortcut(String(index + 1))}</kbd> : null}
               </button>
@@ -138,7 +140,7 @@ export function DomainMenu() {
               <Icon name="right" />
             </button>
           </div>
-        </div>
+        </ScrollArea>
       ) : null}
     </div>
   );

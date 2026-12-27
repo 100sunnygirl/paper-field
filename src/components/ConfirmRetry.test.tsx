@@ -30,7 +30,7 @@ describe("ConfirmRetryFailedDialog · 全部重试影响预览", () => {
     useField.setState({ dialog: "confirm-retry", retryMineruPapers });
     render(<ConfirmRetryFailedDialog />);
 
-    expect(screen.getByText("正在统计受影响的论文…")).toBeInTheDocument();
+    expect(document.querySelector(".ef-line-skeleton")).toBeInTheDocument();
     await waitFor(() => {
       const body = document.querySelector(".ef-dialog-body");
       expect(body?.textContent).toContain("将影响 2 篇（解析失败 1 篇 · 尚未提交 1 篇）");

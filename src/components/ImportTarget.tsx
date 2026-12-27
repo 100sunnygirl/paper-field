@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { repo } from "../lib/repo";
 import { useField } from "../store";
+import { menuDownLeft } from "./motion";
+import { ScrollArea } from "./ScrollArea";
 import { Button, Icon } from "./ui";
 
 /**
@@ -68,7 +70,7 @@ export function ImportTarget() {
         <Icon name={open ? "up" : "down"} />
       </button>
       {open ? (
-        <div className="ef-import-target-menu" role="group" aria-label="选择导入目标领域">
+        <ScrollArea rootRef={menuDownLeft} className="ef-import-target-view" rootClassName="ef-import-target-menu" lane="menu" role="group" aria-label="选择导入目标领域">
           {domains.length === 0 ? <p className="ef-import-target-empty">还没有领域</p> : null}
           {domains.map((domain) => (
             <button
@@ -99,18 +101,18 @@ export function ImportTarget() {
               }}
             />
             <Button
-              busy={creating}
               type="button"
               size="sm"
               variant="secondary"
-              disabled={!newName.trim() || creating}
+              busy={creating}
+              disabled={!newName.trim()}
               onClick={() => void createDomain()}
             >
-              {creating ? "创建中…" : "新建并设为目标"}
+              新建并设为目标
             </Button>
           </div>
           {error ? <p className="ef-error">{error}</p> : null}
-        </div>
+        </ScrollArea>
       ) : null}
     </div>
   );

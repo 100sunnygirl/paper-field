@@ -1,10 +1,10 @@
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
-import { easeWidth } from "../lib/steady";
+import { useState, useSyncExternalStore } from "react";
 import { buildDiagnosticsReport, readAppVersion } from "../lib/diagnostics";
 import { exportStamp } from "../lib/export";
 import { clear, getEntries, getVersion, subscribe, type LogEntry, type LogLevel, type LogScope } from "../lib/logger";
 import { isTauri, pad2 } from "../lib/util";
 import { useField } from "../store";
+import { ScrollArea } from "./ScrollArea";
 import { Button } from "./ui";
 
 /** 级别过滤：错误 / 警告 / 信息 + 全部；关键词与模块筛选叠加。 */
@@ -134,8 +134,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
   return (
     <article
       id="settings-logs"
-      className={`page-block pf-stagger${focused ? " is-focused" : ""}`}
-      style={{ "--pf-i": 2 } as CSSProperties}
+      className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
         <h3>运行日志</h3>
@@ -160,7 +159,6 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
         </select>
         {/* 按总数的位数留宽（末尾 1.75em 是「/」与「 条」）：筛选时搜索框不变宽。 */}
         <span
-          ref={easeWidth}
           className="ef-log-count"
           style={{ minWidth: `calc(${String(all.length).length * 2}ch + 1.75em)` }}
         >
@@ -202,7 +200,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
           )}
         </span>
       </div>
-      <div className="ef-log-list" role="log" aria-label="运行日志">
+      <ScrollArea className="ef-log-list" lane="list" role="log" aria-label="运行日志">
         {entries.length ? (
           entries.map((entry) => (
             <div key={entry.seq} className={`ef-log-row is-${entry.level}`}>
@@ -218,7 +216,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
         ) : (
           <p className="ef-log-empty">{q || scope !== "all" || filter !== "all" ? "没有符合条件的日志" : "暂无日志"}</p>
         )}
-      </div>
+      </ScrollArea>
     </article>
   );
 }

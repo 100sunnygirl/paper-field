@@ -14,6 +14,14 @@ export function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/** 时长的短写法：「12 秒」「3 分 5 秒」。 */
+export function formatSpanShort(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`;
+}
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);

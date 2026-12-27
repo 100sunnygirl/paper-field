@@ -6,6 +6,7 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -15,7 +16,12 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use crate::app_config_dir;
+use crate::job_progress::Reporter;
 use crate::secrets::scrub_json_secrets;
+
+/// 用户在进度卡上点了「取消」。文件写完一个查一次；没写完的 zip 随即删除，目标文件不受影响。
+static CANCEL: AtomicBool = AtomicBool::new(false);
+const CANCELLED: &str = "BACKUP_CANCELLED";
 
 pub(crate) const MANIFEST: &str = "manifest.json";
 
@@ -125,13 +131,29 @@ pub async fn create_library_backup(app: AppHandle) -> Result<Option<String>, Str
         return Ok(None);
     };
     let dest = dest.to_string_lossy().to_string();
-    backup_at(config_dir(&app)?, dest.clone()).await?;
+    CANCEL.store(false, Ordering::SeqCst);
+    let mut reporter = Reporter::begin(&app, "backup");
+    backup_at(config_dir(&app)?, dest.clone(), move |done, total| {
+        reporter.step(done, total);
+        !CANCEL.load(Ordering::SeqCst)
+    })
+    .await?;
     Ok(Some(dest))
+}
+
+#[tauri::command]
+pub fn cancel_library_backup() {
+    CANCEL.store(true, Ordering::SeqCst);
 }
 
 /// Holds the restore lock so an abandon can't move files back into
 /// `library/` (or swap the database) while the zip is being written.
-async fn backup_at(dir: PathBuf, dest: String) -> Result<(), String> {
+/// `step(done, total)` 在每个文件之后调用，返回 false 表示要停下来。
+async fn backup_at(
+    dir: PathBuf,
+    dest: String,
+    mut step: impl FnMut(usize, usize) -> bool + Send + 'static,
+) -> Result<(), String> {
     let _guard = crate::restore::OP_LOCK.lock().await;
     let db = dir.join("paper-field.db");
     let snap = dir.join(format!(".backup-snapshot-{}.db", stamp()));
@@ -139,11 +161,12 @@ async fn backup_at(dir: PathBuf, dest: String) -> Result<(), String> {
         snapshot_database(&db, &snap).await?;
     }
     let snap2 = snap.clone();
-    let result =
-        tauri::async_runtime::spawn_blocking(move || write_backup_zip(&dir, &snap2, &dest))
-            .await
-            .map_err(|err| err.to_string())
-            .and_then(|r| r);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        write_backup_zip(&dir, &snap2, &dest, &mut step)
+    })
+    .await
+    .map_err(|err| err.to_string())
+    .and_then(|r| r);
     let _ = fs::remove_file(&snap);
     result
 }
@@ -550,10 +573,15 @@ fn create_partial(dest: &Path) -> Result<(PathBuf, File), String> {
 
 /// The previous backup at `dest` stays intact until the new one is complete
 /// and synced; on any error the partial file is removed.
-fn write_backup_zip(dir: &Path, snap: &Path, dest: &str) -> Result<(), String> {
+fn write_backup_zip(
+    dir: &Path,
+    snap: &Path,
+    dest: &str,
+    step: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<(), String> {
     let dest = Path::new(dest);
     let (tmp, file) = create_partial(dest)?;
-    let result = fill_backup_zip(dir, snap, file)
+    let result = fill_backup_zip(dir, snap, file, step)
         .and_then(|()| fs::rename(&tmp, dest).map_err(|err| format!("保存备份失败：{err}")));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -561,12 +589,16 @@ fn write_backup_zip(dir: &Path, snap: &Path, dest: &str) -> Result<(), String> {
     result
 }
 
-fn fill_backup_zip(dir: &Path, snap: &Path, file: File) -> Result<(), String> {
+fn fill_backup_zip(
+    dir: &Path,
+    snap: &Path,
+    file: File,
+    step: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<(), String> {
     // On error the writer's Drop still finishes a valid-looking zip: the caller deletes it.
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    add_file(&mut zip, options, "paper-field.db", snap)?;
-    let mut pdfs = 0usize;
+    let mut files = Vec::new();
     let library = dir.join("library");
     if library.is_dir() {
         for entry in fs::read_dir(&library).map_err(|err| err.to_string())? {
@@ -585,9 +617,22 @@ fn fill_backup_zip(dir: &Path, snap: &Path, file: File) -> Result<(), String> {
             if name.contains("..") || name.contains('/') || name.contains('\\') {
                 continue;
             }
-            if add_file(&mut zip, options, &format!("library/{name}"), &path)? {
-                pdfs += 1;
-            }
+            files.push((format!("library/{name}"), path));
+        }
+    }
+    // 数据库也算一个文件，总数从一开始就准。
+    let total = files.len() + 1;
+    add_file(&mut zip, options, "paper-field.db", snap)?;
+    if !step(1, total) {
+        return Err(CANCELLED.into());
+    }
+    let mut pdfs = 0usize;
+    for (index, (name, path)) in files.iter().enumerate() {
+        if add_file(&mut zip, options, name, path)? {
+            pdfs += 1;
+        }
+        if !step(index + 2, total) {
+            return Err(CANCELLED.into());
         }
     }
     let mut settings = Vec::new();
@@ -738,7 +783,9 @@ mod tester_backup_b1 {
         // abandon_restore holds this lock while it moves files back into library/.
         let guard = crate::restore::OP_LOCK.blocking_lock();
         let (d2, dest2) = (d.clone(), dest.to_string_lossy().into_owned());
-        let h = std::thread::spawn(move || tauri::async_runtime::block_on(backup_at(d2, dest2)));
+        let h = std::thread::spawn(move || {
+            tauri::async_runtime::block_on(backup_at(d2, dest2, |_, _| true))
+        });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!h.is_finished(), "backup must wait for the restore lock");
         assert!(!dest.exists(), "nothing written while waiting");
@@ -800,8 +847,12 @@ mod tester_backup_b1 {
         fs::write(d.join("library").join("small.PDF"), b"%PDF s").unwrap();
         fs::write(d.join("library").join("skip.txt"), b"no").unwrap();
         let dest = d.join("out.zip");
-        tauri::async_runtime::block_on(backup_at(d.clone(), dest.to_string_lossy().into_owned()))
-            .unwrap();
+        tauri::async_runtime::block_on(backup_at(
+            d.clone(),
+            dest.to_string_lossy().into_owned(),
+            |_, _| true,
+        ))
+        .unwrap();
         let mut z = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
         let mut read = |n: &str| {
             let mut v = Vec::new();
@@ -837,7 +888,8 @@ mod tester_backup_b1 {
         fs::write(&dest, b"previous backup").unwrap();
         assert!(tauri::async_runtime::block_on(backup_at(
             d.clone(),
-            dest.to_string_lossy().into_owned()
+            dest.to_string_lossy().into_owned(),
+            |_, _| true
         ))
         .is_err());
         assert_eq!(
@@ -845,6 +897,32 @@ mod tester_backup_b1 {
             b"previous backup",
             "old backup untouched"
         );
+        assert!(partials(&d).is_empty(), "{:?}", partials(&d));
+    }
+
+    #[test]
+    fn b8b_cancelled_backup_keeps_previous_zip_and_counts_files() {
+        let d = tmp("b8b");
+        fs::create_dir_all(d.join("library")).unwrap();
+        for name in ["a.pdf", "b.pdf", "c.pdf"] {
+            fs::write(d.join("library").join(name), b"%PDF").unwrap();
+        }
+        let dest = d.join("out.zip");
+        fs::write(&dest, b"previous backup").unwrap();
+        // add_file 找不到数据库快照时跳过；数据库仍占一个名额，总数 = 3 + 1。
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let result = tauri::async_runtime::block_on(backup_at(
+            d.clone(),
+            dest.to_string_lossy().into_owned(),
+            move |done, total| {
+                log.lock().unwrap().push((done, total));
+                done < 2
+            },
+        ));
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        assert_eq!(*seen.lock().unwrap(), vec![(1, 4), (2, 4)]);
+        assert_eq!(fs::read(&dest).unwrap(), b"previous backup");
         assert!(partials(&d).is_empty(), "{:?}", partials(&d));
     }
 
@@ -868,8 +946,12 @@ mod tester_backup_b1 {
         fs::write(&dest, b"previous backup").unwrap();
         // Someone else's file on the first temp name: never reused or deleted.
         fs::write(d.join("out.zip.partial"), b"not ours").unwrap();
-        tauri::async_runtime::block_on(backup_at(d.clone(), dest.to_string_lossy().into_owned()))
-            .unwrap();
+        tauri::async_runtime::block_on(backup_at(
+            d.clone(),
+            dest.to_string_lossy().into_owned(),
+            |_, _| true,
+        ))
+        .unwrap();
         assert_eq!(fs::read(d.join("out.zip.partial")).unwrap(), b"not ours");
         assert_eq!(partials(&d), vec!["out.zip.partial".to_string()]);
         let mut z = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
@@ -925,6 +1007,7 @@ mod tester_backup_b1 {
         tauri::async_runtime::block_on(backup_at(
             src.clone(),
             zip_path.to_string_lossy().into_owned(),
+            |_, _| true,
         ))
         .unwrap();
         let live = d.join("live");

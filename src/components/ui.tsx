@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
-import { anchorDialog, easeHeight, easeWidth, useSteadyLabel } from "../lib/steady";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
+import { dialogEntrance } from "../lib/motion";
+import { menuDownLeft } from "./motion";
+import { LOADING_LONG_MS } from "../lib/wait";
+import { announce, DialogAnnouncer } from "./Announcer";
+import { ScrollArea } from "./ScrollArea";
+import { useDelayedFlag } from "./useDelayedFlag";
 
 export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "link";
 export type ButtonSize = "md" | "sm";
@@ -73,29 +79,73 @@ export function Icon({ name, className = "" }: { name: IconName; className?: str
   );
 }
 
+/**
+ * busy = 这个按钮触发的操作正在进行：文字与宽度不变，300ms 后在左内边距（或图标位置）
+ * 显示忙碌点；再按无效，但仍可聚焦（aria-disabled 而不是 disabled，焦点不丢）。
+ * busy="quiet"：同样按不动，但不显示忙碌点——进度已经显示在旁边，或系统的选择框正开着。
+ */
 export function Button({
   variant = "secondary",
   size = "md",
   className = "",
   busy = false,
+  disabled,
+  onClick,
   children,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** 忙碌：保持按下时的宽高，文案换成居中的转圈；传入的「…中」文案仍是可访问名称。 */
-  busy?: boolean;
+  busy?: boolean | "quiet";
 }) {
   const ref = useRef<HTMLButtonElement>(null);
-  useSteadyLabel(ref, busy);
-  const cls = ["ef-btn", `ef-btn-${variant}`, size === "sm" ? "ef-btn-sm" : "", busy ? "is-busy" : "", className]
+  const showBusy = useDelayedFlag(busy === true);
+  useEffect(() => {
+    if (!showBusy) return;
+    const label = ref.current?.getAttribute("aria-label") ?? ref.current?.textContent ?? "";
+    announce(`正在处理：${label.trim()}`);
+    return () => announce("");
+  }, [showBusy]);
+  const cls = [
+    "ef-btn",
+    `ef-btn-${variant}`,
+    size === "sm" ? "ef-btn-sm" : "",
+    showBusy ? "is-busy" : "",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
   return (
-    <button ref={ref} className={cls} aria-busy={busy || undefined} {...props}>
+    <button
+      ref={ref}
+      className={cls}
+      {...props}
+      disabled={disabled && !busy}
+      aria-busy={busy ? true : undefined}
+      aria-disabled={busy ? true : props["aria-disabled"]}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClick?.(event);
+      }}
+    >
+      {showBusy ? <i className="ef-pulse" aria-hidden="true" /> : null}
       {children}
     </button>
   );
+}
+
+/** 连接类等待超过约 10 秒：说明比平时久，并告诉用户可以离开。 */
+export function SlowNote({ active, text = "比平时久。可以先去做别的，完成后结果会显示在这里。" }: { active: boolean; text?: string }) {
+  const slow = useDelayedFlag(active, LOADING_LONG_MS);
+  return slow ? (
+    <p className="ef-probe-line" role="status">
+      {text}
+    </p>
+  ) : null;
 }
 
 export function ButtonLink({
@@ -115,27 +165,6 @@ export function ButtonLink({
     <a className={cls} {...props}>
       {children}
     </a>
-  );
-}
-
-/**
- * 会出现又消失的一块内容外面的常驻容器：里面有没有东西、东西多高，变化都缓动，
- * 下面的内容滑过去而不是跳过去。换论文这类整块更换用 key 标出，换了就直接落位。
- */
-export function Ease({ className = "", children }: { className?: string; children?: ReactNode }) {
-  return (
-    <div ref={easeHeight} className={`ef-ease ${className}`.trim()}>
-      {children}
-    </div>
-  );
-}
-
-/** Ease 的行内版：一行里会出现又消失的一项，宽度变化缓动，旁边的滑过去。用在 gap 为 8px 的行里。 */
-export function EaseInline({ className = "", children }: { className?: string; children?: ReactNode }) {
-  return (
-    <span ref={easeWidth} className={`ef-ease-inline ${className}`.trim()}>
-      {children}
-    </span>
   );
 }
 
@@ -229,12 +258,11 @@ export function Dialog({
     };
   }, [open]);
 
-  // 打开时居中；之后顶边不动，内容增减时高度缓动（见 anchorDialog）。
-  useLayoutEffect(() => (open ? anchorDialog(panelRef.current) : undefined), [open]);
-
   if (!open) return null;
-  return (
+  // 挂在 body 上、应用外壳之外：外壳后退（缩小 + 模糊）时对话框自己不受影响。
+  return createPortal(
     <div
+      ref={dialogEntrance}
       className="ef-backdrop"
       role="presentation"
       onMouseDown={(e) => guardClose(e)}
@@ -247,21 +275,37 @@ export function Dialog({
         aria-labelledby={titleId}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <header className="ef-dialog-head">
-          <h2 id={titleId}>{title}</h2>
-          <Button
-            type="button"
-            variant="text"
-            className="ef-icon-btn"
-            onClick={() => guardClose()}
-            aria-label="关闭对话框"
-          >
-            <Icon name="close" />
-          </Button>
-        </header>
-        <div className="ef-dialog-body">{children}</div>
-        {footer ? <footer ref={easeHeight} className="ef-dialog-foot">{footer}</footer> : null}
+        <ScrollArea className="ef-dialog-view">
+          <header className="ef-dialog-head">
+            <h2 id={titleId}>{title}</h2>
+            <Button
+              type="button"
+              variant="text"
+              className="ef-icon-btn"
+              onClick={() => guardClose()}
+              aria-label="关闭对话框"
+            >
+              <Icon name="close" />
+            </Button>
+          </header>
+          <div className="ef-dialog-body">{children}</div>
+          {footer ? <footer className="ef-dialog-foot">{footer}</footer> : null}
+        </ScrollArea>
+        <DialogAnnouncer />
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** 读取失败留在内容原位：原因 + 重试。 */
+export function LoadError({ text, onRetry, ref }: { text: string; onRetry: () => void; ref?: Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} className="ef-load-error" role="alert">
+      <span>{text}</span>
+      <Button type="button" size="sm" onClick={onRetry}>
+        重试
+      </Button>
     </div>
   );
 }
@@ -358,7 +402,7 @@ function SourceBadgeDetails({ label, detail }: { label: string; detail: SourceBa
         {label}
       </button>
       {open ? (
-        <span className="ef-source-pop" role="dialog" aria-label={`${detail.fieldLabel}来源详情`}>
+        <span ref={menuDownLeft} className="ef-source-pop" role="dialog" aria-label={`${detail.fieldLabel}来源详情`}>
           <b>{detail.fieldLabel}</b>
           <span>来源：{label}</span>
           <span>

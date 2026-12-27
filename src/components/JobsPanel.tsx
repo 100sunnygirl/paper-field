@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -41,14 +40,16 @@ import {
 import type { LlmProviderView, PaperBrief } from "../lib/types";
 import { pad2, shortcut } from "../lib/util";
 import { useField } from "../store";
+import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
-import { easeHeight, useSlidingChildren } from "../lib/steady";
-import { Button, Ease, EaseInline, Icon } from "./ui";
+import { ScrollArea } from "./ScrollArea";
+import { Button, Icon } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
 const SEGMENT_LIMIT = 48;
 /** 排队列表默认展示条数，其余折叠为「还有 N 篇」。 */
 const QUEUE_PREVIEW = 6;
+const CARD_MOTION = { items: ".ef-jobcard" };
 
 const SEGMENT_LABELS: Record<SegmentState, string> = {
   ok: "已完成",
@@ -125,8 +126,6 @@ function JobsPanelBody() {
   const activity = useSyncExternalStore(subscribeActivity, getActivity);
   const titleId = useId();
   const panelRef = useRef<HTMLElement>(null);
-  // 面板贴着底边：内容增减时顶边缓动。
-  useLayoutEffect(() => easeHeight(panelRef.current), []);
 
   // 入库页作业行的互跳高亮：几秒后自动淡出，不留永久状态。
   useEffect(() => {
@@ -162,10 +161,13 @@ function JobsPanelBody() {
   }
 
   const { counts } = view;
+  const motionRef = useMotionRef(panelRef, jobsPanelMotion);
+  const cardsRef = useRef<HTMLElement>(null);
+  useListMotion(cardsRef, CARD_MOTION);
 
   return (
     <section
-      ref={panelRef}
+      ref={motionRef}
       id="jobs-panel"
       className={`ef-jobs${jobsPinned ? " is-pinned" : ""}`}
       role="dialog"
@@ -227,28 +229,26 @@ function JobsPanelBody() {
         </div>
       </dl>
 
-      <div className="ef-jobs-scroll">
-        <Ease>
-          <NoticeList />
-        </Ease>
-        <Ease>{view.batch ? <BatchCard batch={view.batch} onJump={jump} /> : null}</Ease>
+      <ScrollArea className="ef-jobs-scroll" rootClassName="ef-fill">
+        <NoticeList />
+
+        {view.batch ? <BatchCard batch={view.batch} onJump={jump} /> : null}
         {view.waitingBatches.count ? (
           <p className="ef-jobs-note">
             另有 {view.waitingBatches.count} 个批次（{view.waitingBatches.papers} 篇）排队
           </p>
         ) : null}
 
-        <section ref={easeHeight} className="ef-jobs-section" aria-label="进行中的作业">
+        <section ref={cardsRef} className="ef-jobs-section" aria-label="进行中的作业">
           <h3 className="ef-jobs-sub">
             进行中
             <span className="ef-count mono">{view.active.length}</span>
           </h3>
           {view.active.length ? (
-            view.active.map((job, index) => (
+            view.active.map((job) => (
               <JobCard
                 key={job.id}
                 job={job}
-                index={index}
                 llmChain={llmChain}
                 onJump={jump}
                 highlighted={job.id === highlightJobId}
@@ -261,14 +261,14 @@ function JobsPanelBody() {
           )}
         </section>
 
-        <Ease>{view.queue.length ? <QueueList queue={view.queue} onJump={jump} /> : null}</Ease>
+        {view.queue.length ? <QueueList queue={view.queue} onJump={jump} /> : null}
 
         <HistoryList history={view.history} now={now} onJump={jump} />
 
         <JournalSection />
 
         <NotifyPrefsBar />
-      </div>
+      </ScrollArea>
     </section>
   );
 }
@@ -443,6 +443,8 @@ function BatchCard({
   const pauseBatchAfterCurrent = useField((s) => s.pauseBatchAfterCurrent);
   const resumeHaltedBatch = useField((s) => s.resumeHaltedBatch);
   const [confirmStop, setConfirmStop] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useRoomResize(actionsRef, String(confirmStop), ":scope > *");
   /** 确认停止时读当前篇的远端任务信息（docRef / 解析源），说明「停止 ≠ 止损」。 */
   const [remote, setRemote] = useState<{ provider: string | null; docRef: string | null } | null>(null);
   const activity = useSyncExternalStore(subscribeActivity, getActivity);
@@ -526,65 +528,63 @@ function BatchCard({
         </Button>
       </div>
 
-      <Ease>
-        {view === "list" ? (
-          <ol className="ef-seglist" aria-label={`逐篇列表：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}>
-            {batch.segments.map((segment, index) => (
-              <li key={segment.paperId} className={`is-${segment.state}`}>
-                <button
-                  type="button"
-                  className="ef-seglist-row"
-                  title="在阅读页打开这篇论文"
-                  onClick={() => void onJump(segment.paperId, null)}
-                >
-                  <span className="mono">{pad2(index + 1)}</span>
-                  <span className="ef-seglist-title">{segment.title}</span>
-                  <span className="ef-seglist-state">{SEGMENT_LABELS[segment.state]}</span>
-                </button>
-                {segment.note ? <span className="ef-seglist-note">{segment.note}</span> : null}
-              </li>
-            ))}
-          </ol>
-        ) : batch.total <= SEGMENT_LIMIT ? (
-          <ol
-            className="ef-segments"
-            style={{ "--pf-seg-count": batch.total } as CSSProperties}
-            aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}
-          >
-            {batch.segments.map((segment, index) => (
-              <li key={segment.paperId} className={`is-${segment.state}`}>
-                <button
-                  type="button"
-                  className="ef-segment-btn"
-                  aria-label={segmentLabel(segment, index)}
-                  title={segmentLabel(segment, index)}
-                  onClick={() => void onJump(segment.paperId, null)}
-                />
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <div
-            className="ef-segbar"
-            role="img"
-            aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}。逐篇标题与失败原因可切到「文字列表」查看`}
-          >
-            {(["ok", "fail", "cancelled", "skip"] as const).map((key) => {
-              const count = batch.segments.filter((segment) => segment.state === key).length;
-              return count ? (
-                <i key={key} className={`is-${key}`} style={{ width: `${(count / batch.total) * 100}%` }} />
-              ) : null;
-            })}
-            {batch.currentPaperId ? <i className="is-current" style={{ width: `${100 / batch.total}%` }} /> : null}
-          </div>
-        )}
-      </Ease>
+      {view === "list" ? (
+        <ScrollArea as="ol" lane="list" className="ef-seglist" aria-label={`逐篇列表：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}>
+          {batch.segments.map((segment, index) => (
+            <li key={segment.paperId} className={`is-${segment.state}`}>
+              <button
+                type="button"
+                className="ef-seglist-row"
+                title="在阅读页打开这篇论文"
+                onClick={() => void onJump(segment.paperId, null)}
+              >
+                <span className="mono">{pad2(index + 1)}</span>
+                <span className="ef-seglist-title">{segment.title}</span>
+                <span className="ef-seglist-state">{SEGMENT_LABELS[segment.state]}</span>
+              </button>
+              {segment.note ? <span className="ef-seglist-note">{segment.note}</span> : null}
+            </li>
+          ))}
+        </ScrollArea>
+      ) : batch.total <= SEGMENT_LIMIT ? (
+        <ol
+          className="ef-segments"
+          style={{ "--pf-seg-count": batch.total } as CSSProperties}
+          aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}
+        >
+          {batch.segments.map((segment, index) => (
+            <li key={segment.paperId} className={`is-${segment.state}`}>
+              <button
+                type="button"
+                className="ef-segment-btn"
+                aria-label={segmentLabel(segment, index)}
+                title={segmentLabel(segment, index)}
+                onClick={() => void onJump(segment.paperId, null)}
+              />
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <div
+          className="ef-segbar"
+          role="img"
+          aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}。逐篇标题与失败原因可切到「文字列表」查看`}
+        >
+          {(["ok", "fail", "cancelled", "skip"] as const).map((key) => {
+            const count = batch.segments.filter((segment) => segment.state === key).length;
+            return count ? (
+              <i key={key} className={`is-${key}`} style={{ width: `${(count / batch.total) * 100}%` }} />
+            ) : null;
+          })}
+          {batch.currentPaperId ? <i className="is-current" style={{ width: `${100 / batch.total}%` }} /> : null}
+        </div>
+      )}
       {/* 读屏播报：处理到第几篇（色块本身只有颜色，关键变化用文字补）。 */}
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>
 
-      <p ref={easeHeight} className="ef-batchcard-stats">
+      <p className="ef-batchcard-stats">
         <span>{summary}</span>
         {running && batch.pending ? <span>排队 {batch.pending}</span> : null}
         <span className="mono">用时 {formatElapsed(batch.elapsedMs)}</span>
@@ -605,106 +605,102 @@ function BatchCard({
         ) : null}
       </p>
 
-      <Ease>
-        {batch.state === "halted" && unfinished > 0 ? (
-          <>
-            <p className="ef-batchcard-alert">
-              {batch.kind === "mineru"
-                ? `已暂停，剩余 ${unfinished} 篇未处理。继续前会先测试解析源，通过后只恢复这批未完成的论文。`
-                : `已暂停，剩余 ${unfinished} 篇未处理。可继续本批，未完成的论文会重新排队补全。`}
-            </p>
-            <div className="ef-batchcard-actions">
-              <Button type="button" size="sm" onClick={() => void resumeHaltedBatch(batch.id)}>
-                继续本批
-              </Button>
-            </div>
-          </>
-        ) : null}
-
-        {running && hasWork ? (
+      {batch.state === "halted" && unfinished > 0 ? (
+        <>
+          <p className="ef-batchcard-alert">
+            {batch.kind === "mineru"
+              ? `已暂停，剩余 ${unfinished} 篇未处理。继续前会先测试解析源，通过后只恢复这批未完成的论文。`
+              : `已暂停，剩余 ${unfinished} 篇未处理。可继续本批，未完成的论文会重新排队补全。`}
+          </p>
           <div className="ef-batchcard-actions">
-            {confirmStop ? (
-              <>
-                <span>
-                  {batch.currentPaperId
-                    ? `正在${batch.kind === "mineru" ? "解析" : "补全"}「${
+            <Button type="button" size="sm" onClick={() => void resumeHaltedBatch(batch.id)}>
+              继续本批
+            </Button>
+          </div>
+        </>
+      ) : null}
+
+      {running && hasWork ? (
+        <div ref={actionsRef} className="ef-batchcard-actions">
+          {confirmStop ? (
+            <>
+              <span>
+                {batch.currentPaperId
+                  ? `正在${batch.kind === "mineru" ? "解析" : "补全"}「${
                       batch.segments.find((segment) => segment.paperId === batch.currentPaperId)?.title ?? "当前一篇"
                     }」会取消`
-                    : "正在处理的一篇会取消"}
-                  {batch.pending ? `，其余 ${batch.pending} 篇排队论文不再提交` : ""}。
-                </span>
-                {batch.kind === "mineru" ? (
-                  <p className="ef-batchcard-remote">
-                    停止只停本机的接收与轮询：远端任务不撤回，可能仍在解析并继续计入页数或配额。
-                    {remote?.docRef ? (
-                      <>
-                        正在解析的一篇：远端任务 <span className="mono">{remote.docRef}</span>
-                        {remote.provider ? `（${providerName(remote.provider) ?? remote.provider}）` : ""}
-                        ，仍可在该解析源查询结果。
-                      </>
-                    ) : null}
-                    {remotePages ? `官方 API 已回报解析 ${remotePages.done} / ${remotePages.total} 页，这部分大概率已计入当日额度。` : null}
-                  </p>
-                ) : null}
-                {batch.kind === "mineru" && batch.pending ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      setConfirmStop(false);
-                      void stopMineruBatchUnsubmitted(batch.id);
-                    }}
-                  >
-                    仅停止未提交（{batch.pending} 篇）
-                  </Button>
-                ) : null}
+                  : "正在处理的一篇会取消"}
+                {batch.pending ? `，其余 ${batch.pending} 篇排队论文不再提交` : ""}。
+              </span>
+              {batch.kind === "mineru" ? (
+                <p className="ef-batchcard-remote">
+                  停止只停本机的接收与轮询：远端任务不撤回，可能仍在解析并继续计入页数或配额。
+                  {remote?.docRef ? (
+                    <>
+                      正在解析的一篇：远端任务 <span className="mono">{remote.docRef}</span>
+                      {remote.provider ? `（${providerName(remote.provider) ?? remote.provider}）` : ""}
+                      ，仍可在该解析源查询结果。
+                    </>
+                  ) : null}
+                  {remotePages ? `官方 API 已回报解析 ${remotePages.done} / ${remotePages.total} 页，这部分大概率已计入当日额度。` : null}
+                </p>
+              ) : null}
+              {batch.kind === "mineru" && batch.pending ? (
                 <Button
                   type="button"
                   size="sm"
-                  className="ef-btn-danger-solid"
                   onClick={() => {
                     setConfirmStop(false);
-                    void stopMineruBatch(batch.id);
+                    void stopMineruBatchUnsubmitted(batch.id);
                   }}
                 >
-                  确认停止
+                  仅停止未提交（{batch.pending} 篇）
                 </Button>
-                <Button type="button" size="sm" variant="text" onClick={() => setConfirmStop(false)}>
-                  {batch.kind === "mineru" ? "继续解析" : "继续补全"}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="text"
-                  title="当前一篇处理完后暂停，剩余论文保留，可稍后继续"
-                  onClick={() => pauseBatchAfterCurrent(batch.id)}
-                >
-                  当前篇完成后暂停
-                </Button>
-                <Button type="button" size="sm" variant="danger" onClick={() => setConfirmStop(true)}>
-                  停止本批…
-                </Button>
-              </>
-            )}
-          </div>
-        ) : null}
-      </Ease>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                className="ef-btn-danger-solid"
+                onClick={() => {
+                  setConfirmStop(false);
+                  void stopMineruBatch(batch.id);
+                }}
+              >
+                确认停止
+              </Button>
+              <Button type="button" size="sm" variant="text" onClick={() => setConfirmStop(false)}>
+                {batch.kind === "mineru" ? "继续解析" : "继续补全"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="text"
+                title="当前一篇处理完后暂停，剩余论文保留，可稍后继续"
+                onClick={() => pauseBatchAfterCurrent(batch.id)}
+              >
+                当前篇完成后暂停
+              </Button>
+              <Button type="button" size="sm" variant="danger" onClick={() => setConfirmStop(true)}>
+                停止本批…
+              </Button>
+            </>
+          )}
+        </div>
+      ) : null}
     </article>
   );
 }
 
 function JobCard({
   job,
-  index,
   llmChain,
   onJump,
   highlighted,
 }: {
   job: ActiveJobView;
-  index: number;
   llmChain: LlmProviderView[];
   onJump: (paperId: string, domainId: string | null) => Promise<void>;
   /** 入库页作业行点击后的互跳高亮（数秒自动清除）。 */
@@ -733,8 +729,7 @@ function JobCard({
   return (
     <article
       ref={cardRef}
-      className={`ef-jobcard is-${job.status}${highlighted ? " is-highlight" : ""} pf-stagger`}
-      style={{ "--pf-i": index } as CSSProperties}
+      className={`ef-jobcard is-${job.status}${highlighted ? " is-highlight" : ""}`}
       aria-label={`${job.typeLabel}：${job.title}`}
     >
       <div className="ef-jobcard-top">
@@ -850,8 +845,10 @@ function QueueList({
   const [kind, setKind] = useState<"all" | "mineru" | "meta">("all");
   const [domain, setDomain] = useState("all");
   const [confirmClear, setConfirmClear] = useState(false);
-  const queueRef = useRef<HTMLOListElement>(null);
-  useSlidingChildren(queueRef);
+  const listRef = useRef<HTMLOListElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  useListMotion(listRef);
+  useRoomResize(footRef, String(confirmClear), ":scope > *");
 
   const q = query.trim().toLowerCase();
   const filtering = Boolean(q) || kind !== "all" || domain !== "all";
@@ -928,96 +925,92 @@ function QueueList({
               ))}
             </select>
           ) : null}
-          <EaseInline>
-            {filtering ? (
-              <span className="ef-queue-match">
-                {matched.length} / {queue.length} 篇
-              </span>
-            ) : null}
-          </EaseInline>
+          {filtering ? (
+            <span className="ef-queue-match">
+              {matched.length} / {queue.length} 篇
+            </span>
+          ) : null}
         </div>
       ) : null}
-      <Ease>
-        {matched.length ? (
-          <ol ref={queueRef} className="ef-queue">
-            {shown.map((item, index) => {
-              const position = pendingIndexOf.index.get(`${item.batchId}:${item.paperId}`) ?? index;
-              const batchPending = pendingIndexOf.size.get(item.batchId) ?? 1;
-              const movable = batchPending > 1;
-              return (
-                <li key={item.paperId} className={`ef-queue-row${index === 0 && !item.waiting ? " is-next" : ""}`}>
-                  <span className="ef-queue-index mono">{pad2(index + 1)}</span>
+      {matched.length ? (
+        <ol ref={listRef} className="ef-queue">
+          {shown.map((item, index) => {
+            const position = pendingIndexOf.index.get(`${item.batchId}:${item.paperId}`) ?? index;
+            const batchPending = pendingIndexOf.size.get(item.batchId) ?? 1;
+            const movable = batchPending > 1;
+            return (
+              <li key={item.paperId} className={`ef-queue-row${index === 0 && !item.waiting ? " is-next" : ""}`}>
+                <span className="ef-queue-index mono">{pad2(index + 1)}</span>
+                <button
+                  type="button"
+                  className="ef-queue-title"
+                  title="在阅读页打开这篇论文"
+                  onClick={() => void onJump(item.paperId, item.domainId)}
+                >
+                  {item.title}
+                </button>
+                <span className="ef-queue-meta">
+                  {index === 0 && !item.waiting ? "下一篇" : item.waiting ? "下一批" : "排队"}
+                  {item.kind === "mineru" ? " · 待解析" : " · 待补全"}
+                </span>
+                {movable ? (
+                  <span className="ef-queue-move">
+                    {/* 三个按钮在首尾行也占着位置（停用）：连着点上移 / 下移时，指针底下一直是同一个按钮。 */}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="text"
+                      aria-label={`置顶到下一篇：${item.title}`}
+                      title="置顶到下一篇（本批先解析它）"
+                      disabled={position === 0}
+                      onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
+                    >
+                      置顶
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="text"
+                      aria-label={`上移一位：${item.title}`}
+                      title="上移一位"
+                      disabled={position === 0}
+                      onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
+                    >
+                      <Icon name="up" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="text"
+                      aria-label={`下移一位：${item.title}`}
+                      title="下移一位"
+                      disabled={position >= batchPending - 1}
+                      onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
+                    >
+                      <Icon name="down" />
+                    </Button>
+                  </span>
+                ) : null}
+                {item.kind === "mineru" ? (
                   <button
                     type="button"
-                    className="ef-queue-title"
-                    title="在阅读页打开这篇论文"
-                    onClick={() => void onJump(item.paperId, item.domainId)}
+                    className="ef-queue-remove"
+                    aria-label={`移出队列：${item.title}`}
+                    title="移出队列（不提交解析）"
+                    onClick={() => dequeueMineruPaper(item.batchId, item.paperId)}
                   >
-                    {item.title}
+                    <Icon name="close" />
                   </button>
-                  <span className="ef-queue-meta">
-                    {index === 0 && !item.waiting ? "下一篇" : item.waiting ? "下一批" : "排队"}
-                    {item.kind === "mineru" ? " · 待解析" : " · 待补全"}
-                  </span>
-                  {movable ? (
-                    <span className="ef-queue-move">
-                      {/* 三个按钮在首尾行也占着位置（停用）：连着点上移 / 下移时，指针底下一直是同一个按钮。 */}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="text"
-                            aria-label={`置顶到下一篇：${item.title}`}
-                            title="置顶到下一篇（本批先解析它）"
-                            disabled={position === 0}
-                            onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
-                          >
-                            置顶
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="text"
-                            aria-label={`上移一位：${item.title}`}
-                            title="上移一位"
-                            disabled={position === 0}
-                            onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
-                          >
-                            <Icon name="up" />
-                          </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="text"
-                          aria-label={`下移一位：${item.title}`}
-                          title="下移一位"
-                          disabled={position >= batchPending - 1}
-                          onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
-                        >
-                          <Icon name="down" />
-                        </Button>
-                    </span>
-                  ) : null}
-                  {item.kind === "mineru" ? (
-                    <button
-                      type="button"
-                      className="ef-queue-remove"
-                      aria-label={`移出队列：${item.title}`}
-                      title="移出队列（不提交解析）"
-                      onClick={() => dequeueMineruPaper(item.batchId, item.paperId)}
-                    >
-                      <Icon name="close" />
-                    </button>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p className="ef-jobs-empty">没有符合条件的论文</p>
-        )}
-      </Ease>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="ef-jobs-empty">没有符合条件的论文</p>
+      )}
       {hidden > 0 || expanded || queue.length > 1 ? (
-        <div className="ef-queue-foot">
+        <div ref={footRef} className="ef-queue-foot">
           {hidden > 0 || expanded ? (
             <Button type="button" size="sm" variant="text" className="ef-queue-more" onClick={toggleExpanded}>
               {expanded ? "收起" : `还有 ${hidden} 篇`}
@@ -1121,6 +1114,8 @@ function HistoryList({
   const retryFailedMetaJobs = useField((s) => s.retryFailedMetaJobs);
   const openPaperFulltext = useField((s) => s.openPaperFulltext);
   const openDialog = useField((s) => s.openDialog);
+  const listRef = useRef<HTMLOListElement>(null);
+  useListMotion(listRef);
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [query, setQuery] = useState("");
   /** 「清除已完成」隐藏的作业 id（本次会话有效，重启后恢复全部）。 */
@@ -1203,7 +1198,7 @@ function HistoryList({
       ) : null}
       {history.length ? (
         matched.length ? (
-          <ol className="ef-history">
+          <ol ref={listRef} className="ef-history">
             {matched.map((item) => (
               <li key={item.id} className={`ef-hist-row is-${item.status}`}>
                 <span className="ef-hist-mark" aria-hidden="true">

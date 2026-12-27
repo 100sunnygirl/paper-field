@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
+import { log } from "../lib/logger";
 import { repo } from "../lib/repo";
 import { READING_STATUS_LABELS, type PaperListItem } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
-import { Ease, Icon } from "./ui";
+import { menuDownCenter, useSection } from "./motion";
+import { ScrollArea } from "./ScrollArea";
+import { useDelayedFlag } from "./useDelayedFlag";
+import { Icon, LoadError } from "./ui";
 
 /** 搜索范围的本机偏好：domain = 只过滤当前领域列表；all = 额外跨领域检索（下拉）。 */
 const SEARCH_SCOPE_KEY = "paper-field.search-scope";
@@ -37,9 +41,13 @@ export function PaperSearch() {
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeResults, setScopeResults] = useState<PaperListItem[] | null>(null);
   const [scopeSearching, setScopeSearching] = useState(false);
+  const [scopeError, setScopeError] = useState<string | null>(null);
+  const [scopeRetry, setScopeRetry] = useState(0);
+  const scopeSlow = useDelayedFlag(scopeSearching);
   // 范围显式化：默认「全部领域」（保持输入即出跨领域下拉的既有行为）。
   const [scope, setScope] = useState<"domain" | "all">(loadSearchScope);
   const query = search.trim();
+  const section = useSection();
 
   function chooseScope(next: "domain" | "all") {
     setScope(next);
@@ -52,18 +60,32 @@ export function PaperSearch() {
       setScopeOpen(false);
       setScopeResults(null);
       setScopeSearching(false);
+      setScopeError(null);
       return;
     }
-    setScopeSearching(true);
+    // 上一次的结果留在原处，直到新的到；词又变了，旧请求的结果作废。
+    let stale = false;
     const timer = window.setTimeout(() => {
+      setScopeSearching(true);
+      setScopeError(null);
       repo
         .searchAll(query)
-        .then((rows) => setScopeResults(rows))
-        .catch(() => setScopeResults([]))
-        .finally(() => setScopeSearching(false));
+        .then((rows) => {
+          if (!stale) setScopeResults(rows);
+        })
+        .catch((err: unknown) => {
+          log.error("ui", "跨领域检索失败", err);
+          if (!stale) setScopeError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (!stale) setScopeSearching(false);
+        });
     }, 300);
-    return () => window.clearTimeout(timer);
-  }, [query, scope]);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, scope, scopeRetry]);
 
   async function jumpToPaper(item: PaperListItem) {
     setScopeOpen(false);
@@ -112,44 +134,42 @@ export function PaperSearch() {
         </span>
       </label>
       {/* 范围显式化：当前领域只过滤下方列表；全部领域额外在下拉里跨领域检索。 */}
-      <Ease>
-        {query ? (
-          <div className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
-            <button
-              type="button"
-              aria-pressed={scope === "domain"}
-              title="只过滤下方当前领域的论文列表"
-              onClick={() => chooseScope("domain")}
-            >
-              当前领域
-            </button>
-            <button
-              type="button"
-              aria-pressed={scope === "all"}
-              title="同时在全部领域检索，结果列在下拉里，点选跳转"
-              onClick={() => chooseScope("all")}
-            >
-              全部领域
-            </button>
-          </div>
-        ) : null}
-      </Ease>
+      {query ? (
+        <div ref={section} className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
+          <button
+            type="button"
+            aria-pressed={scope === "domain"}
+            title="只过滤下方当前领域的论文列表"
+            onClick={() => chooseScope("domain")}
+          >
+            当前领域
+          </button>
+          <button
+            type="button"
+            aria-pressed={scope === "all"}
+            title="同时在全部领域检索，结果列在下拉里，点选跳转"
+            onClick={() => chooseScope("all")}
+          >
+            全部领域
+          </button>
+        </div>
+      ) : null}
       {scopeOpen && query ? (
-        <div className="ef-search-scope" aria-label="跨领域搜索结果">
+        <ScrollArea rootRef={menuDownCenter} className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="跨领域搜索结果" aria-busy={scopeSearching || undefined}>
           <div className="ef-search-scope-head">
             <span>
-              全部领域共匹配 {scopeSearching ? "…" : (scopeResults?.length ?? 0)} 篇
+              {scopeResults ? `全部领域共匹配 ${scopeResults.length} 篇` : "全部领域"}
+              {scopeSlow ? <i className="ef-pulse is-trailing" aria-hidden="true" /> : null}
             </span>
             <button type="button" onClick={() => setScopeOpen(false)}>
               收起
             </button>
           </div>
-          {scopeSearching ? (
-            <p className="ef-search-scope-tip">
-              <i className="ef-pulse" aria-hidden="true" />
-              正在跨领域检索…
-            </p>
-          ) : scopeResults?.length ? (
+          {scopeError ? (
+            <LoadError text={`没能完成检索：${scopeError}`} onRetry={() => setScopeRetry((n) => n + 1)} />
+          ) : !scopeResults ? (
+            <p className="ef-search-scope-tip">{scopeSlow ? "正在跨领域检索…" : "\u00a0"}</p>
+          ) : scopeResults.length ? (
             scopeResults.slice(0, 8).map((item) => (
               <button
                 key={item.id}
@@ -167,7 +187,7 @@ export function PaperSearch() {
           ) : (
             <p className="ef-search-scope-tip">没有匹配的论文</p>
           )}
-        </div>
+        </ScrollArea>
       ) : null}
     </div>
   );

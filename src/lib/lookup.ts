@@ -32,6 +32,8 @@ export interface LookupResult {
   notices: LookupNotice[];
   openalexRemainingUsd: number | null;
   openalexLimitUsd: number | null;
+  /** 查询本身没有完成（不是「没有查到」）。 */
+  error?: string;
 }
 
 const EMPTY_LOOKUP: LookupResult = {
@@ -69,6 +71,7 @@ export async function lookupPaper(
       notices?: LookupNotice[];
       openalexRemainingUsd?: number | null;
       openalexLimitUsd?: number | null;
+      incomplete?: boolean;
     }>("lookup_paper", {
       arxivId: trusted("arxivId", paper.arxivId),
       doi: trusted("doi", paper.doi),
@@ -103,10 +106,13 @@ export async function lookupPaper(
       notices: asNotices(outcome?.notices),
       openalexRemainingUsd: typeof outcome?.openalexRemainingUsd === "number" ? outcome.openalexRemainingUsd : null,
       openalexLimitUsd: typeof outcome?.openalexLimitUsd === "number" ? outcome.openalexLimitUsd : null,
+      // 断网或来源暂时失败：没有命中不等于查不到。
+      ...(outcome?.incomplete ? { error: "有文献库没有连上" } : {}),
     };
   } catch (err) {
-    log.warn("llm", "文献库查询失败，已跳过", err instanceof Error ? err.message : String(err));
-    return EMPTY_LOOKUP;
+    const error = err instanceof Error ? err.message : String(err);
+    log.warn("llm", "文献库查询失败，已跳过", error);
+    return { ...EMPTY_LOOKUP, error };
   }
 }
 
