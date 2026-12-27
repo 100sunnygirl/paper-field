@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import initSqlJs from "sql.js";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -209,6 +211,42 @@ describe("迁移防线：受保护论文指纹核对与自动回退", () => {
       "SELECT content FROM notes WHERE paper_id = 'p-read' AND kind = 'summary'",
     );
     expect(note[0]?.content).toBe("核心贡献是完全基于自注意力的序列建模。");
+  });
+
+  it("首发版本建的库带外键声明：升级前就有的孤立行不挡升级，迁移新造成的才拦截", async () => {
+    const legacyWithOrphan = async () => {
+      const SQL = await initSqlJs();
+      const db = new SQL.Database(readFileSync(join(process.cwd(), "tests/fixtures/schema/legacy-0.2.11.db")));
+      const engine = new SqlJsEngine(db, { persist: false });
+      await runMigrations(engine, 0, MIGRATIONS.filter((m) => m.version <= 6));
+      db.run("PRAGMA foreign_keys = OFF");
+      db.run("INSERT INTO llm_jobs (id, paper_id, type, status, created_at) VALUES ('j-orphan', 'gone', 'prepareMeta', 'done', 't')");
+      return { db, engine };
+    };
+
+    const old = await legacyWithOrphan();
+    await applySchema(old.engine);
+    expect(await userVersion(old.engine)).toBe(SCHEMA_VERSION);
+    expect(await old.engine.select("SELECT id FROM llm_jobs WHERE id = 'j-orphan'")).toHaveLength(1);
+
+    const broken = await legacyWithOrphan();
+    // 迁移期间关掉外键，模拟一版迁移自己写出了新的孤立行。
+    const execute = broken.engine.execute.bind(broken.engine);
+    broken.engine.execute = async (sql, params) => (sql === "PRAGMA foreign_keys = ON" ? 0 : execute(sql, params));
+    const err = await applySchema(broken.engine, {
+      migrations: [
+        ...MIGRATIONS,
+        {
+          version: SCHEMA_VERSION + 1,
+          up: async () => [
+            { sql: "INSERT INTO llm_jobs (id, paper_id, type, status, created_at) VALUES ('j-new', 'gone', 'prepareMeta', 'done', 't')" },
+          ],
+        },
+      ],
+      targetVersion: SCHEMA_VERSION + 1,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MigrationGuardError);
+    expect((err as Error).message).toContain("外键一致性校验失败");
   });
 
   it("故障注入：若迁移篡改了已读论文的阅读状态或误删受保护论文，同样拦截并自动回退", async () => {

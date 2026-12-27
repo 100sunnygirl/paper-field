@@ -57,6 +57,8 @@ npm run tauri build -- --target x86_64-pc-windows-msvc
 
 The installer is emitted under `src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis\`.
 
+User-facing changes per version are in [CHANGELOG.md](CHANGELOG.md).
+
 After merging, pushing a `v*` tag triggers the Desktop workflow. GitHub builds the Windows installer and a universal macOS `.dmg` in the cloud, then attaches both plus `SHA256SUMS.txt` to the same GitHub Release.
 
 Before building, the workflow checks the tag: it must equal the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` (check locally with `python3 scripts/check_version.py --tag vX.Y.Z`), the tagged commit must be on `main`, and the newest CI run on `main` for that exact commit must have passed (an older success doesn't count if a later run or rerun failed). The job waits up to 20 minutes for that CI run to start and up to 45 minutes for it to finish. Bump the version on `main` first, then tag that commit. Any commit on `main` that CI passed can be tagged, including an older one, so re-releasing an old version is possible and would become the latest release.
@@ -185,7 +187,7 @@ xattr -dr com.apple.quarantine "/Applications/Paper Field.app"
 open "/Applications/Paper Field.app"
 ```
 
-Windows 直接运行 `src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis\Paper Field_0.2.17_x64-setup.exe`。默认按当前用户安装，不需要管理员权限；安装器会在缺少 WebView2 Runtime 时在线引导安装。
+Windows 直接运行 `src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis\Paper Field_0.2.18_x64-setup.exe`。默认按当前用户安装，不需要管理员权限；安装器会在缺少 WebView2 Runtime 时在线引导安装。
 
 首次 release 编译会较久；之后增量会快很多。
 

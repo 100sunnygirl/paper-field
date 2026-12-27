@@ -1,4 +1,4 @@
-import { captureProtectedSnapshot, verifyMigrationOutcome } from "./migrationGuard";
+import { captureProtectedSnapshot, foreignKeyViolations, verifyMigrationOutcome } from "./migrationGuard";
 import { MIGRATIONS, runMigrations, SCHEMA_VERSION, tableExists, userVersion, type MigrationDef } from "./schema";
 import { isTauri } from "./util";
 import type initSqlJsType from "sql.js";
@@ -341,13 +341,14 @@ export async function applySchema(
 
   const hasExistingLibrary = await tableExists(engine, "papers");
   const before = hasExistingLibrary ? await captureProtectedSnapshot(engine) : new Map();
+  const violationsBefore = hasExistingLibrary ? await foreignKeyViolations(engine) : new Map<string, number>();
   const snapshotName = hasExistingLibrary ? await backupBeforeMigration(engine, current, targetVersion) : null;
   const snapshotBytes = hasExistingLibrary ? lastPremigrationBackup : null;
 
   try {
     await runMigrations(engine, current, migrations);
     if (hasExistingLibrary) {
-      await verifyMigrationOutcome(engine, before);
+      await verifyMigrationOutcome(engine, before, violationsBefore);
     }
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

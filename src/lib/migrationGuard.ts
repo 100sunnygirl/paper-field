@@ -425,14 +425,27 @@ function firstPaperDiff(before: ProtectedPaperFingerprint, after: ProtectedPaper
 }
 
 /**
+ * 每张表现有的外键违规行数。首发到 0.2.11 建的库表上带外键声明，可能早就留有孤立行；
+ * 它们不是迁移造成的，旧版本也照常打开，所以只拦截迁移后比迁移前多出来的部分。
+ * 按表计数而不按 rowid 比对：迁移重建表会重排 rowid。
+ */
+export async function foreignKeyViolations(engine: SqlEngine): Promise<Map<string, number>> {
+  const rows = await engine.select<{ table: string }>("PRAGMA foreign_key_check");
+  const counts = new Map<string, number>();
+  for (const { table } of rows) counts.set(table, (counts.get(table) ?? 0) + 1);
+  return counts;
+}
+
+/**
  * 迁移后执行三道硬核查：
  * 1. `PRAGMA integrity_check` 必须为 `"ok"`；
- * 2. `PRAGMA foreign_key_check` 必须无违规行；
+ * 2. `PRAGMA foreign_key_check` 不得比迁移前多出违规行（见 {@link foreignKeyViolations}）；
  * 3. 迁移前锁定的全部受保护论文必须一篇不少，且核心字段、作者、笔记、阅读与复读记录 100% 零改动。
  */
 export async function verifyMigrationOutcome(
   engine: SqlEngine,
   before: ProtectedSnapshot,
+  violationsBefore: ReadonlyMap<string, number>,
 ): Promise<void> {
   const icRows = await engine.select<Record<string, unknown>>("PRAGMA integrity_check");
   const ic = String(Object.values(icRows[0] ?? {})[0] ?? "");
@@ -440,9 +453,12 @@ export async function verifyMigrationOutcome(
     throw new Error(`数据库完整性校验失败（${ic || "未知结果"}）`);
   }
 
-  const fkRows = await engine.select<Record<string, unknown>>("PRAGMA foreign_key_check");
-  if (fkRows.length > 0) {
-    throw new Error(`外键一致性校验失败（共 ${fkRows.length} 处不一致）`);
+  let added = 0;
+  for (const [table, count] of await foreignKeyViolations(engine)) {
+    added += Math.max(0, count - (violationsBefore.get(table) ?? 0));
+  }
+  if (added > 0) {
+    throw new Error(`外键一致性校验失败（新增 ${added} 处不一致）`);
   }
 
   if (before.size === 0) return;
