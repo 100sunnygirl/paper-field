@@ -1,10 +1,9 @@
 /**
- * 复读记录（本机 localStorage）：库里 read_at 只保留首次标记已读的时间，
- * 复读（重读一遍）作为独立事件记在这里——{ at, note? } 按论文分组。
+ * 复读记录的旧本机存储（localStorage）：库里 read_at 只保留首次标记已读的时间，
+ * 复读（重读一遍）是独立事件——{ at, note? } 按论文分组。
  *
- * 为什么不放数据库：schema 升 v7 与桌面端 restore.rs 的 SCHEMA_VERSION=6 锁步、
- * 拒绝恢复更新版本库（见 PROGRESS 模块08 记录），故沿用 jobJournal / readingSince
- * 的本机记录先例；界面措辞如实标注「本机记录」。
+ * 第 7 版起复读记录存在文库数据库 paper_rereads（随备份走，读写见 repo.ts）。这里只剩两个用途：
+ * 启动时把旧键一次性导入数据库（readAllLegacyReReads），以及给未接数据库的纯组件夹具兜底。
  */
 
 export interface ReReadRecord {
