@@ -117,19 +117,21 @@ export function PaperSearch() {
           title="按标题、作者、标签或 DOI 搜索；支持 tag:/domain:/year: 前缀（如 tag:rlhf year:2024）；范围可切换当前领域 / 全部领域"
           aria-label="搜索论文"
         />
-        {search ? (
-          <button
-            type="button"
-            className="ef-search-clear"
-            aria-label="清空搜索"
-            title="清空搜索"
-            onClick={() => void setSearch("")}
-          >
-            <Icon name="close" />
-          </button>
-        ) : (
-          <kbd>{shortcut("K")}</kbd>
-        )}
+        {/* 快捷键提示与清空按钮共用一格：输入框宽度不变。 */}
+        <span className="ef-search-end">
+          <kbd style={search ? { visibility: "hidden" } : undefined}>{shortcut("K")}</kbd>
+          {search ? (
+            <button
+              type="button"
+              className="ef-search-clear"
+              aria-label="清空搜索"
+              title="清空搜索"
+              onClick={() => void setSearch("")}
+            >
+              <Icon name="close" />
+            </button>
+          ) : null}
+        </span>
       </label>
       {/* 范围显式化：当前领域只过滤下方列表；全部领域额外在下拉里跨领域检索。 */}
       {query ? (

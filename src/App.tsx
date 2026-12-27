@@ -353,7 +353,7 @@ export default function App() {
       <ConfirmReparseDialog />
       {/* 通知卡片：后台消息，右下角，留到打开、处理或关闭；列表在作业面板顶部。 */}
       <NoticeCards />
-      {/* 短通知：顶栏下方居中，各自自动消失（错误类停留更久）、可手动关闭；
+      {/* 短通知：窗口顶部居中，各自自动消失（错误类停留更久）、可手动关闭；
           放在浏览器顶层（popover），对话框打开、外壳后退时都不受影响。 */}
       <Announcer />
       <Toasts />

@@ -148,7 +148,7 @@ function ToastRow({ toast, held }: { toast: ToastItem; held: boolean }) {
 }
 
 /**
- * 通知堆叠容器：顶栏下方居中一列。
+ * 通知堆叠容器：窗口顶部居中一列。
  * 容器本身就是常驻的 role="status"：先在页面里，再往里放文字，读屏才会念出来；
  * 单条不再各带 role（每条新建一个 live region 常常不被播报）。
  */
