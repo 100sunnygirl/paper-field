@@ -209,8 +209,8 @@ function mapDomain(row: DomainRow): Domain {
 }
 
 /**
- * 领域附加字段（关键问题 / 强调色）存在 app_meta 的一个 JSON 键里：不动 domains 表
- * 结构（schema 版本与桌面端恢复逻辑锁步），且随数据库一起进备份、跨设备保留。
+ * 领域附加字段（关键问题 / 强调色）存在 app_meta 的一个 JSON 键里：不必为此改 domains 表
+ * 结构、加一次迁移，且随数据库一起进备份、跨设备保留。
  */
 const DOMAIN_EXTRA_KEY = "domain-extra";
 
@@ -1970,10 +1970,11 @@ export const repo = {
   // ---- 领域回收站（app_meta 快照方案，不动 schema 版本）----
   //
   // pf_domain_cascade 触发器在 DELETE 单语句内删光论文/笔记，无法在 SQL 层拦截；
-  // 升 schema 版本会破坏桌面端（restore.rs SCHEMA_VERSION=6 与 schema.ts 锁步，
-  // 拒绝恢复更新版本的库）。因此删除前把整域数据序列化为一份 JSON 快照存进
-  // app_meta（与库同文件：进备份、跨设备保留），30 天后过期。恢复时重建领域并
-  // 逐行重插论文/笔记/作者/链接，id 全部沿用，解析全文随论文行一起恢复。
+  // 快照用现有的 app_meta 就能存，不必为它建表、升 schema 版本（版本可以升，做法是在
+  // schema.ts 加一步迁移，并同步 restore.rs 的 SCHEMA_VERSION）。因此删除前把整域
+  // 数据序列化为一份 JSON 快照存进 app_meta（与库同文件：进备份、跨设备保留），
+  // 30 天后过期。恢复时重建领域并逐行重插论文/笔记/作者/链接，id 全部沿用，
+  // 解析全文随论文行一起恢复。
   /** 快照行类型（与各表列一一对应的小驼峰映射太宽，直接存原始行）。 */
   async trashDomain(id: string): Promise<{ snapshotId: string; paperCount: number } | null> {
     const engine = await getEngine();

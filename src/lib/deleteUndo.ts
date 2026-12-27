@@ -7,7 +7,7 @@ import type { NoteKind } from "./types";
  * 数据库里的真实级联清理在删除那一刻已经完成，快照只是这几秒的后悔药。撤销则按行
  * 原样回插（INSERT OR REPLACE，主键即原主键），笔记、关联与解析全部原样恢复。
  *
- * 不动 schema.ts（桌面端 restore.rs 与 user_version=6 锁步）：缓冲只在应用层。
+ * 缓冲只在应用层，不进数据库，因此不需要改 schema.ts。
  */
 
 /** 通知上「撤销」按钮的停留时长：到期自动收起，撤销窗口随之结束。 */
