@@ -40,7 +40,7 @@ import { stageMotion, useListMotion, useRoomResize, useSection } from "./motion"
 import { ScrollArea } from "./ScrollArea";
 import { Bone, PaperListSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
-import { Button, Icon, LoadError } from "./ui";
+import { Button, Icon, LoadError, Segmented } from "./ui";
 
 const JOB_ROWS = { items: ".ef-job-row" };
 
@@ -726,6 +726,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   ).length;
   // 全选以「可见列表」为准：客户端筛选（领域/年份）后勾选集里可能残留不可见项。
   const allChecked = visible.length > 0 && visible.every((p) => checkedPaperIds.includes(p.id));
+  const someChecked = visible.some((p) => checkedPaperIds.includes(p.id));
   // 批量重试的候选：勾选中解析失败 / 尚未提交解析（有 PDF）的论文。
   const retryableCheckedIds = checkedPaperIds.filter((id) => {
     const paper = intake.find((p) => p.id === id);
@@ -1134,31 +1135,13 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       ) : null}
 
       {mode === "archive" ? (
-        <div className="filter-row" role="group" aria-label="按开源状态筛选">
-          {ARCHIVE_FILTERS.map((item) => (
-            <Button
-              key={item.value}
-              type="button"
-              size="sm"
-              className={archiveFilter === item.value ? "is-active" : ""}
-              aria-pressed={archiveFilter === item.value}
-              onClick={() => void setArchiveFilter(item.value)}
-            >
-              {item.label}
-            </Button>
-          ))}
-          {archive.length ? (
-            <Button
-              type="button"
-              size="sm"
-              className={archiveView.notesIncomplete ? "is-active" : ""}
-              aria-pressed={archiveView.notesIncomplete}
-              title="只看五块笔记还没写满的已读论文，方便回头补笔记"
-              onClick={() => setArchiveView({ notesIncomplete: !archiveView.notesIncomplete })}
-            >
-              笔记未写满
-            </Button>
-          ) : null}
+        <div className="filter-row">
+          <Segmented
+            label="按开源状态筛选"
+            value={archiveFilter}
+            options={ARCHIVE_FILTERS}
+            onChange={(value) => void setArchiveFilter(value)}
+          />
         </div>
       ) : null}
 
@@ -1221,46 +1204,33 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             <Button
               type="button"
               size="sm"
-              className={archiveView.searchNotes ? "is-active" : ""}
-              aria-pressed={archiveView.searchNotes}
-              title="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
-              onClick={() => setArchiveView({ searchNotes: !archiveView.searchNotes })}
+              className={archiveView.notesIncomplete ? "is-active" : ""}
+              aria-pressed={archiveView.notesIncomplete}
+              title="只看五块笔记还没写满的已读论文，方便回头补笔记"
+              onClick={() => setArchiveView({ notesIncomplete: !archiveView.notesIncomplete })}
             >
-              含笔记
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className={archiveView.searchFulltext ? "is-active" : ""}
-              aria-pressed={archiveView.searchFulltext}
-              title="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
-              onClick={() => setArchiveView({ searchFulltext: !archiveView.searchFulltext })}
-            >
-              含全文
+              笔记未写满
             </Button>
           </div>
         </div>
       ) : null}
 
       {mode === "intake" && intake.length ? (
-        <div className="filter-row" role="group" aria-label="按解析状态分组">
-          {INTAKE_STAGES.map((item) => (
-            <Button
-              key={item.value}
-              type="button"
-              size="sm"
-              className={intakeStage === item.value ? "is-active" : ""}
-              aria-pressed={intakeStage === item.value}
-              onClick={() => setIntakeStage(item.value)}
-            >
-              {item.value === "all" ? `全部 ${intake.length}` : `${item.label} ${intakeStageCounts.get(item.value) ?? 0}`}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-
-      {mode === "intake" && intake.length ? (
         <div className="ef-archive-tools" role="group" aria-label="入库组合筛选">
+          <label className="ef-tool-select">
+            <span>解析状态</span>
+            <select
+              aria-label="按解析状态筛选"
+              value={intakeStage}
+              onChange={(e) => setIntakeStage(e.target.value as IntakeStageFilter)}
+            >
+              {INTAKE_STAGES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label} {item.value === "all" ? intake.length : (intakeStageCounts.get(item.value) ?? 0)}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="ef-tool-select">
             <span>领域</span>
             <select
@@ -1314,8 +1284,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 variant="text"
                 title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
                 onClick={(e) => {
-                  // 清空后这个按钮随即消失：焦点先交给第一个下拉，键盘操作不断线。
-                  e.currentTarget.closest(".ef-archive-tools")?.querySelector("select")?.focus();
+                  // 清空后这个按钮随即消失：焦点先交给领域下拉，键盘操作不断线。
+                  e.currentTarget.closest(".ef-archive-tools")?.querySelector<HTMLElement>('[aria-label="按领域筛选入库"]')?.focus();
                   setIntakeView(DEFAULT_INTAKE_VIEW);
                 }}
               >
@@ -1342,6 +1312,30 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           </p>
         ) : null}
         <PaperSearch />
+        {mode === "archive" && (archive.length || search.trim()) ? (
+          <div className="ef-tool-actions ef-search-extent" role="group" aria-label="搜索时同时匹配">
+            <Button
+              type="button"
+              size="sm"
+              className={archiveView.searchNotes ? "is-active" : ""}
+              aria-pressed={archiveView.searchNotes}
+              title="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
+              onClick={() => setArchiveView({ searchNotes: !archiveView.searchNotes })}
+            >
+              含笔记
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className={archiveView.searchFulltext ? "is-active" : ""}
+              aria-pressed={archiveView.searchFulltext}
+              title="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
+              onClick={() => setArchiveView({ searchFulltext: !archiveView.searchFulltext })}
+            >
+              含全文
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {/* 搜索残留横幅：切领域后旧词仍在过滤当前领域，明说出来并可一键清空。 */}
@@ -1363,10 +1357,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               type="button"
               className="ef-batch-all"
               role="checkbox"
-              aria-checked={allChecked}
+              aria-checked={allChecked || (someChecked ? "mixed" : false)}
               onClick={() => setCheckedPaperIds(allChecked ? [] : visible.map((p) => p.id))}
             >
-              <CheckSquare on={allChecked} />
+              {someChecked && !allChecked ? (
+                <span className="ef-row-check is-on" aria-hidden="true">
+                  <Icon name="minus" />
+                </span>
+              ) : (
+                <CheckSquare on={allChecked} />
+              )}
               全选
             </button>
             <span className="ef-batch-count mono" aria-live="polite">

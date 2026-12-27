@@ -8,7 +8,7 @@ beforeEach(() => {
 });
 
 describe("ExportCheckedDialog · 批量勾选导出", () => {
-  it("默认合并 Markdown：标题写明篇数，内容选择可改，导出走 scope=checked", async () => {
+  it("默认每篇一个文件夹（与系统页一致）：标题写明篇数，内容选择可改，导出走 scope=checked", async () => {
     const exportPapers = vi.fn(async () => undefined);
     useField.setState({ dialog: "export-checked", dialogPaperIds: ["a", "b"], exportPapers });
     render(<ExportCheckedDialog />);
@@ -19,7 +19,7 @@ describe("ExportCheckedDialog · 批量勾选导出", () => {
     await waitFor(() => {
       expect(exportPapers).toHaveBeenCalledWith({
         scope: "checked",
-        format: "merged",
+        format: "folders",
         include: { notes: true, abstract: false, parsedText: false },
       });
     });
@@ -29,7 +29,7 @@ describe("ExportCheckedDialog · 批量勾选导出", () => {
     const exportPapers = vi.fn(async () => undefined);
     useField.setState({ dialog: "export-checked", dialogPaperIds: ["a"], exportPapers });
     render(<ExportCheckedDialog />);
-    fireEvent.change(screen.getByLabelText("导出格式"), { target: { value: "bibtex" } });
+    fireEvent.click(screen.getByRole("radio", { name: /BibTeX/ }));
     expect(screen.queryByLabelText("摘要")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
@@ -46,7 +46,7 @@ describe("ExportCheckedDialog · 批量勾选导出", () => {
     const exportPapers = vi.fn(async () => undefined);
     useField.setState({ dialog: "export-checked", dialogPaperIds: ["a"], exportPapers });
     render(<ExportCheckedDialog />);
-    fireEvent.change(screen.getByLabelText("导出格式"), { target: { value: "json" } });
+    fireEvent.click(screen.getByRole("radio", { name: /JSON/ }));
     expect(screen.getByLabelText("摘要")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "导出" }));

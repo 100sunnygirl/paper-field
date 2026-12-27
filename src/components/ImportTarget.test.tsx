@@ -34,18 +34,18 @@ describe("ImportTarget · 常驻目标领域", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<ImportTarget />);
     expect(screen.getByText("「多模态」")).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "选择导入目标领域" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "选择导入目标领域" })).toBeNull();
   });
 
   it("点击展开领域清单，选择后改写目标并收起", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<ImportTarget />);
     fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    const menu = screen.getByRole("group", { name: "选择导入目标领域" });
+    const menu = screen.getByRole("listbox", { name: "选择导入目标领域" });
     expect(menu).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /指令对齐/ }));
+    fireEvent.click(screen.getByRole("option", { name: /指令对齐/ }));
     expect(useField.getState().importTargetDomainId).toBe("d-2");
-    expect(screen.queryByRole("group", { name: "选择导入目标领域" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "选择导入目标领域" })).toBeNull();
     expect(screen.getByText("「指令对齐」")).toBeInTheDocument();
   });
 

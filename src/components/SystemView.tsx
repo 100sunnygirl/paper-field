@@ -14,6 +14,7 @@ import {
   hasUsableProvider,
   LLM_PRESETS,
   listLlmModels,
+  originOf,
   presetById,
   testLlmProvider,
   type LlmSaveInput,
@@ -23,7 +24,7 @@ import type { LlmProviderView } from "../lib/types";
 import { MODE_LABELS } from "../lib/types";
 import { biblioEmailConfigured, type BiblioSaveInput } from "../lib/biblio";
 import { BACKUP_STALE_DAYS, daysSinceBackup, readLastBackup, type BackupRecord } from "../lib/backup";
-import type { ExportContentOptions } from "../lib/export";
+import { DEFAULT_EXPORT_CONTENT, type ExportContentOptions } from "../lib/export";
 import { repo } from "../lib/repo";
 import {
   bindingLabel,
@@ -38,7 +39,7 @@ import {
 import { checkAppUpdateInfo, installAppUpdate, type AppUpdateInfo } from "../lib/updater";
 import { openExternal } from "../lib/urls";
 import { formatDate, isTauri, modLabel, pad2, uid } from "../lib/util";
-import { useField } from "../store";
+import { useField, type ExportFormat } from "../store";
 import { LogPanel } from "./LogPanel";
 import { DomainTrashCard } from "./DomainTrashCard";
 import { PremigrateList } from "./PremigrateList";
@@ -49,7 +50,19 @@ import { startTask } from "../tasks";
 import { ScrollArea } from "./ScrollArea";
 import { TaskView, useRunningTask } from "./TaskProgress";
 import { useDelayedFlag } from "./useDelayedFlag";
-import { Button, Dialog, Field, Icon, SlowNote } from "./ui";
+import {
+  Button,
+  ChoiceField,
+  Dialog,
+  ExportOptions,
+  Field,
+  Icon,
+  RadioGroup,
+  Segmented,
+  SlowNote,
+  Switch,
+  type Choice,
+} from "./ui";
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -365,7 +378,8 @@ export function SystemView() {
 
               {show("export") ? <ExportBlock focused={focusedCard === "export"} /> : null}
 
-              {show("backup") ? <BackupBlock focused={focusedCard === "backup"} /> : null}
+              {/* 领域回收站住在备份卡里：搜到它时把这张卡带出来。 */}
+              {show("backup") || show("domain-trash") ? <BackupBlock focused={focusedCard === "backup"} /> : null}
 
               {show("shortcuts") ? <ShortcutsBlock focused={focusedCard === "shortcuts"} /> : null}
 
@@ -529,23 +543,14 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
  * 摘要 / 解析全文）+ 导出前预览。桌面端按领域分文件夹写入；浏览器预览下载单个合并文件。
  */
 const EXPORT_SCOPES = [
-  { id: "current", label: "当前领域" },
-  { id: "all", label: "全部领域" },
-  { id: "read", label: "全部已读" },
-  { id: "checked", label: "勾选的论文" },
-  { id: "paper", label: "当前论文" },
+  { value: "current", label: "当前领域" },
+  { value: "all", label: "全部领域" },
+  { value: "read", label: "全部已读" },
+  { value: "checked", label: "勾选的论文" },
+  { value: "paper", label: "当前论文" },
 ] as const;
 
-type ExportScopeId = (typeof EXPORT_SCOPES)[number]["id"];
-
-const EXPORT_FORMATS = [
-  { id: "folders", label: "Markdown 文件夹" },
-  { id: "merged", label: "单文件 Markdown" },
-  { id: "json", label: "结构化 JSON" },
-  { id: "bibtex", label: "BibTeX" },
-] as const;
-
-type ExportFormatId = (typeof EXPORT_FORMATS)[number]["id"];
+type ExportScopeId = (typeof EXPORT_SCOPES)[number]["value"];
 
 function ExportBlock({ focused }: { focused: boolean }) {
   const domains = useField((s) => s.domains);
@@ -558,8 +563,8 @@ function ExportBlock({ focused }: { focused: boolean }) {
   const exportPapers = useField((s) => s.exportPapers);
 
   const [scope, setScope] = useState<ExportScopeId>("current");
-  const [format, setFormat] = useState<ExportFormatId>("folders");
-  const [include, setInclude] = useState<ExportContentOptions>({ notes: true, abstract: true, parsedText: false });
+  const [format, setFormat] = useState<ExportFormat>("folders");
+  const [include, setInclude] = useState<ExportContentOptions>(DEFAULT_EXPORT_CONTENT);
 
   const previewCount =
     scope === "current"
@@ -583,55 +588,21 @@ function ExportBlock({ focused }: { focused: boolean }) {
       <header className="ef-block-head">
         <h3>数据导出</h3>
       </header>
-      <div className="ef-field-grid">
-        <Field label="导出范围">
-          <select aria-label="导出范围" value={scope} onChange={(e) => setScope(e.target.value as ExportScopeId)}>
-            {EXPORT_SCOPES.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="导出格式">
-          <select aria-label="导出格式" value={format} onChange={(e) => setFormat(e.target.value as ExportFormatId)}>
-            {EXPORT_FORMATS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
-      {isBibtex ? null : (
-        <fieldset className="ef-export-content">
-          <legend>导出内容</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.notes}
-              onChange={(e) => setInclude((prev) => ({ ...prev, notes: e.target.checked }))}
-            />
-            现场笔记
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.abstract}
-              onChange={(e) => setInclude((prev) => ({ ...prev, abstract: e.target.checked }))}
-            />
-            摘要
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.parsedText}
-              onChange={(e) => setInclude((prev) => ({ ...prev, parsedText: e.target.checked }))}
-            />
-            解析全文
-          </label>
-        </fieldset>
-      )}
+      <ChoiceField label="导出范围">
+        <Segmented
+          label="导出范围"
+          value={scope}
+          options={EXPORT_SCOPES.map((item) => ({
+            ...item,
+            disabled: item.value === "checked" && !checkedPaperIds.length,
+          }))}
+          onChange={setScope}
+        />
+        {checkedPaperIds.length ? null : (
+          <small className="ef-field-hint">在论文列表里勾选论文后，才能导出「勾选的论文」</small>
+        )}
+      </ChoiceField>
+      <ExportOptions format={format} include={include} onFormat={setFormat} onInclude={setInclude} />
       <div className="ef-block-foot">
         <Button
           type="button"
@@ -985,15 +956,16 @@ function toRow(view: LlmProviderView): ProviderRow {
   return { ...view, apiKeyDraft: "" };
 }
 
-/** 门禁派生口径（与 hasUsableProvider 对齐）：enabled 且（requiresKey ? 已存或新填 Key : 免 Key）。 */
-function rowUsable(row: ProviderRow): boolean {
-  return row.enabled && (!row.requiresKey || row.hasKey || row.apiKeyDraft.trim().length > 0);
-}
-
-function keyFieldLabel(row: ProviderRow): string {
+/** saved 是这一行已保存的内容：换了服务地址后，旧 Key 不会带到新地址（保存时按来源丢弃）。 */
+function keyFieldLabel(row: ProviderRow, saved: LlmProviderView | undefined): string {
   if (row.keyState === "unreadable") return "API Key（读取失败，不是未保存）";
   if (!row.requiresKey) return "API Key（免 Key 服务 · 可留空）";
-  return row.hasKey ? "API Key（已保存 · 留空保持不变）" : "API Key（尚未配置）";
+  if (!row.hasKey) return "API Key（尚未配置）";
+  return keyFollows(row, saved) ? "API Key（已保存 · 留空保持不变）" : "API Key（服务地址已换 · 需要重新填写）";
+}
+
+function keyFollows(row: ProviderRow, saved: LlmProviderView | undefined): boolean {
+  return !saved || originOf(saved.baseUrl) === originOf(row.baseUrl);
 }
 
 function formatUsedAt(lastUsedAt: number | null | undefined): string {
@@ -1025,7 +997,14 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
   const [deferredBackfill, setDeferredBackfill] = useState(false);
   const [backfillCount, setBackfillCount] = useState<number | null>(null);
 
+  /** 正在只保存顺序：saved 随后变化时不重置表单，其他没保存的修改原样留着。 */
+  const orderOnly = useRef(0);
+
   useEffect(() => {
+    if (orderOnly.current > 0) {
+      orderOnly.current -= 1;
+      return;
+    }
     setRows(saved.providers.map(toRow));
     setConfirmDeleteId(null);
     setConfirmClearKeyId(null);
@@ -1167,8 +1146,17 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
     next.splice(target, 0, item);
     setRows(next);
     setMessage(null);
-    // 顺序即回退优先级：调整后立即保存（同 Mineru 回退顺序的口径）。
-    void saveLlmSettings(currentInput(next)).then(() => setMessage({ tone: "ok", text: "回退顺序已保存。" }), (err: unknown) => {
+    // 顺序即回退优先级：调整后立即保存，但只保存顺序。勾选、文字与 Key 的修改仍等「保存设置」。
+    const savedIds = new Set(saved.providers.map((provider) => provider.id));
+    const ids = next.map((row) => row.id).filter((id) => savedIds.has(id));
+    const ordered = [
+      ...ids.map((id) => saved.providers.find((provider) => provider.id === id)!),
+      ...saved.providers.filter((provider) => !ids.includes(provider.id)),
+    ];
+    if (ordered.every((provider, at) => provider === saved.providers[at])) return;
+    orderOnly.current += 1;
+    void saveLlmSettings(currentInput(ordered.map(toRow))).then(() => setMessage({ tone: "ok", text: "回退顺序已保存。" }), (err: unknown) => {
+      orderOnly.current -= 1;
       setMessage({ tone: "error", text: `保存回退顺序失败：${errText(err)}。` });
     });
   }
@@ -1180,6 +1168,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
     setMessage(null);
     try {
       await saveLlmSettings(currentInput(next));
+      forgetTaskPrimary(id);
       setMessage({ tone: "ok", text: "已删除该提供商。" });
     } catch (err) {
       setMessage({ tone: "error", text: `删除提供商失败：${errText(err)}。` });
@@ -1259,9 +1248,10 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
     }
   }
 
-  const enabledCount = rows.filter((row) => row.enabled).length;
-  const firstUsable = rows.find(rowUsable);
-  const statusTone = firstUsable ? "is-ok" : rows.length ? "is-error" : "";
+  // 状态条与「生效中」只认已保存的内容：表单里刚改、还没保存的不算。
+  const enabledCount = saved.providers.filter((provider) => provider.enabled).length;
+  const firstUsable = saved.providers.find((provider) => hasUsableProvider({ providers: [provider] }));
+  const statusTone = firstUsable ? "is-ok" : saved.providers.length ? "is-error" : "";
 
   return (
     <article
@@ -1297,9 +1287,9 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
           <span className="ef-statusbar-text">
             已启用 {enabledCount} 个提供商 · 当前生效：<b>{firstUsable.label}</b>
           </span>
-        ) : rows.length ? (
+        ) : saved.providers.length ? (
           <span className="ef-statusbar-text is-error">
-            {rows.length} 个提供商均不可用
+            {saved.providers.length} 个提供商均不可用
           </span>
         ) : (
           <span className="ef-statusbar-text">
@@ -1311,6 +1301,7 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
       <div className="ef-provider-grid">
         {rows.map((row, index) => {
           const active = firstUsable?.id === row.id;
+          const savedRow = saved.providers.find((provider) => provider.id === row.id);
           const preset = presetById(row.presetId);
           // 模型候选 = 拉取列表 ∪ 预设推荐（去重，拉取的在前列出）。
           const modelOptions = [...new Set([...(fetchedModels[row.id] ?? []), ...(preset?.models ?? [])])];
@@ -1382,12 +1373,12 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
                     label="模型"
                   />
                 </Field>
-                <Field label={keyFieldLabel(row)}>
+                <Field label={keyFieldLabel(row, savedRow)}>
                   <input
                     type="password"
                     value={row.apiKeyDraft}
                     onChange={(e) => updateRow(row.id, { apiKeyDraft: e.target.value })}
-                    placeholder={row.hasKey ? "••••••••" : "sk-..."}
+                    placeholder={row.hasKey && keyFollows(row, savedRow) ? "••••••••" : "sk-..."}
                     autoComplete="off"
                   />
                 </Field>
@@ -1485,9 +1476,6 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
         </p>
       ) : null}
 
-      <AutoBackfillRow />
-      <TaskPrimaryRow />
-
       {saved.providers.length ? (
         <div className="ef-usage">
           <span className="ef-params-label">用量小结</span>
@@ -1554,6 +1542,12 @@ function LlmSettingsBlock({ focused }: { focused: boolean }) {
           </span>
         ) : null}
       </footer>
+
+      {/* 不属于上面的表单：改了就生效，所以放在「保存设置」下面。 */}
+      <div className="ef-instant" role="group" aria-label="改了就生效的 AI 设置">
+        <AutoBackfillRow />
+        <TaskPrimaryRow />
+      </div>
     </article>
   );
 }
@@ -1596,8 +1590,9 @@ function BiblioSettings({ focused }: { focused: boolean }) {
   const [email, setEmail] = useState(saved.email);
   const [openalexKey, setOpenalexKey] = useState("");
   const [s2Key, setS2Key] = useState("");
-  const [clearOpenalex, setClearOpenalex] = useState(false);
-  const [clearS2, setClearS2] = useState(false);
+  const [confirmClear, setConfirmClear] = useState<"openalexKey" | "s2Key" | null>(null);
+  /** 正在只清除一个已存的 Key：saved 随后变化时不重置表单，填到一半的新 Key 与邮箱留着。 */
+  const clearOnly = useRef(0);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
 
@@ -1606,8 +1601,7 @@ function BiblioSettings({ focused }: { focused: boolean }) {
     setEmail(saved.email);
     setOpenalexKey("");
     setS2Key("");
-    setClearOpenalex(false);
-    setClearS2(false);
+    setConfirmClear(null);
     setMessage(null);
   }
 
@@ -1619,6 +1613,10 @@ function BiblioSettings({ focused }: { focused: boolean }) {
   useEffect(() => {
     if (appliedSaved.current === saved) return;
     appliedSaved.current = saved;
+    if (clearOnly.current > 0) {
+      clearOnly.current -= 1;
+      return;
+    }
     applySaved();
   }, [saved]);
 
@@ -1633,13 +1631,29 @@ function BiblioSettings({ focused }: { focused: boolean }) {
   }, []);
 
   function isDirty(): boolean {
-    return (
-      email.trim() !== saved.email.trim() ||
-      Boolean(openalexKey.trim()) ||
-      Boolean(s2Key.trim()) ||
-      (clearOpenalex && saved.hasOpenalexKey) ||
-      (clearS2 && saved.hasS2Key)
-    );
+    return email.trim() !== saved.email.trim() || Boolean(openalexKey.trim()) || Boolean(s2Key.trim());
+  }
+
+  function currentInput(): BiblioSaveInput {
+    return {
+      email: email.trim(),
+      // null = 保留已存的 Key；清除走下面的按钮，不经过表单。
+      openalexKey: openalexKey.trim() || null,
+      s2Key: s2Key.trim() || null,
+    };
+  }
+
+  async function clearKey(key: "openalexKey" | "s2Key", name: string) {
+    setConfirmClear(null);
+    setMessage(null);
+    clearOnly.current += 1;
+    try {
+      await saveBiblio({ email: saved.email, openalexKey: null, s2Key: null, [key]: "" });
+      setMessage({ tone: "ok", text: `已清除保存的 ${name} Key。` });
+    } catch (err) {
+      clearOnly.current -= 1;
+      setMessage({ tone: "error", text: `清除 ${name} Key 失败：${errText(err)}。` });
+    }
   }
 
   // 离开守卫 + 非敏感草稿：邮箱可丢草稿；Key 永不落盘。
@@ -1647,12 +1661,7 @@ function BiblioSettings({ focused }: { focused: boolean }) {
   useSettingsGuard("biblio", "文献库", {
     isDirty,
     save: async () => {
-      const input: BiblioSaveInput = {
-        email: email.trim(),
-        openalexKey: clearOpenalex ? "" : openalexKey.trim() ? openalexKey.trim() : null,
-        s2Key: clearS2 ? "" : s2Key.trim() ? s2Key.trim() : null,
-      };
-      await saveBiblio(input);
+      await saveBiblio(currentInput());
     },
     discard: resetFromSaved,
   });
@@ -1746,28 +1755,37 @@ function BiblioSettings({ focused }: { focused: boolean }) {
           semanticscholar.org/product/api
         </button>
       </p>
-      {saved.hasOpenalexKey ? (
-        <label>
-          <input type="checkbox" checked={clearOpenalex} onChange={(e) => setClearOpenalex(e.target.checked)} />
-          清除已保存的 OpenAlex Key
-        </label>
-      ) : null}
-      {saved.hasS2Key ? (
-        <label>
-          <input type="checkbox" checked={clearS2} onChange={(e) => setClearS2(e.target.checked)} />
-          清除已保存的 Semantic Scholar Key
-        </label>
+      {saved.hasOpenalexKey || saved.hasS2Key ? (
+        <div className="ef-import-actions">
+          {(
+            [
+              ["openalexKey", "OpenAlex", saved.hasOpenalexKey],
+              ["s2Key", "Semantic Scholar", saved.hasS2Key],
+            ] as const
+          ).map(([key, name, stored]) =>
+            !stored ? null : confirmClear === key ? (
+              <Button
+                key={key}
+                type="button"
+                size="sm"
+                className="ef-btn-danger-solid"
+                onClick={() => void clearKey(key, name)}
+              >
+                确认清除 {name} Key
+              </Button>
+            ) : (
+              <Button key={key} type="button" size="sm" variant="danger" onClick={() => setConfirmClear(key)}>
+                清除 {name} Key…
+              </Button>
+            ),
+          )}
+        </div>
       ) : null}
       <footer className="ef-block-foot">
         <Button
           type="button"
           onClick={() => {
-            const input: BiblioSaveInput = {
-              email: email.trim(),
-              openalexKey: clearOpenalex ? "" : openalexKey.trim() ? openalexKey.trim() : null,
-              s2Key: clearS2 ? "" : s2Key.trim() ? s2Key.trim() : null,
-            };
-            void saveBiblio(input)
+            void saveBiblio(currentInput())
               .then(() => setMessage({ tone: "ok", text: "文献库设置已保存。" }))
               .catch((err: unknown) => setMessage({ tone: "error", text: `保存文献库设置失败：${errText(err)}。` }));
           }}
@@ -1779,6 +1797,24 @@ function BiblioSettings({ focused }: { focused: boolean }) {
     </article>
   );
 }
+
+const MINERU_LANGUAGES: ReadonlyArray<Choice<MineruLanguage>> = [
+  { value: "ch", label: "中文" },
+  { value: "en", label: "英文" },
+];
+
+const MINERU_MODELS: ReadonlyArray<Choice<MineruModelVersion>> = [
+  { value: "pipeline", label: "流水线", hint: "较快" },
+  { value: "vlm", label: "视觉语言模型", hint: "较准" },
+];
+
+/** 说明依据 MinerU 文档 docs/zh/usage/tiers.md。 */
+const MINERU_TIERS: ReadonlyArray<Choice<MineruTier>> = [
+  { value: "flash", label: "flash", hint: "最快，适合预览和索引" },
+  { value: "basic", label: "basic", hint: "基础文字识别、公式和表格，不需要视觉语言模型" },
+  { value: "standard", label: "standard", hint: "适合复杂版面，质量高（默认）" },
+  { value: "advanced", label: "advanced", hint: "质量更高，计算更多" },
+];
 
 function MineruSettings({ focused }: { focused: boolean }) {
   const section = useSection();
@@ -1848,6 +1884,8 @@ function MineruSettings({ focused }: { focused: boolean }) {
   }
 
   const appliedSaved = useRef(saved);
+  /** 正在只保存顺序：saved 随后变化时不重置表单，其他没保存的修改原样留着。 */
+  const orderOnly = useRef(0);
   const applySaved = useEffectEvent(() => {
     resetFromSaved();
     setDraftRestored(false);
@@ -1855,6 +1893,10 @@ function MineruSettings({ focused }: { focused: boolean }) {
   useEffect(() => {
     if (appliedSaved.current === saved) return;
     appliedSaved.current = saved;
+    if (orderOnly.current > 0) {
+      orderOnly.current -= 1;
+      return;
+    }
     applySaved();
   }, [saved]);
 
@@ -1886,9 +1928,9 @@ function MineruSettings({ focused }: { focused: boolean }) {
     setDraftRestored(true);
   }, []);
 
-  function currentInput(nextOrder?: MineruProviderKind[]): MineruSaveInput {
+  function currentInput(): MineruSaveInput {
     return {
-      order: nextOrder ?? order,
+      order,
       local: { enabled: localEnabled, socketPath: localSocket },
       ssh: {
         enabled: sshEnabled,
@@ -2069,9 +2111,34 @@ function MineruSettings({ focused }: { focused: boolean }) {
     const [item] = next.splice(index, 1);
     next.splice(target, 0, item);
     setOrder(next);
-    // 顺序即回退优先级：调整后立即保存并重探。
+    // 顺序即回退优先级：调整后立即保存并重探，但只保存顺序。其他修改仍等「保存设置」。
     setMessage(null);
-    void save(currentInput(next)).then(() => setMessage({ tone: "ok", text: "回退顺序已保存，正在重新探测。" }), (err: unknown) => {
+    orderOnly.current += 1;
+    const { local, ssh, api, tier, pageRange } = saved;
+    const input: MineruSaveInput = {
+      order: next,
+      local: { enabled: local.enabled, socketPath: local.socketPath },
+      ssh: {
+        enabled: ssh.enabled,
+        host: ssh.host,
+        port: ssh.port,
+        user: ssh.user,
+        identityFile: ssh.identityFile,
+        socketPath: ssh.socketPath,
+        inboxDir: ssh.inboxDir,
+      },
+      api: {
+        token: null,
+        modelVersion: api.modelVersion,
+        language: api.language,
+        enableFormula: api.enableFormula,
+        enableTable: api.enableTable,
+      },
+      tier,
+      pageRange,
+    };
+    void save(input).then(() => setMessage({ tone: "ok", text: "回退顺序已保存，正在重新探测。" }), (err: unknown) => {
+      orderOnly.current -= 1;
       setMessage({ tone: "error", text: `保存回退顺序失败：${errText(err)}。` });
     });
   }
@@ -2361,46 +2428,30 @@ function MineruSettings({ focused }: { focused: boolean }) {
         </section>
 
         <section
-          className={`ef-provider-card${apiEnabled ? "" : " is-off"}${effective === "api" ? " is-active" : ""}`}
+          className={`ef-provider-card ef-api-card${apiEnabled ? "" : " is-off"}${effective === "api" ? " is-active" : ""}`}
           aria-label="官方 API"
         >
           <header>
             <strong className="ef-provider-name">官方 API</strong>
             {effective === "api" ? <span className="ef-active-badge">生效中</span> : null}
           </header>
-          <AdvancedFields>
-            <div className="ef-field-grid">
-              <Field label="Token">
-                <input
-                  type="password"
-                  value={apiToken}
-                  onChange={(e) => setApiToken(e.target.value)}
-                  placeholder={saved.api.hasToken ? "••••••••" : "eyJhbGci…"}
-                  autoComplete="off"
-                />
-              </Field>
-              <Field label="语言">
-                <select
-                  aria-label="解析语言"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value as MineruLanguage)}
-                >
-                  <option value="ch">中文</option>
-                  <option value="en">英文</option>
-                </select>
-              </Field>
-            </div>
-            <Field label="模型版本">
-              <select
-                aria-label="模型版本"
-                value={modelVersion}
-                onChange={(e) => setModelVersion(e.target.value as MineruModelVersion)}
-              >
-                <option value="pipeline">流水线（较快）</option>
-                <option value="vlm">视觉语言模型（较准）</option>
-              </select>
+          <div className="ef-field-grid">
+            <Field label="Token">
+              <input
+                type="password"
+                value={apiToken}
+                onChange={(e) => setApiToken(e.target.value)}
+                placeholder={saved.api.hasToken ? "••••••••" : "eyJhbGci…"}
+                autoComplete="off"
+              />
             </Field>
-          </AdvancedFields>
+            <ChoiceField label="语言">
+              <Segmented label="解析语言" value={language} options={MINERU_LANGUAGES} onChange={setLanguage} />
+            </ChoiceField>
+          </div>
+          <ChoiceField label="模型版本">
+            <RadioGroup label="模型版本" value={modelVersion} options={MINERU_MODELS} onChange={setModelVersion} />
+          </ChoiceField>
           <div className="ef-import-actions">
             <Button
               type="button"
@@ -2434,18 +2485,9 @@ function MineruSettings({ focused }: { focused: boolean }) {
       </div>
 
       {localEnabled || sshEnabled ? (
-        <div className="ef-params">
-          <AdvancedFields>
-          <Field label="解析档位">
-            <select value={tier} onChange={(e) => setTier(e.target.value as MineruTier)} aria-label="解析档位">
-              <option value="flash">flash</option>
-              <option value="basic">basic</option>
-              <option value="standard">standard</option>
-              <option value="advanced">advanced</option>
-            </select>
-          </Field>
-          </AdvancedFields>
-        </div>
+        <ChoiceField label="解析档位（只对本地 CLI 和 SSH 远程有效）">
+          <RadioGroup label="解析档位" value={tier} options={MINERU_TIERS} onChange={setTier} />
+        </ChoiceField>
       ) : null}
 
       {/* 公共解析参数：各启用源都可见（只配官方 API 或只配本地时同样找得到页码范围），
@@ -2619,54 +2661,57 @@ function AutoBackfillRow() {
   }, []);
   return (
     <div className="ef-auto-backfill">
-      <label>
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(e) => {
-            setOn(e.target.checked);
-            saveAutoBackfill(e.target.checked);
-          }}
-        />
-        自动补全旧论文
-      </label>
-      {usable && count !== null ? <span className="ef-auto-backfill-info">待补全 {count} 篇</span> : null}
+      <Switch
+        label="自动补全旧论文"
+        checked={on}
+        onChange={(next) => {
+          setOn(next);
+          saveAutoBackfill(next);
+        }}
+        note={usable && count !== null ? `待补全 ${count} 篇` : undefined}
+      />
     </div>
   );
 }
 
 
+/** 提供商已被删除：指向它的首选模型一并清掉，恢复跟随全局。 */
+function forgetTaskPrimary(providerId: string): void {
+  for (const task of ["meta", "notes"] as const) {
+    if (loadTaskPrimary(task) === providerId) saveTaskPrimary(task, null);
+  }
+}
+
 /**
- * 任务模型分配：元数据补全与笔记起草分别选首选模型（本机偏好）。
- * 回退链派生为「首选之后按全局顺序」；桌面端实际请求顺序由 Rust 决定，
- * 此处选择在浏览器预览端生效并在 AI 助手的事前展示中呈现。
+ * 任务模型分配：元数据补全与笔记起草分别选首选模型（本机偏好），改了就生效。
+ * 发请求时首选排到最前，其余按全局顺序回退（桌面版由 Rust 端排序，口径相同）。
  */
 function TaskPrimaryRow() {
-  const providers = useField((s) => s.settings.providers).filter(
-    (provider) => provider.enabled && (!provider.requiresKey || provider.hasKey),
-  );
-  const [meta, setMeta] = useState<string | null>(() => loadTaskPrimary("meta"));
-  const [notes, setNotes] = useState<string | null>(() => loadTaskPrimary("notes"));
-  function select(task: AiTask, id: string | null) {
-    if (task === "meta") {
-      setMeta(id);
-      saveTaskPrimary("meta", id);
-    } else {
-      setNotes(id);
-      saveTaskPrimary("notes", id);
-    }
-  }
-  function row(task: AiTask, name: string, value: string | null) {
+  const all = useField((s) => s.settings.providers);
+  const usable = all.filter((provider) => hasUsableProvider({ providers: [provider] }));
+  // 每次渲染现读：删除提供商会在别处清掉记录。
+  const [, refresh] = useState(0);
+  function row(task: AiTask, name: string) {
+    const stored = loadTaskPrimary(task);
+    const paused = all.find((provider) => provider.id === stored && !usable.includes(provider));
     return (
       <label className="ef-task-primary-row">
-        <span>{name}</span>
+        <span>{name}首选模型</span>
         <select
           aria-label={`${name}首选模型`}
-          value={value ?? ""}
-          onChange={(e) => select(task, e.target.value || null)}
+          value={all.some((provider) => provider.id === stored) ? stored! : ""}
+          onChange={(e) => {
+            saveTaskPrimary(task, e.target.value || null);
+            refresh((n) => n + 1);
+          }}
         >
           <option value="">跟随全局回退顺序</option>
-          {providers.map((provider) => (
+          {paused ? (
+            <option value={paused.id} disabled>
+              {paused.label}（当前不可用，暂按全局顺序）
+            </option>
+          ) : null}
+          {usable.map((provider) => (
             <option key={provider.id} value={provider.id}>
               {provider.label}
               {provider.model ? `（${provider.model}）` : ""}
@@ -2676,11 +2721,11 @@ function TaskPrimaryRow() {
       </label>
     );
   }
-  if (!providers.length) return null;
+  if (!usable.length) return null;
   return (
     <div className="ef-task-primary">
-      {row("meta", "补全论文信息", meta)}
-      {row("notes", "起草阅读笔记", notes)}
+      {row("meta", "补全论文信息")}
+      {row("notes", "起草阅读笔记")}
     </div>
   );
 }

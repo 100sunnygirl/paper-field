@@ -91,7 +91,24 @@ describe("ReadingStage · 笔记与论文信息的入口不重复", () => {
     useField.setState({ mode: "field", paper: paper({}) });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
-    expect(screen.getByRole("button", { name: "编辑论文信息" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "编辑论文信息" })).toBeInTheDocument();
+  });
+
+  it("「更多操作」用方向键移动，Esc 收起并把焦点还给按钮", () => {
+    useField.setState({ mode: "field", paper: paper({}) });
+    renderStage();
+    const trigger = screen.getByRole("button", { name: "更多操作" });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu", { name: "更多操作" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1]!, { key: "End" });
+    expect(items.at(-1)).toHaveFocus();
+    fireEvent.keyDown(items.at(-1)!, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "更多操作" })).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it("文件名徽章紧挨标题，但不写进标题文本", () => {
@@ -363,10 +380,10 @@ describe("ReadingStage · 正文阅读外观（A−/A+、行宽）", () => {
   it("行宽三段切换与「应用到所有论文」", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
-    const group = screen.getByRole("group", { name: "正文行宽" });
-    fireEvent.click(within(group).getByRole("button", { name: "宽" }));
+    const group = screen.getByRole("radiogroup", { name: "正文行宽" });
+    fireEvent.click(within(group).getByRole("radio", { name: "宽" }));
     expect(stageStyle().getPropertyValue("--pf-read-width-scale")).toBe("1.2");
-    expect(within(group).getByRole("button", { name: "宽" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("radio", { name: "宽" })).toBeChecked();
     // 应用到所有论文：本机默认更新；恢复本篇默认后仍是大字号宽行（因为默认已变）
     fireEvent.click(screen.getByRole("button", { name: "应用到所有论文" }));
     fireEvent.click(screen.getByRole("button", { name: "恢复默认" }));
@@ -563,14 +580,13 @@ describe("ReadingStage · 阅读状态与「在读第 N 天」", () => {
     localStorage.removeItem("paper-field.reading-since");
   });
 
-  it("修改阅读状态仍走原生 select（表单语义不变）", () => {
+  it("阅读状态三项摊开：当前值直接可见，点一下就保存", () => {
     const setReadingStatus = vi.fn(async () => undefined);
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", setReadingStatus });
     renderStage();
-    const select = screen.getByLabelText("修改阅读状态") as HTMLSelectElement;
-    expect(select.tagName).toBe("SELECT");
-    expect(select.value).toBe("unread");
-    fireEvent.change(select, { target: { value: "reading" } });
+    const group = screen.getByRole("radiogroup", { name: "阅读状态" });
+    expect(within(group).getByRole("radio", { name: "未读" })).toBeChecked();
+    fireEvent.click(within(group).getByRole("radio", { name: "在读" }));
     expect(setReadingStatus).toHaveBeenCalledWith("reading", "p1");
   });
 
@@ -1309,7 +1325,7 @@ describe("ReadingStage · 起草风格偏好与领域上下文", () => {
     fireEvent.click(screen.getByRole("button", { name: "起草阅读笔记…" }));
     // 领域上下文预填领域简介。
     expect(screen.getByLabelText("领域上下文")).toHaveValue("关注视觉指令对齐与幻觉抑制");
-    fireEvent.change(screen.getByLabelText("起草风格"), { target: { value: "critical" } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "起草风格" })).getByRole("radio", { name: /批判/ }));
     expect(localStorage.getItem("paper-field.note-style")).toBe("critical");
     fireEvent.click(screen.getByRole("button", { name: "起草选中 5 块" }));
     expect(runDraftNotes).toHaveBeenLastCalledWith("p1", false, expect.objectContaining({

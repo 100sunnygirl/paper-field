@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { taskChainFor } from "./aiPrefs";
+import { loadTaskPrimary, taskChainFor } from "./aiPrefs";
 import type { LlmProviderView, LlmSettings, LlmUsage } from "./types";
 import { isTauri, uid } from "./util";
 
@@ -247,7 +247,7 @@ export async function loadSettings(): Promise<LlmSettings> {
   return (await readLlmSettings()).settings;
 }
 
-function originOf(baseUrl: string): string {
+export function originOf(baseUrl: string): string {
   try {
     return new URL(baseUrl.trim()).origin.toLowerCase();
   } catch {
@@ -514,7 +514,7 @@ export async function completeChat(input: {
   system: string;
   user: string;
   signal?: AbortSignal;
-  /** 任务类型：浏览器预览端按任务首选重排候选顺序（桌面端请求顺序由 Rust 决定）。 */
+  /** 任务类型：设了首选模型时把它提到最前，其余按全局顺序回退（桌面端把首选交给 Rust 排序）。 */
   task?: "meta" | "notes";
 }): Promise<string> {
   if (isTauri()) {
@@ -522,6 +522,7 @@ export async function completeChat(input: {
       jobId: input.jobId,
       systemPrompt: input.system,
       userPrompt: input.user,
+      preferredProviderId: input.task ? loadTaskPrimary(input.task) : null,
     });
   }
 

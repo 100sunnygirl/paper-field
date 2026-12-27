@@ -292,7 +292,7 @@ describe("通知 × 日志联动（错误通知自动记 error 日志、发出�
     const list = screen.getByRole("log", { name: "运行日志" });
     expect(within(list).getByText(/保存失败：网络错误/)).toBeInTheDocument();
     // 「错误」过滤后只剩 error 行：错误通知在面板中按 error 级别归档。
-    fireEvent.click(screen.getByRole("button", { name: "错误" }));
+    fireEvent.click(screen.getByRole("radio", { name: "错误" }));
     expect(within(list).getByText(/保存失败：网络错误/)).toBeInTheDocument();
     expect(within(list).queryByText(/请先保存笔记/)).not.toBeInTheDocument();
     expect(within(list).queryByText(/已保存。/)).not.toBeInTheDocument();

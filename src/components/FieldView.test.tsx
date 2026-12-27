@@ -77,7 +77,7 @@ describe("PaperNav · 入库页导入目标常驻", () => {
     render(<PaperNav />);
     expect(screen.getByText("「多模态」")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    fireEvent.click(screen.getByRole("button", { name: /指令对齐/ }));
+    fireEvent.click(screen.getByRole("option", { name: /指令对齐/ }));
     expect(useField.getState().importTargetDomainId).toBe("d-2");
     expect(screen.getByText("「指令对齐」")).toBeInTheDocument();
   });
@@ -596,7 +596,7 @@ describe("PaperNav · 阅读成果统计卡与归档空态指引", () => {
 });
 
 describe("PaperNav · 入库按解析状态分组（失败置顶）", () => {
-  it("chips 带计数：点击只留该状态；失败永远排在最前", () => {
+  it("下拉带计数：选择只留该状态；失败永远排在最前", () => {
     useField.setState({
       mode: "intake",
       intake: [
@@ -609,26 +609,27 @@ describe("PaperNav · 入库按解析状态分组（失败置顶）", () => {
       ],
     });
     const { rerender } = render(<PaperNav />);
-    const chips = document.querySelector('[aria-label="按解析状态分组"]');
-    expect(chips?.textContent).toContain("全部 6");
-    expect(chips?.textContent).toContain("解析失败 1");
-    expect(chips?.textContent).toContain("解析中 1");
-    expect(chips?.textContent).toContain("排队中 1");
-    expect(chips?.textContent).toContain("待解析 1");
-    expect(chips?.textContent).toContain("已解析待读 2");
+    const stage = () => screen.getByLabelText("按解析状态筛选") as HTMLSelectElement;
+    const options = [...stage().options].map((option) => option.textContent).join("|");
+    expect(options).toContain("全部 6");
+    expect(options).toContain("解析失败 1");
+    expect(options).toContain("解析中 1");
+    expect(options).toContain("排队中 1");
+    expect(options).toContain("待解析 1");
+    expect(options).toContain("已解析待读 2");
 
     // 失败置顶：error 行出现在 done 行之前。
     const titles = () => [...document.querySelectorAll(".ef-row h3")].map((n) => n.textContent);
     expect(titles().indexOf("论文 b")).toBeLessThan(titles().indexOf("论文 a"));
 
     // 点「已解析待读」：只剩 done 与无 PDF 条目。
-    fireEvent.click(screen.getByRole("button", { name: "已解析待读 2" }));
+    fireEvent.change(stage(), { target: { value: "ready" } });
     rerender(<PaperNav />);
     expect(document.querySelectorAll(".ef-row")).toHaveLength(2);
     expect(useField.getState().intakeStage).toBe("ready");
 
     // 空筛选给可行动文案。
-    fireEvent.click(screen.getByRole("button", { name: "排队中 1" }));
+    fireEvent.change(stage(), { target: { value: "queued" } });
     useField.setState({ intake: useField.getState().intake.filter((p) => p.mineruStatus !== "queued") });
     rerender(<PaperNav />);
     expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
@@ -637,7 +638,7 @@ describe("PaperNav · 入库按解析状态分组（失败置顶）", () => {
   it("空入库不渲染分组行", () => {
     useField.setState({ mode: "intake", intake: [] });
     render(<PaperNav />);
-    expect(document.querySelector('[aria-label="按解析状态分组"]')).toBeNull();
+    expect(screen.queryByLabelText("按解析状态筛选")).toBeNull();
   });
 });
 
@@ -1093,6 +1094,17 @@ describe("PaperNav · 批量选择与批量删除", () => {
     expect(selectPaper).not.toHaveBeenCalled();
   });
 
+  it("只勾了一部分时，全选框显示为部分选中", () => {
+    useField.setState({
+      mode: "field",
+      papers: [intakeItem("a", null), intakeItem("b", null)],
+      batchMode: true,
+      checkedPaperIds: ["a"],
+    });
+    render(<PaperNav />);
+    expect(screen.getByRole("checkbox", { name: "全选" })).toBePartiallyChecked();
+  });
+
   it("全选在「全部勾选 / 全部清空」间切换", () => {
     useField.setState({
       mode: "field",
@@ -1156,7 +1168,7 @@ describe("PaperNav · 领域标题与批量入口", () => {
     expect(picker.querySelector("button")).toBeNull();
     // 点击展开快捷下拉：一步切换，不再先进领域选择对话框。
     fireEvent.click(picker);
-    expect(screen.getByRole("menu", { name: "领域快捷切换" })).toBeInTheDocument();
+    expect(screen.getByRole("listbox", { name: "切换研究领域" })).toBeInTheDocument();
     expect(useField.getState().dialog).toBeNull();
   });
 

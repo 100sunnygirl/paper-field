@@ -93,9 +93,9 @@ See [CI coverage and rollout notes](.github/CI.md) for the frontend checks, nati
 
 Without a key, add papers and edit every field by hand. Sample domains (多模态 / 指令对齐) and three papers load automatically on first launch.
 
-**清除已保存的 Key**：系统页 AI 服务设置卡在已保存 Key 时显示「清除已保存的 Key…」，二段确认后 Keychain（或 Linux 上的 `secrets.json`）中的 Key 即被删除（`tauri-plugin-store` 里的历史镜像也会一并清掉），状态条回到「未配置 AI」。
+**清除已保存的 Key**：系统页 AI 服务设置里，已保存 Key 的提供商卡片上有「清除 Key…」，二段确认后 Keychain（或 Linux 上的 `secrets.json`）中的 Key 即被删除（`tauri-plugin-store` 里的历史镜像也会一并清掉），状态条回到「未配置 AI」。
 
-**文献库著录**：不配置也能查。系统页「文献库」里的联系邮箱、OpenAlex Key、Semantic Scholar Key 都是可选项，只改变请求走公共池还是礼貌池 / 个人额度，不改变查哪些库、按什么顺序查。论文标题和 DOI 会发送到这些服务，OpenAlex 会把请求日志保留 90 天。OpenAlex 的 Key 同时是 openalex.org 的登录密码，请妥善保管。联系邮箱只发给 Crossref（`mailto` 和 User-Agent），不会发给 OpenAlex。两个 Key 进系统钥匙串（Linux 上是 `secrets.json`），不会写进设置 JSON。
+**文献库著录**：不配置也能查。系统页「文献库」里的联系邮箱、OpenAlex Key、Semantic Scholar Key 都是可选项，只改变请求走公共池还是礼貌池 / 个人额度，不改变查哪些库、按什么顺序查。论文标题和 DOI 会发送到这些服务，OpenAlex 会把请求日志保留 90 天。OpenAlex 的 Key 同时是 openalex.org 的登录密码，请妥善保管。联系邮箱只发给 Crossref（`mailto` 和 User-Agent），不会发给 OpenAlex。两个 Key 进系统钥匙串（Linux 上是 `secrets.json`），不会写进设置 JSON。两个 Key 可以分别清除，同样二段确认。
 
 查询顺序固定：有 arXiv id 时先问 arXiv，再用 Semantic Scholar 补 DOI 和期刊；有 DOI 时先问 Crossref，再问 OpenAlex 的单条 DOI（这条不占搜索额度）；只有标题时先问 OpenAlex 搜索，再问 Semantic Scholar 的标题匹配，最后问 Crossref。标题先做 NFKC、大小写和标点归一；归一后完全相同时，还要有相同标识符、年份相差不超过一年、前两位作者姓氏重合，或标题本身够独特（拉丁文 ≥4 个词或 ≥24 个字符、中日韩 ≥8 个字）之一佐证；不完全相同时，字符 3-gram Dice 与归一化编辑距离要一个 ≥0.90、另一个 ≥0.70，长度比 ≥0.85，并且必须有年份或作者佐证。标识符或年份冲突的候选直接丢掉。返回的 DOI 或 arXiv id 必须和请求的一致，对不上就记一笔原因并继续下一个来源，不会因为 429、403 或断网停掉整次查询。全部落空之后才把仍然空白的字段交给模型。来源徽章会写成「数据库 · Crossref」这样的具体库名。某个库因为没配置而失败时，结果旁边有一行说明，并链到设置里的文献库。
 
@@ -119,7 +119,7 @@ Without a key, add papers and edit every field by hand. Sample domains (多模�
 
 Windows notes: local doclib access requires a curl build with `--unix-socket` support (Windows System32 curl provides it); SSH remote requires the optional OpenSSH Client feature. The installer is currently unsigned, so Windows SmartScreen may show a warning before you choose **More info → Run anyway**.
 
-- **回退顺序**：卡片上方的顺序 chips 可 ↑↓ 调整，保存/导入按该顺序取第一个探测通过的源；「当前生效」一行始终显示实际使用的来源，全部失败时逐条列出失败原因。
+- **回退顺序**：卡片上方的顺序 chips 可 ↑↓ 调整，调整后立即保存（只保存顺序，表单里其他没保存的修改不受影响）；导入按该顺序取第一个探测通过的源；「当前生效」一行始终显示实际使用的来源，全部失败时逐条列出失败原因。
 - **自动补全**：解析完成后若已配置 AI Key，会自动补全元数据；AI 只填空白字段，从不覆盖你手动改过的内容（`overwrite=false` 语义）。
 - **解析档位 / 页码范围**：档位仅作用于本地与 SSH 的 doclib API，官方 API 用「模型版本」替代；页码范围非 `all` 时，官方 API 随同一次提交带上 `page_ranges`。
 

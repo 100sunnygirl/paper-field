@@ -34,7 +34,7 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<DomainMenu />);
     fireEvent.click(screen.getByRole("button", { name: "切换研究领域：多模态" }));
-    const menu = screen.getByRole("menu", { name: "领域快捷切换" });
+    const menu = screen.getByRole("listbox", { name: "切换研究领域" });
     expect(within(menu).getByText("指令对齐")).toBeInTheDocument();
     // 进度异步读取：等待聚合结果渲染。
     expect(await within(menu).findByText("AL-02 · 已读 0 / 5")).toBeInTheDocument();
@@ -47,7 +47,7 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1", selectDomain });
     render(<DomainMenu />);
     fireEvent.click(screen.getByRole("button", { name: "切换研究领域：多模态" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /强化学习/ }));
+    fireEvent.click(screen.getByRole("option", { name: /强化学习/ }));
     expect(selectDomain).toHaveBeenCalledTimes(1);
     expect(selectDomain).toHaveBeenCalledWith("d-3");
   });
@@ -57,13 +57,13 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1", selectDomain });
     render(<DomainMenu />);
     fireEvent.click(screen.getByRole("button", { name: "切换研究领域：多模态" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /多模态/ }));
+    fireEvent.click(screen.getByRole("option", { name: /多模态/ }));
     expect(selectDomain).not.toHaveBeenCalled();
     // 点当前领域只收起菜单；重新展开走「管理领域…」。
     fireEvent.click(screen.getByRole("button", { name: "切换研究领域：多模态" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /管理领域/ }));
+    fireEvent.click(screen.getByRole("button", { name: /管理领域/ }));
     expect(useField.getState().dialog).toBe("pick-domain");
-    expect(screen.queryByRole("menu", { name: "领域快捷切换" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "切换研究领域" })).toBeNull();
   });
 
   it("Esc 与外部点击收起下拉", () => {
@@ -72,11 +72,11 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     const trigger = screen.getByRole("button", { name: "切换研究领域：多模态" });
     fireEvent.click(trigger);
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("menu", { name: "领域快捷切换" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "切换研究领域" })).toBeNull();
 
     fireEvent.click(trigger);
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("menu", { name: "领域快捷切换" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "切换研究领域" })).toBeNull();
   });
 
   it("进度读取失败时降级：只显示名称与短码，不显示已读计数", async () => {
@@ -100,11 +100,34 @@ describe("DomainMenu · 领域强调色点", () => {
     });
     render(<DomainMenu />);
     fireEvent.click(screen.getByRole("button", { name: "切换研究领域：多模态" }));
-    const menu = screen.getByRole("menu", { name: "领域快捷切换" });
-    const rows = within(menu).getAllByRole("menuitem");
+    const menu = screen.getByRole("listbox", { name: "切换研究领域" });
+    const rows = within(menu).getAllByRole("option");
     expect(within(rows[1]).getByText("指令对齐")).toBeInTheDocument();
     const dot = rows[1].querySelector(".ef-domain-menu-dot") as HTMLElement | null;
     expect(dot?.getAttribute("style")).toContain("var(--pf-accent-indigo)");
     expect(rows[0].querySelector(".ef-domain-menu-dot")).toBeNull();
+  });
+});
+
+describe("DomainMenu · 键盘", () => {
+  it("方向键展开，Esc 收起并把焦点还给按钮；选中后焦点也回到按钮", () => {
+    const selectDomain = vi.fn(async () => undefined);
+    useField.setState({ domains: DOMAINS, selectedDomainId: "d-1", selectDomain });
+    render(<DomainMenu />);
+    const trigger = screen.getByRole("button", { name: "切换研究领域：多模态" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const list = screen.getByRole("listbox", { name: "切换研究领域" });
+    expect(list).toHaveFocus();
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "切换研究领域" })).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(trigger);
+    const again = screen.getByRole("listbox", { name: "切换研究领域" });
+    fireEvent.keyDown(again, { key: "ArrowDown" });
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(selectDomain).toHaveBeenCalledWith("d-2");
+    expect(trigger).toHaveFocus();
   });
 });
