@@ -1667,7 +1667,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: transparent;
 }
 /* 复读记录块（资料栏·阅读状态下方）：首次读完来自库内 read_at，
-   复读事件与备注是本机记录（如实标注）。 */
+   复读事件与备注来自库内 paper_rereads。 */
 .ef-reread {
   display: flex;
   flex-direction: column;
