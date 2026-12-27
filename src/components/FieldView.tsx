@@ -1313,7 +1313,11 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 size="sm"
                 variant="text"
                 title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
-                onClick={() => setIntakeView(DEFAULT_INTAKE_VIEW)}
+                onClick={(e) => {
+                  // 清空后这个按钮随即消失：焦点先交给第一个下拉，键盘操作不断线。
+                  e.currentTarget.closest(".ef-archive-tools")?.querySelector("select")?.focus();
+                  setIntakeView(DEFAULT_INTAKE_VIEW);
+                }}
               >
                 清空条件
               </Button>

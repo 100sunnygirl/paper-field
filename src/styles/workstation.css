@@ -594,7 +594,7 @@ kbd {
   display: grid;
   grid-template-columns: var(--pf-rail-width) var(--pf-paper-list-width) minmax(0, 1fr);
   grid-template-rows: var(--pf-dock-height) minmax(0, 1fr) var(--pf-status-height);
-  grid-template-areas: 
+  grid-template-areas:
     "dock nav read"
     "rail nav read"
     "status status status";
@@ -6315,13 +6315,13 @@ html[data-receded] body { background: var(--pf-canvas); }
 }
 
 @media (max-width: 700px) {
-  :root { --pf-rail-width: 0px; --pf-note-outdent: 16px; }
+  :root { --pf-rail-width: 0px; --pf-dock-height: 48px; --pf-note-outdent: 16px; }
   /* 底栏出现、侧轨消失时，行长不超过 701px 那一档。 */
   .ef-shell,
   .ef-shell.is-focus,
   .ef-shell[data-mode="system"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 48px minmax(0, 1fr) 64px;
+    grid-template-rows: var(--pf-dock-height) minmax(0, 1fr) 64px;
     grid-template-areas:
       "dock"
       "read"
