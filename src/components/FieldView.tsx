@@ -370,6 +370,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const selectedDomainId = useField((s) => s.selectedDomainId);
   const papers = useField((s) => s.papers);
   const archive = useField((s) => s.archive);
+  // archive 是筛选 / 搜索之后的结果；「库里有没有已读」看总数，筛空了工具行也留在原处。
+  const hasArchive = useField((s) => s.archive.length > 0 || s.stats.read > 0);
   const intake = useField((s) => s.intake);
   const jobs = useField((s) => s.jobs);
   const selectedPaperId = useField((s) => s.selectedPaperId);
@@ -531,8 +533,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const todayImportedCount = mode === "intake" ? countTodayImported(intake) : 0;
   const visible = mode === "archive" ? archiveItems : mode === "intake" ? intakeItems : list;
   // 按领域分组：只列归档里实际出现的领域（组头带已读数）。
-  const archiveDomains = domains.filter((d) => archive.some((p) => p.domainId === d.id));
-  const archiveYears = [...new Set(archive.map((p) => p.year).filter((y): y is number => y != null))].sort(
+  const archiveDomains = domains.filter((d) => d.id === archiveView.domainId || archive.some((p) => p.domainId === d.id));
+  const archiveYears = [...new Set([...archive.map((p) => p.year), archiveView.year].filter((y): y is number => y != null))].sort(
     (a, b) => b - a,
   );
   const archiveGroups =
@@ -768,10 +770,15 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           ) : null}
           {/* 三段化：未读 / 在读 / 已读一眼可见积压结构；本周新增标出活跃度。 */}
           {head ? (
-            <div className="ef-progress-segments" role="img" aria-label={`未读 ${head.unread} 篇，在读 ${head.reading} 篇，已读 ${head.read} 篇`}>
-              <span className="seg-unread mono">未读 {head.unread}</span>
-              <span className="seg-reading mono">在读 {head.reading}</span>
-              <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 {head.read}</span>
+            <div
+              className="ef-progress-segments"
+              style={{ "--pf-count-ch": `${String(head.unread + head.reading + head.read).length}ch` } as CSSProperties}
+              role="img"
+              aria-label={`未读 ${head.unread} 篇，在读 ${head.reading} 篇，已读 ${head.read} 篇`}
+            >
+              <span className="seg-unread mono">未读 <b>{head.unread}</b></span>
+              <span className="seg-reading mono">在读 <b>{head.reading}</b></span>
+              <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 <b>{head.read}</b></span>
             </div>
           ) : (
             <div className="ef-progress-segments">
@@ -1145,7 +1152,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         </div>
       ) : null}
 
-      {mode === "archive" && archive.length ? (
+      {mode === "archive" && hasArchive ? (
         <div className="ef-archive-tools" role="group" aria-label="归档筛选与排序">
           <label className="ef-tool-select">
             <span>领域</span>
@@ -1529,7 +1536,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       {listWaiting ? (
         <PaperListSkeleton shown={listSkeleton} rows={headTotal || undefined} />
       ) : viewError && visible.length === 0 ? null : visible.length === 0 ? (
-        mode === "archive" && !search.trim() && archive.length === 0 ? (
+        mode === "archive" && !search.trim() && !hasArchive ? (
           <ArchiveEmptyGuide />
         ) : mode === "intake" && !search.trim() && intake.length === 0 && activeJobs.length === 0 ? (
           <IntakeClearedGuide />
@@ -1543,7 +1550,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 </Button>
               </>
             ) : mode === "archive" ? (
-              archive.length
+              hasArchive
                 ? "没有符合条件的论文"
                 : "还没有已读论文"
             ) : mode === "intake" ? (

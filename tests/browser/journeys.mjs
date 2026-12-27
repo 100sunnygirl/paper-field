@@ -81,6 +81,26 @@ async function paperListAndNotes(page) {
   await page.locator("#note-summary").filter({ hasText: "手动笔记" }).waitFor();
 }
 
+/** 一块笔记开着时，按住鼠标点另一块的「写…」：按下引起的收起不能让按钮从指针底下移走。 */
+async function clickWhileEditing(page) {
+  await openWorkstation(page);
+  await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  await page.getByRole("heading", { name: CLIP_TITLE, level: 1 }).waitFor();
+  await page.getByRole("button", { name: "写总结", exact: true }).click();
+  const sentence = "浏览器验收：换块之前写的一句。";
+  await page.getByRole("textbox", { name: "总结内容" }).fill(sentence);
+  // 开写时页面会平滑滚到这一块。等它停稳再点：滚动途中收起的位移会被滚动位置抵消，测不出落空。
+  await page.waitForTimeout(800);
+  const target = page.getByRole("button", { name: "写亮点", exact: true });
+  // 真人按下到松手约 100ms，click() 的瞬间按放测不出来。
+  await target.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await page.getByRole("textbox", { name: "亮点内容" }).waitFor();
+  await page.locator("#note-summary").filter({ hasText: sentence }).filter({ hasText: "手动笔记" }).waitFor();
+}
+
 async function addPaperManual(page) {
   await openWorkstation(page);
   await page.getByRole("button", { name: /添加论文/ }).click();
@@ -407,6 +427,13 @@ export const journeys = [
     proves: "跨领域搜索能打开论文，手动笔记保存后显示来源",
     sources: ["src/components/PaperSearch.tsx", "src/components/Dossier.tsx", "src/lib/searchQuery.ts"],
     run: paperListAndNotes,
+  },
+  {
+    name: "click-while-editing",
+    entry: "阅读 → 写总结 → 直接点「写亮点」",
+    proves: "编辑框开着时点另一块笔记，点击不落空，前一块自动保存",
+    sources: ["src/components/Dossier.tsx", "src/lib/press.ts"],
+    run: clickWhileEditing,
   },
   {
     name: "add-paper-manual",

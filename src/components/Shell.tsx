@@ -300,8 +300,8 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                   </span>
                 )}
                 <span className="ef-drafts-block-count mono">{blocks.length} 块</span>
-                {meta ? (
-                  <button type="button" className="ef-drafts-group-save" onClick={() => void saveAllNoteDrafts(paperId)}>
+                {meta !== null ? (
+                  <button type="button" className="ef-drafts-group-save" disabled={!meta} onClick={() => void saveAllNoteDrafts(paperId)}>
                     保存本篇
                   </button>
                 ) : null}
@@ -319,9 +319,10 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                         {chars.length > DRAFT_PREVIEW_CHARS ? "…" : ""}
                       </span>
                       <span className="ef-drafts-row-actions">
-                        {meta ? (
+                        {meta !== null ? (
                           <button
                             type="button"
+                            disabled={!meta}
                             aria-label={`保存${NOTE_LABELS[kind].zh}草稿`}
                             title="保存这块草稿"
                             onClick={() => void saveNote(paperId, kind, value)}
@@ -371,13 +372,15 @@ export function StatusStrip() {
           ? "MinerU 不可用，可到设置页查看原因"
           : "MinerU：尚未探测"
         : "MinerU 未配置";
+  // 计数按总数的位数留宽：1 → 10 时后面的条目不动。
+  const digits = { minWidth: `${Math.max(2, String(stats.total).length)}ch` };
   return (
     <footer className="ef-status">
       <span>
-        已读 <b className={readPulse ? "is-read-pulse" : ""}>{booting ? "–" : stats.read}</b> / {booting ? "–" : stats.total}
+        已读 <b className={readPulse ? "is-read-pulse" : ""} style={digits}>{booting ? "–" : stats.read}</b> / {booting ? "–" : stats.total}
       </span>
       <span className="ok">
-        开源 <b>{booting ? "–" : stats.openSource}</b>
+        开源 <b style={digits}>{booting ? "–" : stats.openSource}</b>
       </span>
       <JobsToggle />
       <DraftsEntry />

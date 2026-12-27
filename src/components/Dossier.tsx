@@ -92,6 +92,7 @@ import {
   useSection,
   veilMotion,
 } from "./motion";
+import { afterPress } from "../lib/press";
 import { useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { announce } from "./Announcer";
@@ -156,23 +157,7 @@ function ReReadBlock({
           placeholder="复读备注"
           aria-label="复读备注"
         />
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => {
-            if (persistedInDb) {
-              const currentNote = note;
-              setNote("");
-              void recordPaperReRead(paperId, currentNote).then(setRecords);
-              return;
-            }
-            setRecords(recordReRead(paperId, note));
-            setNote("");
-            setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
-          }}
-        >
-          记录一次复读
-        </Button>
+        {/* 「清除」插在前面：备注框让出宽度，「记录一次复读」留在原处，可以连着点。 */}
         {records.length ? (
           <Button
             type="button"
@@ -190,6 +175,23 @@ function ReReadBlock({
             清除
           </Button>
         ) : null}
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => {
+            if (persistedInDb) {
+              const currentNote = note;
+              setNote("");
+              void recordPaperReRead(paperId, currentNote).then(setRecords);
+              return;
+            }
+            setRecords(recordReRead(paperId, note));
+            setNote("");
+            setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
+          }}
+        >
+          记录一次复读
+        </Button>
       </div>
       {records.length ? (
         <ul className="ef-reread-list">
@@ -423,7 +425,10 @@ function NoteEditor({
       data-saved-change={changed ? "true" : undefined}
     >
       <div className="ef-note-head">
-        {editing ? null : (
+        {/* 编辑中不可折叠：留着开关的位置，标题不左移。 */}
+        {editing ? (
+          <span className="ef-note-fold is-placeholder" aria-hidden="true" />
+        ) : (
           <button
             type="button"
             className="ef-note-fold"
@@ -488,7 +493,16 @@ function NoteEditor({
             value={value}
             onChange={(e) => setNoteDraft(paper.id, kind, e.target.value)}
             onKeyDown={onEditorKeyDown}
-            onBlur={() => void autosaveOnBlur()}
+            onBlur={(e) => {
+              // 按着鼠标点到别处时，等松手（click 已送达）再保存收起：
+              // 按下那一刻就收起，下面的按钮会从指针底下滑走，这一下就点空了。
+              const field = e.currentTarget;
+              afterPress((deferred) => {
+                // 那一下点的又是这个编辑框：继续写，不收起。
+                if (deferred && document.activeElement === field) return;
+                void autosaveOnBlur();
+              });
+            }}
             aria-label={`${label.zh}内容`}
             placeholder={NOTE_HINT_QUESTIONS[kind]}
           />
@@ -508,6 +522,12 @@ function NoteEditor({
             </span>
             {/* 按住焦点再动作（onMouseDown preventDefault）：这三个按钮不触发失焦自动保存，
                 「放弃修改」才能真正丢掉未保存的内容，插入引用也不会被自动保存清掉。 */}
+            {/* 写到一半解析才完成时，这个按钮出现在空白一侧，不推动右边两个。 */}
+            {paper.parsedMarkdown.trim() ? (
+              <Button type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={quoteFromFulltext} disabled={saving}>
+                引用解析全文
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
@@ -518,11 +538,6 @@ function NoteEditor({
             >
               放弃修改
             </Button>
-            {paper.parsedMarkdown.trim() ? (
-              <Button type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={quoteFromFulltext} disabled={saving}>
-                引用解析全文
-              </Button>
-            ) : null}
             <Button
               type="button"
               size="sm"
@@ -857,31 +872,30 @@ function FulltextDoc({
             }
           }}
         />
-        {searchQuery.trim() ? (
-          <>
-            <span className="ef-ft-search-count mono" aria-live="polite">
-              {hitCount ? `第 ${hitIndex < 0 ? 0 : hitIndex + 1} / ${hitCount} 处` : "0 处"}
-            </span>
-            <button
-              type="button"
-              aria-label="上一处命中"
-              title="上一处命中"
-              disabled={!hitCount}
-              onClick={() => searchNext(-1)}
-            >
-              <Icon name="up" />
-            </button>
-            <button
-              type="button"
-              aria-label="下一处命中"
-              title="下一处命中"
-              disabled={!hitCount}
-              onClick={() => searchNext(1)}
-            >
-              <Icon name="down" />
-            </button>
-          </>
-        ) : null}
+        {/* 计数与上一处 / 下一处一直占着位置，没有检索词时隐去：输入框不会一打字就变窄。 */}
+        <span className="ef-ft-search-hits" style={searchQuery.trim() ? undefined : { visibility: "hidden" }}>
+          <span className="ef-ft-search-count mono" aria-live="polite">
+            {!searchQuery.trim() ? "" : hitCount ? `第 ${hitIndex < 0 ? 0 : hitIndex + 1} / ${hitCount} 处` : "0 处"}
+          </span>
+          <button
+            type="button"
+            aria-label="上一处命中"
+            title="上一处命中"
+            disabled={!hitCount}
+            onClick={() => searchNext(-1)}
+          >
+            <Icon name="up" />
+          </button>
+          <button
+            type="button"
+            aria-label="下一处命中"
+            title="下一处命中"
+            disabled={!hitCount}
+            onClick={() => searchNext(1)}
+          >
+            <Icon name="down" />
+          </button>
+        </span>
       </div>
       {/* 校正层生效时展示校正后文本；原文随时可对照（applyCorrections 只替换小节正文）。 */}
       <div
@@ -1712,7 +1726,10 @@ function ContextPanel({
                 {nextAction.label}
               </button>
             ) : (
-              <b className="is-done">本篇已完成</b>
+              <b className="is-done">
+                <Icon name="check" />
+                本篇已完成
+              </b>
             )}
           </div>
         </section>
@@ -2739,16 +2756,7 @@ export function ReadingStage({
             分隔线之后是对这篇论文的动作：「打开 PDF」是全屏唯一的 primary，编辑论文信息 /
             移动 / 删除这类低频管理操作收进最右的「⋯」。笔记不在这里：每块笔记就地编辑。
             所有控件同高，基线对齐。 */}
-        <Button
-          type="button"
-          variant="text"
-          className={`ef-focus-btn${focus ? " is-on" : ""}`}
-          title={focus ? "退出专注，恢复论文列表与资料栏" : "隐藏论文列表与资料栏，只留正文"}
-          onClick={onToggleFocus}
-        >
-          <Icon name="focus" />
-          {focus ? "退出专注" : "专注阅读"}
-        </Button>
+        {/* 会出现又消失的两个（资料、全文并读）排在最左、挨着空白：出现时占的是空白，其余按钮不动。 */}
         <Button
           type="button"
           variant="text"
@@ -2771,6 +2779,16 @@ export function ReadingStage({
             {fulltextSplit ? "退出并读" : "全文并读"}
           </Button>
         ) : null}
+        <Button
+          type="button"
+          variant="text"
+          className={`ef-focus-btn${focus ? " is-on" : ""}`}
+          title={focus ? "退出专注，恢复论文列表与资料栏" : "隐藏论文列表与资料栏，只留正文"}
+          onClick={onToggleFocus}
+        >
+          <Icon name="focus" />
+          {focus ? "退出专注" : "专注阅读"}
+        </Button>
         {paper.pdfPath ? (
           <Button
             type="button"
@@ -2943,6 +2961,19 @@ export function ReadingStage({
               <h2 className="ef-section-label" id="notes-heading" tabIndex={-1}>
                 <span>阅读笔记</span>
               </h2>
+              {/* 有草稿时常驻统一出口：逐块保存不再需要挨个点。 */}
+              {draftCount ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="ef-save-all"
+                  title="保存这篇论文当前全部未保存的笔记草稿"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void saveAllNoteDrafts(paper.id)}
+                >
+                  保存本篇全部（{draftCount} 处草稿）
+                </Button>
+              ) : null}
               {/* 笔记进度：点击跳到下一块空笔记开写；写满那一刻轻弹一下（is-celebrate）。 */}
               <button
                 type="button"
@@ -2962,19 +2993,6 @@ export function ReadingStage({
                 笔记 {notesWritten}
                 <span className="mono">/{NOTE_DISPLAY_ORDER.length}</span>
               </button>
-              {/* 有草稿时常驻统一出口：逐块保存不再需要挨个点。 */}
-              {draftCount ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="ef-save-all"
-                  title="保存这篇论文当前全部未保存的笔记草稿"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => void saveAllNoteDrafts(paper.id)}
-                >
-                  保存本篇全部（{draftCount} 处草稿）
-                </Button>
-              ) : null}
             </div>
             {noteLayout.order.map((kind, index) => (
               <NoteEditor
@@ -3040,16 +3058,20 @@ export function ReadingStage({
             <Icon name="up" />
             上一篇
           </Button>
-          <span className="ef-focus-pager-pos mono" aria-live="polite">
+          <span
+            className="ef-focus-pager-pos mono"
+            style={{ minWidth: `max(44px, ${2 * String(pagerTotal).length + 3}ch)` }}
+            aria-live="polite"
+          >
             {pagerIndex < 0 ? "—" : `${pagerIndex + 1} / ${pagerTotal}`}
           </span>
           {paper.readingStatus === "read" ? (
-            <Button type="button" variant="text" size="sm" disabled title="这篇论文已标记为已读">
+            <Button type="button" variant="text" size="sm" className="ef-focus-pager-read" disabled title="这篇论文已标记为已读">
               <Icon name="check" />
               已读
             </Button>
           ) : (
-            <Button type="button" variant="text" size="sm" onClick={() => void markRead(paper.id)}>
+            <Button type="button" variant="text" size="sm" className="ef-focus-pager-read" onClick={() => void markRead(paper.id)}>
               <Icon name="check" />
               标已读
             </Button>
