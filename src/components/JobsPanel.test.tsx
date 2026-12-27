@@ -225,7 +225,7 @@ describe("JobsPanel", () => {
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "MinerU 解析批次" });
 
-    fireEvent.click(within(card).getByRole("button", { name: "文字列表" }));
+    fireEvent.click(within(card).getByRole("radio", { name: "文字列表" }));
     const list = within(card).getByRole("list", { name: /逐篇列表/ });
     expect(within(list).getByText("Title p1")).toBeInTheDocument();
     expect(within(list).getByText("失败")).toBeInTheDocument();
@@ -237,7 +237,7 @@ describe("JobsPanel", () => {
     await waitFor(() => expect(actions.selectPaper).toHaveBeenCalledWith("p1"));
 
     // 切回色块。
-    fireEvent.click(within(card).getByRole("button", { name: "色块" }));
+    fireEvent.click(within(card).getByRole("radio", { name: "色块" }));
     expect(card.querySelector(".ef-segments")).not.toBeNull();
   });
 
@@ -401,12 +401,12 @@ describe("JobsPanel", () => {
     expect(within(history).getAllByRole("listitem")).toHaveLength(3);
 
     // 只看 AI：补全完成的一条。
-    fireEvent.click(within(history).getByRole("button", { name: "AI" }));
+    fireEvent.click(within(history).getByRole("radio", { name: "AI" }));
     expect(within(history).getAllByRole("listitem")).toHaveLength(1);
     expect(within(history).getByText("补全论文信息")).toBeInTheDocument();
 
     // 只看失败：失败的一条带原因。
-    fireEvent.click(within(history).getByRole("button", { name: "失败" }));
+    fireEvent.click(within(history).getByRole("radio", { name: "失败" }));
     expect(within(history).getAllByRole("listitem")).toHaveLength(1);
     expect(within(history).getByText("Token 过期")).toBeInTheDocument();
 
@@ -417,7 +417,7 @@ describe("JobsPanel", () => {
     expect(within(history).getByText("没有符合条件的作业")).toBeInTheDocument();
 
     // 回到全部：清除已完成只留失败项。
-    fireEvent.click(within(history).getByRole("button", { name: "全部" }));
+    fireEvent.click(within(history).getByRole("radio", { name: "全部" }));
     fireEvent.change(within(history).getByRole("searchbox", { name: "搜索结束作业" }), { target: { value: "" } });
     fireEvent.click(within(history).getByRole("button", { name: "清除已完成" }));
     expect(within(history).getAllByRole("listitem")).toHaveLength(1);
@@ -484,13 +484,14 @@ describe("JobsPanel", () => {
     const bar = screen.getByRole("contentinfo", { name: "完成提醒偏好" });
 
     // 默认：开启 + 批次汇总 + 不开系统通知。
-    const enabled = within(bar).getByRole("checkbox", { name: "完成时提醒我" }) as HTMLInputElement;
+    const enabled = within(bar).getByRole("switch", { name: "完成时提醒我" }) as HTMLInputElement;
     expect(enabled.checked).toBe(true);
-    const system = within(bar).getByRole("checkbox", { name: "失焦系统通知" }) as HTMLInputElement;
+    const system = within(bar).getByRole("switch", { name: "窗口不在前台时发系统通知" }) as HTMLInputElement;
     expect(system.checked).toBe(false);
 
     // 切换口径 → localStorage 保存；关闭总开关后口径与系统通知都不再可用。
-    fireEvent.change(within(bar).getByRole("combobox", { name: "完成提醒口径" }), { target: { value: "perItem" } });
+    const mode = within(bar).getByRole("radiogroup", { name: "提醒方式" });
+    fireEvent.click(within(mode).getByRole("radio", { name: /逐/ }));
     expect(localStorage.getItem("paper-field.job-notify")).toContain('"mode":"perItem"');
 
     fireEvent.click(enabled);
@@ -498,20 +499,21 @@ describe("JobsPanel", () => {
       enabled: false,
       mode: "perItem",
     });
-    expect((within(bar).getByRole("combobox", { name: "完成提醒口径" }) as HTMLSelectElement).disabled).toBe(true);
+    for (const radio of within(mode).getAllByRole("radio")) expect(radio).toBeDisabled();
+    expect(within(bar).getByText("先打开完成提醒")).toBeInTheDocument();
     expect(system.disabled).toBe(true);
   });
 
   it("失焦系统通知在当前环境不支持时给出提示并保持关闭", async () => {
     render(<JobsPanel />);
     const bar = screen.getByRole("contentinfo", { name: "完成提醒偏好" });
-    fireEvent.click(within(bar).getByRole("checkbox", { name: "失焦系统通知" }));
+    fireEvent.click(within(bar).getByRole("switch", { name: "窗口不在前台时发系统通知" }));
     await waitFor(() =>
       expect(useField.getState().flash?.text).toContain("当前环境不支持系统通知"),
     );
     // 不支持的开关保持关闭，不写入偏好。
     expect(localStorage.getItem("paper-field.job-notify")).toBe(null);
-    const system = within(bar).getByRole("checkbox", { name: "失焦系统通知" }) as HTMLInputElement;
+    const system = within(bar).getByRole("switch", { name: "窗口不在前台时发系统通知" }) as HTMLInputElement;
     expect(system.checked).toBe(false);
   });
 

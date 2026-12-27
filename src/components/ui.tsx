@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
 import { dialogEntrance } from "../lib/motion";
 import { menuDownLeft } from "./motion";
+import type { ExportContentOptions } from "../lib/export";
 import { LOADING_LONG_MS } from "../lib/wait";
+import type { ExportFormat } from "../store";
 import { announce, DialogAnnouncer } from "./Announcer";
 import { ScrollArea } from "./ScrollArea";
 import { useDelayedFlag } from "./useDelayedFlag";
@@ -327,6 +329,239 @@ export function Field({
       {children}
     </label>
   );
+}
+
+/**
+ * 开关：开或关一项设置，当场生效。要等「保存 / 提交」才生效的勾选仍用普通复选框。
+ * note 写当前为什么不能动，或打开后会怎样；读屏时跟在名称后面念。
+ */
+export function Switch({
+  label,
+  checked,
+  onChange,
+  disabled = false,
+  note,
+  title,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+  note?: ReactNode;
+  title?: string;
+}) {
+  const id = useId();
+  return (
+    <span className="ef-switch-row">
+      <label className="ef-switch" title={title}>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          disabled={disabled}
+          aria-describedby={note ? `${id}-note` : undefined}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {label}
+      </label>
+      {note ? (
+        <span id={`${id}-note`} className="ef-switch-note">
+          {note}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export interface Choice<T extends string> {
+  value: T;
+  label: ReactNode;
+  /** 单选组里写在名称下面的一行说明；分段控件里是悬停提示。 */
+  hint?: string;
+  disabled?: boolean;
+}
+
+interface ChoiceProps<T extends string> {
+  /** 这组选择设置的是什么。 */
+  label: string;
+  /** null = 当前没有一个统一的值。 */
+  value: T | null;
+  options: ReadonlyArray<Choice<T>>;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  className?: string;
+}
+
+/** 分段控件：选项少、名称短，全部摊开选一个。方向键在选项间移动。 */
+export function Segmented<T extends string>({ label, value, options, onChange, disabled = false, className = "" }: ChoiceProps<T>) {
+  const name = useId();
+  return (
+    <div className={`ef-seg ${className}`.trim()} role="radiogroup" aria-label={label}>
+      {options.map((item) => (
+        <label key={item.value} className="ef-seg-item" title={item.hint}>
+          <input
+            type="radio"
+            name={name}
+            value={item.value}
+            checked={item.value === value}
+            disabled={disabled || item.disabled}
+            onChange={() => onChange(item.value)}
+          />
+          {item.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** 单选组：每个选项带一行说明，不用点开也能比较。 */
+export function RadioGroup<T extends string>({ label, value, options, onChange, disabled = false, className = "" }: ChoiceProps<T>) {
+  const name = useId();
+  return (
+    <div className={`ef-radios ${className}`.trim()} role="radiogroup" aria-label={label}>
+      {options.map((item) => (
+        <label key={item.value} className="ef-radio">
+          <input
+            type="radio"
+            name={name}
+            value={item.value}
+            checked={item.value === value}
+            disabled={disabled || item.disabled}
+            aria-labelledby={`${name}-${item.value}`}
+            aria-describedby={item.hint ? `${name}-${item.value}-hint` : undefined}
+            onChange={() => onChange(item.value)}
+          />
+          <span id={`${name}-${item.value}`}>{item.label}</span>
+          {item.hint ? <small id={`${name}-${item.value}-hint`}>{item.hint}</small> : null}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** 分段控件 / 单选组在表单里的一格：标题写在上面，和 Field 同一张脸（组不能包在 <label> 里）。 */
+export function ChoiceField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="ef-field">
+      <span aria-hidden="true">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+const EXPORT_FORMATS: ReadonlyArray<Choice<ExportFormat>> = [
+  { value: "folders", label: "Markdown 文件夹", hint: "每篇论文一个 .md，按领域分文件夹，适合放进笔记软件" },
+  { value: "merged", label: "单文件 Markdown", hint: "所有论文合成一个 .md，适合直接发给别人" },
+  { value: "json", label: "结构化 JSON", hint: "字段完整，适合用脚本处理" },
+  { value: "bibtex", label: "BibTeX", hint: "只含引用条目，导入 Zotero 或 LaTeX" },
+];
+
+/** 导出格式与内容：设置页的「数据导出」和批量导出对话框共用，两处的顺序、叫法与默认值一致。 */
+export function ExportOptions({
+  format,
+  include,
+  onFormat,
+  onInclude,
+  disabled = false,
+}: {
+  format: ExportFormat;
+  include: ExportContentOptions;
+  onFormat: (format: ExportFormat) => void;
+  onInclude: (include: ExportContentOptions) => void;
+  disabled?: boolean;
+}) {
+  const contents = [
+    ["notes", "现场笔记"],
+    ["abstract", "摘要"],
+    ["parsedText", "解析全文"],
+  ] as const;
+  return (
+    <>
+      <ChoiceField label="导出格式">
+        <RadioGroup label="导出格式" value={format} options={EXPORT_FORMATS} onChange={onFormat} disabled={disabled} />
+      </ChoiceField>
+      {format === "bibtex" ? null : (
+        <fieldset className="ef-export-content">
+          <legend>导出内容</legend>
+          {contents.map(([key, name]) => (
+            <label key={key}>
+              <input
+                type="checkbox"
+                checked={include[key]}
+                disabled={disabled}
+                onChange={(e) => onInclude({ ...include, [key]: e.target.checked })}
+              />
+              {name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </>
+  );
+}
+
+/**
+ * 从按钮展开的浮层：点外面或焦点移到外面就收起；Esc 只收起这一层，焦点回到按钮。
+ * 在 window 的捕获阶段拦 Esc：外面的对话框（document 捕获）与 App（window 冒泡）都不会跟着关。
+ */
+export function usePopup(rootRef: RefObject<HTMLElement | null>, open: boolean, onClose: () => void): void {
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    if (!open) return;
+    const root = rootRef.current;
+    const onDown = (event: MouseEvent) => {
+      if (!root?.contains(event.target as Node)) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      root?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget as Node | null;
+      if (next && !root?.contains(next)) close();
+    };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    root?.addEventListener("focusout", onFocusOut);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+      root?.removeEventListener("focusout", onFocusOut);
+    };
+  }, [open, rootRef]);
+}
+
+/** 打开菜单时把焦点放到当前项，没有当前项就放到第一项。 */
+export function focusMenu(menu: HTMLElement | null): void {
+  const item =
+    menu?.querySelector<HTMLElement>('[role^="menuitem"][aria-checked="true"]') ??
+    menu?.querySelector<HTMLElement>('[role^="menuitem"]');
+  item?.focus({ preventScroll: true });
+  item?.scrollIntoView?.({ block: "nearest" });
+}
+
+/** 菜单里的 ↑ ↓ Home End。挂在 role="menu" 的 onKeyDown 上，菜单项都是 tabIndex={-1}。 */
+export function moveInMenu(event: ReactKeyboardEvent<HTMLElement>): void {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+  if (!items.length) return;
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const next =
+    event.key === "ArrowDown"
+      ? (at + 1) % items.length
+      : event.key === "ArrowUp"
+        ? (Math.max(at, 0) - 1 + items.length) % items.length
+        : event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? items.length - 1
+            : -1;
+  if (next < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  items[next]!.focus();
 }
 
 export function Empty({ title, action }: { title: string; action?: ReactNode }) {

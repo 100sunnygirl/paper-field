@@ -43,7 +43,7 @@ import { useField } from "../store";
 import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
-import { Button, Icon } from "./ui";
+import { Button, Icon, Segmented, Switch } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
 const SEGMENT_LIMIT = 48;
@@ -191,8 +191,7 @@ function JobsPanelBody() {
         <Button
           type="button"
           variant="text"
-          className="ef-icon-btn"
-          aria-pressed={jobsPinned}
+          className={`ef-icon-btn${jobsPinned ? " is-on" : ""}`}
           aria-label={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏"}
           title={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏：不挡正文，Esc 不再收起"}
           onClick={() => setJobsPinned(!jobsPinned)}
@@ -398,35 +397,26 @@ function NotifyPrefsBar() {
 
   return (
     <footer className="ef-jobs-notify" aria-label="完成提醒偏好">
-      <label className="ef-notify-toggle">
-        <input
-          type="checkbox"
-          checked={prefs.enabled}
-          onChange={(e) => update({ enabled: e.target.checked })}
-        />
-        完成时提醒我
-      </label>
-      <select
-        aria-label="完成提醒口径"
-        value={prefs.mode}
+      <div className="ef-notify-row">
+        <Switch label="完成时提醒我" checked={prefs.enabled} onChange={(enabled) => update({ enabled })} />
+        <span className="ef-notify-mode">
+          <span aria-hidden="true">提醒方式</span>
+          <Segmented
+            label="提醒方式"
+            value={prefs.mode}
+            options={NOTIFY_MODES}
+            disabled={!prefs.enabled}
+            onChange={(mode) => update({ mode })}
+          />
+        </span>
+      </div>
+      <Switch
+        label="窗口不在前台时发系统通知"
+        checked={prefs.system}
         disabled={!prefs.enabled}
-        onChange={(e) => update({ mode: e.target.value as JobNotifyMode })}
-      >
-        {NOTIFY_MODES.map((item) => (
-          <option key={item.value} value={item.value}>
-            {item.label}
-          </option>
-        ))}
-      </select>
-      <label className="ef-notify-toggle" title="窗口失焦时发系统级通知（需通知权限）">
-        <input
-          type="checkbox"
-          checked={prefs.system}
-          disabled={!prefs.enabled}
-          onChange={(e) => void toggleSystem(e.target.checked)}
-        />
-        失焦系统通知
-      </label>
+        note={prefs.enabled ? undefined : "先打开完成提醒"}
+        onChange={(on) => void toggleSystem(on)}
+      />
     </footer>
   );
 }
@@ -507,26 +497,16 @@ function BatchCard({
         </span>
       </header>
 
-      <div className="ef-batchcard-views" role="group" aria-label="逐篇进度视图">
-        <Button
-          type="button"
-          size="sm"
-          variant="text"
-          aria-pressed={view === "blocks"}
-          onClick={() => setView("blocks")}
-        >
-          色块
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="text"
-          aria-pressed={view === "list"}
-          onClick={() => setView("list")}
-        >
-          文字列表
-        </Button>
-      </div>
+      <Segmented
+        className="ef-batchcard-views"
+        label="逐篇进度视图"
+        value={view}
+        options={[
+          { value: "blocks", label: "色块" },
+          { value: "list", label: "文字列表" },
+        ]}
+        onChange={setView}
+      />
 
       {view === "list" ? (
         <ScrollArea as="ol" lane="list" className="ef-seglist" aria-label={`逐篇列表：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}>
@@ -1154,19 +1134,7 @@ function HistoryList({
       </h3>
       {history.length ? (
         <div className="ef-hist-tools">
-          <div className="ef-hist-chips" role="group" aria-label="结束作业类型过滤">
-            {HISTORY_FILTERS.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                className={`ef-log-chip${filter === item.value ? " is-on" : ""}`}
-                aria-pressed={filter === item.value}
-                onClick={() => setFilter(item.value)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <Segmented label="结束作业类型" value={filter} options={HISTORY_FILTERS} onChange={setFilter} />
           <input
             type="search"
             value={query}

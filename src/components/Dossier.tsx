@@ -82,6 +82,7 @@ import {
   chipMotion,
   pagerMotion,
   paperMotion,
+  menuDownLeft,
   splitMotion,
   stageMotion,
   tipMotion,
@@ -99,7 +100,21 @@ import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
 import { PaperPageSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
-import { Button, Dialog, Empty, ExternalResource, Icon, SourceBadge, type IconName } from "./ui";
+import {
+  Button,
+  Dialog,
+  Empty,
+  ExternalResource,
+  focusMenu,
+  Icon,
+  moveInMenu,
+  Segmented,
+  SourceBadge,
+  Switch,
+  usePopup,
+  type Choice,
+  type IconName,
+} from "./ui";
 
 /** 本页目录里解析全文章节二级项的显示上限：更长的全文只列前若干节并注明其余节数。 */
 const TOC_SECTION_LIMIT = 30;
@@ -1382,24 +1397,18 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
             ))}
           </div>
           <div className="ef-draft-style">
-            <label>
-              风格
-              <select
-                aria-label="起草风格"
+            <div className="ef-draft-row">
+              <span aria-hidden="true">风格</span>
+              <Segmented
+                label="起草风格"
                 value={style}
-                onChange={(e) => {
-                  const next = e.target.value as NoteStyle;
+                options={(Object.keys(NOTE_STYLE_LABELS) as NoteStyle[]).map((value) => ({ value, label: NOTE_STYLE_LABELS[value] }))}
+                onChange={(next) => {
                   setStyle(next);
                   saveNoteStyle(next);
                 }}
-              >
-                {(Object.keys(NOTE_STYLE_LABELS) as NoteStyle[]).map((value) => (
-                  <option key={value} value={value}>
-                    {NOTE_STYLE_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
             <label>
               领域上下文
               <textarea
@@ -1442,6 +1451,86 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
         </div>
       ) : null}
     </>
+  );
+}
+
+const OPEN_SOURCE_CHOICES: ReadonlyArray<Choice<OpenSource>> = [
+  { value: "unknown", label: "未知" },
+  { value: "open", label: "开源" },
+  { value: "closed", label: "闭源" },
+  { value: "request", label: "需申请" },
+];
+
+/** 全文并读面板的「小节」菜单：选一节就滚过去，面板正停在哪一节，哪一节打勾。 */
+function SectionMenu({ headings, onJump }: { headings: Array<{ id: string; number: string; text: string }>; onJump: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLElement>(null);
+  usePopup(rootRef, open, () => setOpen(false));
+  useEffect(() => {
+    if (open) focusMenu(viewRef.current);
+  }, [open]);
+
+  function show() {
+    const body = rootRef.current?.closest(".ef-fulltext-panel")?.querySelector(".ef-fulltext-panel-body");
+    const line = (body?.getBoundingClientRect().top ?? 0) + 24;
+    const passed = headings.filter((heading) => {
+      const el = body?.querySelector(`#${heading.id}`);
+      return el ? el.getBoundingClientRect().top <= line : false;
+    });
+    setCurrent(passed[passed.length - 1]?.id ?? null);
+    setOpen(true);
+  }
+
+  return (
+    <div className="ef-menu-wrap" ref={rootRef}>
+      <Button
+        type="button"
+        size="sm"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="按小节跳转"
+        onClick={() => (open ? setOpen(false) : show())}
+      >
+        小节
+        <Icon name="down" />
+      </Button>
+      {open ? (
+        <ScrollArea
+          ref={viewRef}
+          rootRef={menuDownLeft}
+          rootClassName="ef-action-menu ef-section-menu"
+          className="ef-section-menu-view"
+          lane="menu"
+          role="menu"
+          aria-label="跳到小节"
+          onKeyDown={moveInMenu}
+        >
+          {headings.map((heading) => (
+            <button
+              key={heading.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={heading.id === current}
+              tabIndex={-1}
+              onClick={() => {
+                setOpen(false);
+                rootRef.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+                onJump(heading.id);
+              }}
+            >
+              <span className="ef-pick-tick" aria-hidden="true">
+                {heading.id === current ? <Icon name="check" /> : null}
+              </span>
+              <span>
+                §{heading.number} {heading.text}
+              </span>
+            </button>
+          ))}
+        </ScrollArea>
+      ) : null}
+    </div>
   );
 }
 
@@ -1637,7 +1726,10 @@ function ContextPanel({
                 {nextAction.label}
               </button>
             ) : (
-              <b className="is-done">本篇已完成</b>
+              <b className="is-done">
+                <Icon name="check" />
+                本篇已完成
+              </b>
             )}
           </div>
         </section>
@@ -1646,20 +1738,15 @@ function ContextPanel({
             阅读状态
             <SaveMark id={`reading:${paper.id}`} />
           </h2>
-          <label className="ef-status-select">
-            <Icon name={paper.readingStatus === "read" ? "check" : "file"} />
-            <select
-              aria-label="修改阅读状态"
-              value={paper.readingStatus}
-              onChange={(e) => void setReadingStatus(e.target.value as ReadingStatus, paper.id)?.catch(() => {})}
-            >
-              {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((status) => (
-                <option key={status} value={status}>
-                  {READING_STATUS_LABELS[status]}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Segmented
+            label="阅读状态"
+            value={paper.readingStatus}
+            options={(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((status) => ({
+              value: status,
+              label: READING_STATUS_LABELS[status],
+            }))}
+            onChange={(status) => void setReadingStatus(status, paper.id)?.catch(() => {})}
+          />
           {paper.readingStatus === "read" && paper.readAt ? (
             <p className="ef-read-date">{`标记于 ${formatDate(paper.readAt)}`}</p>
           ) : paper.readingStatus === "reading" ? (
@@ -1716,22 +1803,18 @@ function ContextPanel({
             </span>
             <span className="mono">{[venue, yearLabel].filter(Boolean).join(" ") || "未提供"}</span>
           </div>
-          <label className="ef-os-select">
+          <div className="ef-os-select">
             <span className="ef-os-label">
               开源状态
               <SaveMark id={`open:${paper.id}`} />
             </span>
-            <select
+            <Segmented
+              label="开源状态"
               value={paper.codeOpenSource}
-              onChange={(e) => void setOpenSource(e.target.value as OpenSource, paper.id).catch(() => {})}
-              aria-label="开源状态"
-            >
-              <option value="unknown">未知</option>
-              <option value="open">开源</option>
-              <option value="closed">闭源</option>
-              <option value="request">需申请</option>
-            </select>
-          </label>
+              options={OPEN_SOURCE_CHOICES}
+              onChange={(value) => void setOpenSource(value, paper.id).catch(() => {})}
+            />
+          </div>
           <details ref={detailsMotion} className="ef-metadata-details">
             <summary>
               <Icon name="right" />
@@ -1952,19 +2035,14 @@ function ContextPanel({
                 A+
               </button>
             </div>
-            <div className="ef-appearance-row" role="group" aria-label="正文行宽">
-              <span className="ef-appearance-label">行宽</span>
-              {(Object.keys(WIDTH_SCALES) as ReadWidthStep[]).map((step) => (
-                <button
-                  key={step}
-                  type="button"
-                  className="ef-appearance-width"
-                  aria-pressed={appearance.width === step}
-                  onClick={() => onChangeAppearance({ ...appearance, width: step })}
-                >
-                  {WIDTH_STEP_LABELS[step]}
-                </button>
-              ))}
+            <div className="ef-appearance-row">
+              <span className="ef-appearance-label" aria-hidden="true">行宽</span>
+              <Segmented
+                label="正文行宽"
+                value={appearance.width}
+                options={(Object.keys(WIDTH_SCALES) as ReadWidthStep[]).map((step) => ({ value: step, label: WIDTH_STEP_LABELS[step] }))}
+                onChange={(width) => onChangeAppearance({ ...appearance, width })}
+              />
             </div>
             <div className="ef-appearance-actions">
               {appearanceOverride ? (
@@ -2015,20 +2093,15 @@ function ContextPanel({
               <Icon name="file" />
               补全论文信息
             </AiGateButton>
-            <label
-              className={`ef-ai-preview-toggle${previewFirst ? " is-on" : ""}`}
+            <Switch
+              label="先预览再写入"
               title="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
-            >
-              <input
-                type="checkbox"
-                checked={previewFirst}
-                onChange={(e) => {
-                  setPreviewFirst(e.target.checked);
-                  savePreviewFirst(e.target.checked);
-                }}
-              />
-              先预览再写入
-            </label>
+              checked={previewFirst}
+              onChange={(on) => {
+                setPreviewFirst(on);
+                savePreviewFirst(on);
+              }}
+            />
             {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
               <div ref={section} className="ef-lookup-hint">
                 {lookupHint.notices.map((notice) => (
@@ -2376,13 +2449,17 @@ export function ReadingStage({
     setFulltextPick(null);
   }, [paper?.id]);
 
+  usePopup(menuRef, menuOpen, () => setMenuOpen(false));
   useEffect(() => {
-    const onDoc = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("click", onDoc);
-    return () => document.removeEventListener("click", onDoc);
-  }, []);
+    if (menuOpen) focusMenu(actionMenuRef.current);
+  }, [menuOpen]);
+
+  /** 菜单动作：先收起并把焦点还给「⋯」，对话框关掉后焦点才有地方回。 */
+  function runMenuAction(dialog: "edit-paper" | "move-paper" | "delete-paper") {
+    setMenuOpen(false);
+    menuRef.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+    openDialog(dialog, paper?.id);
+  }
 
   useEffect(() => {
     const root = scrollRef.current;
@@ -2694,8 +2771,7 @@ export function ReadingStage({
           <Button
             type="button"
             variant="text"
-            className="ef-split-btn"
-            aria-pressed={fulltextSplit}
+            className={`ef-split-btn${fulltextSplit ? " is-on" : ""}`}
             title={fulltextSplit ? "收起解析全文面板，回到单栏" : "上半屏解析全文、下半屏摘要与笔记，边读全文边写笔记"}
             onClick={() => setFulltextSplit((value) => !value)}
           >
@@ -2706,8 +2782,7 @@ export function ReadingStage({
         <Button
           type="button"
           variant="text"
-          className="ef-focus-btn"
-          aria-pressed={focus}
+          className={`ef-focus-btn${focus ? " is-on" : ""}`}
           title={focus ? "退出专注，恢复论文列表与资料栏" : "隐藏论文列表与资料栏，只留正文"}
           onClick={onToggleFocus}
         >
@@ -2754,43 +2829,31 @@ export function ReadingStage({
             className="ef-icon-btn ef-more-btn"
             aria-label="更多操作"
             title="更多操作"
+            aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls="action-menu"
             onClick={() => setMenuOpen((open) => !open)}
           >
             <Icon name="more" />
           </Button>
-          <div ref={actionMenuRef} className="ef-action-menu" id="action-menu" hidden={!menuOpen}>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                openDialog("edit-paper", paper.id);
-              }}
-            >
+          <div
+            ref={actionMenuRef}
+            className="ef-action-menu"
+            id="action-menu"
+            role="menu"
+            aria-label="更多操作"
+            hidden={!menuOpen}
+            onKeyDown={moveInMenu}
+          >
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => runMenuAction("edit-paper")}>
               <Icon name="edit" />
-              <span className="ef-menu-text">
-                编辑论文信息
-              </span>
+              编辑论文信息
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                openDialog("move-paper", paper.id);
-              }}
-            >
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => runMenuAction("move-paper")}>
               <Icon name="inbox" />
               移动到其他领域
             </button>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => {
-                setMenuOpen(false);
-                openDialog("delete-paper", paper.id);
-              }}
-            >
+            <button type="button" role="menuitem" tabIndex={-1} className="danger" onClick={() => runMenuAction("delete-paper")}>
               <Icon name="trash" />
               删除论文…
             </button>
@@ -2814,24 +2877,7 @@ export function ReadingStage({
               <small>{fulltextStatus}</small>
               <span className="ef-fulltext-panel-spacer" aria-hidden="true" />
               {fulltextHeadings.length ? (
-                <label className="ef-fulltext-panel-toc" title="按小节跳转">
-                  <span>小节</span>
-                  <select
-                    aria-label="跳到小节"
-                    value=""
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      if (id) jump(id);
-                    }}
-                  >
-                    <option value="">跳到小节…</option>
-                    {fulltextHeadings.map((heading) => (
-                      <option key={heading.id} value={heading.id}>
-                        §{heading.number} {heading.text}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <SectionMenu headings={fulltextHeadings} onJump={jump} />
               ) : null}
               <Button type="button" size="sm" variant="text" onClick={() => setFulltextSplit(false)}>
                 收起

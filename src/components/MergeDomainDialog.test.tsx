@@ -65,9 +65,11 @@ describe("MergeDomainDialog · 合并领域", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(mergeDomains).toHaveBeenCalledWith("d-1", "d-2"));
 
-    // 来源=目标：目标下拉里没有来源域这一项，改来源到与目标相同来触发校验。
+    // 来源改成与目标相同：已选的目标留在下拉里照常显示，并说明原因。
     fireEvent.change(screen.getByLabelText("来源领域"), { target: { value: "d-2" } });
-    await screen.findByText("来源与目标不能是同一个领域。");
+    await screen.findByText("来源与目标是同一个领域，请换一个目标。");
+    expect(screen.getByLabelText("目标领域")).toHaveValue("d-2");
+    expect(screen.getByLabelText("目标领域")).toHaveDisplayValue(/指令对齐/);
     expect(screen.getByRole("button", { name: "确认合并" })).toBeDisabled();
     expect(mergeDomains).toHaveBeenCalledTimes(1);
   });

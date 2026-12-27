@@ -7,7 +7,12 @@ import { useField } from "../store";
 import { menuDownCenter, useSection } from "./motion";
 import { ScrollArea } from "./ScrollArea";
 import { useDelayedFlag } from "./useDelayedFlag";
-import { Icon, LoadError } from "./ui";
+import { Icon, LoadError, Segmented, type Choice } from "./ui";
+
+const SEARCH_SCOPES: ReadonlyArray<Choice<"domain" | "all">> = [
+  { value: "domain", label: "当前领域", hint: "只过滤下方当前领域的论文列表" },
+  { value: "all", label: "全部领域", hint: "同时在全部领域检索，结果列在下拉里，点选跳转" },
+];
 
 /** 搜索范围的本机偏好：domain = 只过滤当前领域列表；all = 额外跨领域检索（下拉）。 */
 const SEARCH_SCOPE_KEY = "paper-field.search-scope";
@@ -135,23 +140,8 @@ export function PaperSearch() {
       </label>
       {/* 范围显式化：当前领域只过滤下方列表；全部领域额外在下拉里跨领域检索。 */}
       {query ? (
-        <div ref={section} className="ef-search-scope-toggle" role="group" aria-label="搜索范围">
-          <button
-            type="button"
-            aria-pressed={scope === "domain"}
-            title="只过滤下方当前领域的论文列表"
-            onClick={() => chooseScope("domain")}
-          >
-            当前领域
-          </button>
-          <button
-            type="button"
-            aria-pressed={scope === "all"}
-            title="同时在全部领域检索，结果列在下拉里，点选跳转"
-            onClick={() => chooseScope("all")}
-          >
-            全部领域
-          </button>
+        <div ref={section} className="ef-search-scope-toggle">
+          <Segmented label="搜索范围" value={scope} options={SEARCH_SCOPES} onChange={chooseScope} />
         </div>
       ) : null}
       {scopeOpen && query ? (

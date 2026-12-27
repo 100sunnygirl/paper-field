@@ -2,7 +2,7 @@
 // 官方 API 限额对照。文件大小与 PDF 实际页数前端读不到本机文件（桌面端提交时由后端
 // 核验 200MB 上限，见 src-tauri/src/mineru_api.rs 的 submit）；当日已用额度官方 API
 // 没有查询接口。预检不假装知道这些，只把可算的算清、把限额摆在明处。
-import type { MineruSettingsV2 } from "./mineru";
+import type { MineruProviderKind, MineruSettingsV2 } from "./mineru";
 
 /** 官方 API 的公开限额（README 同口径）。 */
 export const API_LIMITS = { fileMb: 200, pagesPerFile: 200, filesPerBatch: 50, pagesPerDay: 1000 };
@@ -51,10 +51,14 @@ export interface PreflightView {
   notes: string[];
 }
 
-/** 一批文件的提交前预检：files 为本批文件数（单篇重试传 1）。 */
-export function mineruPreflight(input: { files: number; settings: MineruSettingsV2 }): PreflightView {
+/** 一批文件的提交前预检：files 为本批文件数（单篇重试传 1）；provider 为本次指定的解析源，缺省按启用链。 */
+export function mineruPreflight(input: {
+  files: number;
+  settings: MineruSettingsV2;
+  provider?: MineruProviderKind;
+}): PreflightView {
   const { files, settings } = input;
-  const apiInChain = settings.api.hasToken;
+  const apiInChain = settings.api.hasToken && (!input.provider || input.provider === "api");
   const pageRange = parsePageRange(settings.pageRange);
   const estPages = pageRange.pages !== null ? pageRange.pages * Math.max(0, files) : null;
   if (!apiInChain) {

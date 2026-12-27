@@ -5,8 +5,8 @@ import { domainAccentVar } from "../lib/domainExtras";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { menuDownLeft } from "./motion";
-import { ScrollArea } from "./ScrollArea";
-import { Icon } from "./ui";
+import { PickList } from "./ModelCombobox";
+import { Icon, usePopup } from "./ui";
 
 /**
  * 领域快捷切换：列表头的领域名点击不再进对话框，而是就地展开一个下拉——
@@ -21,6 +21,7 @@ export function DomainMenu() {
   const [open, setOpen] = useState(false);
   const [census, setCensus] = useState<Record<string, DomainCensus> | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const domain = domains.find((d) => d.id === selectedDomainId) ?? null;
 
   // 打开时读一次各领域进度；读不到（测试引擎缺失等）行内降级为只显示名称与短码。
@@ -40,32 +41,30 @@ export function DomainMenu() {
     };
   }, [open, domains]);
 
-  // 外点与 Esc 收起（Esc 在 window 捕获层之前先收菜单，不打断阅读）。
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
+  usePopup(rootRef, open, () => setOpen(false));
+
+  /** 选完或打开对话框之前先把焦点还给按钮：对话框关掉后焦点才有地方回。 */
+  function closeToButton() {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
 
   return (
     <div className="ef-domain-menu-wrap" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className="ef-domain-picker"
         aria-label={domain?.name ? `切换研究领域：${domain.name}` : "切换研究领域"}
-        aria-haspopup="menu"
+        aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(e) => {
+          if (open || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.metaKey || e.ctrlKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(true);
+        }}
       >
         <h2>{domain?.name ?? "未选择领域"}</h2>
         <span className="ef-domain-select" aria-hidden="true">
@@ -73,66 +72,54 @@ export function DomainMenu() {
         </span>
       </button>
       {open ? (
-        <ScrollArea rootRef={menuDownLeft} className="ef-domain-menu-view" rootClassName="ef-domain-menu" lane="menu" role="menu" aria-label="领域快捷切换">
-          {domains.map((item, index) => {
-            const stat = census?.[item.id] ?? null;
-            const read = stat?.read ?? 0;
-            const total = stat?.total ?? 0;
-            const fill = total ? Math.round((read / total) * 100) : 0;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                className={`ef-domain-menu-item ${item.id === selectedDomainId ? "is-current" : ""}`}
-                aria-current={item.id === selectedDomainId ? "true" : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  if (item.id !== selectedDomainId) void selectDomain(item.id);
-                }}
-              >
-                <span className="ef-domain-menu-main">
-                  <span className="ef-domain-menu-name">
-                    {domainAccentVar(item.accent) ? (
-                      <i
-                        className="ef-domain-menu-dot"
-                        style={{ background: domainAccentVar(item.accent) ?? undefined }}
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    {item.id === selectedDomainId ? <Icon name="check" /> : null}
-                    {item.name}
+        <div ref={menuDownLeft} className="ef-domain-menu">
+          <PickList
+            label="切换研究领域"
+            searchLabel="搜索领域名称或短码"
+            items={domains}
+            value={selectedDomainId}
+            textOf={(item) => `${item.name} ${item.code}`}
+            viewClassName="ef-domain-menu-view"
+            itemClassName="ef-domain-menu-item"
+            onPick={(item) => {
+              closeToButton();
+              if (item.id !== selectedDomainId) void selectDomain(item.id);
+            }}
+            render={(item, index) => {
+              const stat = census?.[item.id] ?? null;
+              const read = stat?.read ?? 0;
+              const total = stat?.total ?? 0;
+              const accent = domainAccentVar(item.accent) ?? undefined;
+              return (
+                <>
+                  <span className="ef-domain-menu-main">
+                    <span className="ef-domain-menu-name">
+                      {accent ? <i className="ef-domain-menu-dot" style={{ background: accent }} aria-hidden="true" /> : null}
+                      {item.name}
+                    </span>
+                    <span className="ef-domain-menu-meta mono">
+                      {item.code}
+                      {stat ? ` · 已读 ${read} / ${total}` : ""}
+                    </span>
+                    {/* 进度条的位置一直在：统计晚到时各行不长高。 */}
+                    <span
+                      className="ef-domain-menu-bar"
+                      style={stat && total ? undefined : { visibility: "hidden" }}
+                      aria-hidden="true"
+                    >
+                      <i style={{ width: `${total ? Math.round((read / total) * 100) : 0}%`, background: accent }} />
+                    </span>
                   </span>
-                  <span className="ef-domain-menu-meta mono">
-                    {item.code}
-                    {stat ? ` · 已读 ${read} / ${total}` : ""}
-                  </span>
-                  {/* 进度条的位置一直在：统计晚到时各行不长高。 */}
-                  <span
-                    className="ef-domain-menu-bar"
-                    style={stat && total ? undefined : { visibility: "hidden" }}
-                    aria-hidden="true"
-                  >
-                    <i
-                      style={{
-                        width: `${fill}%`,
-                        ...(domainAccentVar(item.accent)
-                          ? { background: domainAccentVar(item.accent)! }
-                          : {}),
-                      }}
-                    />
-                  </span>
-                </span>
-                {index < 9 ? <kbd>{shortcut(String(index + 1))}</kbd> : null}
-              </button>
-            );
-          })}
+                  {index < 9 ? <kbd aria-hidden="true">{shortcut(String(index + 1))}</kbd> : null}
+                </>
+              );
+            }}
+          />
           <div className="ef-domain-menu-foot">
             <button
               type="button"
-              role="menuitem"
               onClick={() => {
-                setOpen(false);
+                closeToButton();
                 openDialog("pick-domain");
               }}
             >
@@ -140,7 +127,7 @@ export function DomainMenu() {
               <Icon name="right" />
             </button>
           </div>
-        </ScrollArea>
+        </div>
       ) : null}
     </div>
   );

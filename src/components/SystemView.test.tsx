@@ -674,7 +674,7 @@ describe("SystemView · 运行日志面板", () => {
     log.info("mineru", "INFO-ONLY-ROW");
     log.error("ui", "ERROR-ROW");
     render(<SystemView />);
-    fireEvent.click(screen.getByRole("button", { name: "错误" }));
+    fireEvent.click(screen.getByRole("radio", { name: "错误" }));
     const list = screen.getByRole("log", { name: "运行日志" });
     expect(within(list).getByText(/ERROR-ROW/)).toBeInTheDocument();
     expect(within(list).queryByText(/INFO-ONLY-ROW/)).not.toBeInTheDocument();
@@ -797,14 +797,16 @@ describe("SystemView · 设置页顺序与 MinerU 高级项", () => {
     expect(screen.getByRole("button", { name: "添加提供商" })).toBeInTheDocument();
   });
 
-  it("展开官方 API 的高级项后，语言是「英文」，并说明 pipeline / vlm", () => {
+  it("官方 API 的语言和模型版本直接摊开，并说明 pipeline / vlm", () => {
     useField.setState({ mineru: mineruState() });
     render(<SystemView />);
     const api = screen.getByRole("region", { name: "官方 API" });
-    fireEvent.click(within(api).getByRole("button", { name: "高级" }));
-    expect(within(api).getByRole("option", { name: "英文" })).toBeInTheDocument();
-    expect(within(api).getByRole("option", { name: /流水线/ })).toBeInTheDocument();
-    expect(within(api).getByRole("option", { name: /视觉语言模型/ })).toBeInTheDocument();
+    const language = within(api).getByRole("radiogroup", { name: "解析语言" });
+    expect(within(language).getByRole("radio", { name: "英文" })).toBeInTheDocument();
+    const version = within(api).getByRole("radiogroup", { name: "模型版本" });
+    expect(within(version).getAllByRole("radio")).toHaveLength(2);
+    expect(version).toHaveTextContent(/流水线/);
+    expect(version).toHaveTextContent(/视觉语言模型/);
   });
 
   it("已配置正式公钥：桌面应用之外点检查更新只给中文说明，不报 download", async () => {
@@ -1001,7 +1003,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     });
     render(<SystemView />);
     const block = exportBlock();
-    expect(within(block).getByLabelText("导出范围")).toHaveValue("current");
+    expect(within(block).getByRole("radio", { name: "当前领域" })).toBeChecked();
     expect(within(block).getByText("2 篇")).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: /导出 多模态/ })).toBeEnabled();
   });
@@ -1011,7 +1013,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     useField.setState({ stats: { read: 3, total: 9, openSource: 0, queued: 0, running: 0 }, exportPapers });
     render(<SystemView />);
     const block = exportBlock();
-    fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "read" } });
+    fireEvent.click(within(block).getByRole("radio", { name: /已读/ }));
     expect(within(block).getByText("3 篇")).toBeInTheDocument();
     // 关掉笔记与摘要后点导出：提交的范围与内容选择完整传给 store
     fireEvent.click(within(block).getByRole("checkbox", { name: "现场笔记" }));
@@ -1022,17 +1024,16 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
       format: "folders",
       include: { notes: false, abstract: false, parsedText: false },
     });
-    // 勾选集为空时预览为 0，按钮禁用
-    fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "checked" } });
-    expect(within(block).getByText("0 篇")).toBeInTheDocument();
-    expect(within(block).getByRole("button", { name: /^导出$/ })).toBeDisabled();
+    // 一篇都没勾选：「勾选的论文」不能选，旁边说明原因
+    expect(within(block).getByRole("radio", { name: "勾选的论文" })).toBeDisabled();
+    expect(within(block).getByText(/在论文列表里勾选论文后/)).toBeInTheDocument();
   });
 
   it("勾选集范围使用勾选数并随勾选变化", () => {
     useField.setState({ checkedPaperIds: ["p-1", "p-2", "p-3"], exportPapers: vi.fn(async () => undefined) });
     render(<SystemView />);
     const block = exportBlock();
-    fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "checked" } });
+    fireEvent.click(within(block).getByRole("radio", { name: "勾选的论文" }));
     expect(within(block).getByText("3 篇")).toBeInTheDocument();
   });
 
@@ -1041,11 +1042,11 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     useField.setState({ stats: { read: 2, total: 5, openSource: 0, queued: 0, running: 0 }, exportPapers });
     render(<SystemView />);
     const block = exportBlock();
-    expect(within(block).getByLabelText("导出格式")).toHaveValue("folders");
+    expect(within(block).getByRole("radio", { name: /文件夹/ })).toBeChecked();
     expect(within(block).getByRole("checkbox", { name: "现场笔记" })).toBeInTheDocument();
-    fireEvent.change(within(block).getByLabelText("导出格式"), { target: { value: "bibtex" } });
+    fireEvent.click(within(block).getByRole("radio", { name: /BibTeX/ }));
     expect(within(block).queryByRole("checkbox", { name: "现场笔记" })).not.toBeInTheDocument();
-    fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "read" } });
+    fireEvent.click(within(block).getByRole("radio", { name: /已读/ }));
     expect(within(block).getByText("2 条")).toBeInTheDocument();
     fireEvent.click(within(block).getByRole("button", { name: /^导出$/ }));
     expect(exportPapers).toHaveBeenCalledWith({
@@ -1060,8 +1061,8 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     useField.setState({ stats: { read: 0, total: 4, openSource: 0, queued: 0, running: 0 }, exportPapers });
     render(<SystemView />);
     const block = exportBlock();
-    fireEvent.change(within(block).getByLabelText("导出格式"), { target: { value: "merged" } });
-    fireEvent.change(within(block).getByLabelText("导出范围"), { target: { value: "all" } });
+    fireEvent.click(within(block).getByRole("radio", { name: /单文件/ }));
+    fireEvent.click(within(block).getByRole("radio", { name: "全部领域" }));
     fireEvent.click(within(block).getByRole("button", { name: /^导出$/ }));
     expect(exportPapers).toHaveBeenCalledWith({
       scope: "all",
@@ -1580,7 +1581,7 @@ describe("自动补全开关与待处理篇数预览", () => {
       },
     });
     render(<SystemView />);
-    const checkbox = await screen.findByRole("checkbox", { name: "自动补全旧论文" });
+    const checkbox = await screen.findByRole("switch", { name: "自动补全旧论文" });
     expect(checkbox).toBeChecked();
     const info = await screen.findByText(/待补全/);
     expect(info.textContent).toContain("3 篇");
@@ -1604,7 +1605,7 @@ describe("自动补全开关与待处理篇数预览", () => {
       },
     });
     render(<SystemView />);
-    const checkbox = await screen.findByRole("checkbox", { name: "自动补全旧论文" });
+    const checkbox = await screen.findByRole("switch", { name: "自动补全旧论文" });
     expect(checkbox).not.toBeChecked();
     expect(screen.queryByText(/待补全/)).toBeNull();
     localStorage.removeItem("paper-field.auto-backfill");
@@ -1638,5 +1639,97 @@ describe("任务模型分配（元数据/笔记分别选模型）", () => {
     fireEvent.change(metaSelect, { target: { value: "" } });
     expect(localStorage.getItem("paper-field.task-primary.meta")).toBeNull();
     localStorage.removeItem("paper-field.task-primary.notes");
+  });
+});
+
+describe("SystemView · 选择类控件只改它自己", () => {
+  beforeEach(() => {
+    useField.setState(useField.getInitialState(), true);
+    localStorage.clear();
+  });
+
+  it("调整 AI 回退顺序只保存顺序：没保存的勾选和文字留在表单里", async () => {
+    const saveLlmSettings = vi.fn(async (input: LlmSaveInput) => {
+      const views = llmProviderViews();
+      useField.setState({
+        settings: llmSettings({ providers: input.providers.map((row) => views.find((view) => view.id === row.id)!) }),
+      });
+    });
+    useField.setState({ settings: llmSettings(), saveLlmSettings });
+    render(<SystemView />);
+    const custom = () => screen.getByRole("region", { name: "自定义服务" });
+    fireEvent.change(within(custom()).getByLabelText("模型"), { target: { value: "half-typed" } });
+    fireEvent.click(within(llmBlock()).getByRole("button", { name: /上移\s*自定义服务/ }));
+    await waitFor(() => expect(saveLlmSettings).toHaveBeenCalledTimes(1));
+    const sent = saveLlmSettings.mock.calls[0]![0].providers;
+    expect(sent.map((row) => row.id)).toEqual(["p-2", "p-1"]);
+    expect(sent[0]!.model).toBe("m-2");
+    await within(llmBlock()).findByText("回退顺序已保存。");
+    expect(within(custom()).getByLabelText("模型")).toHaveValue("half-typed");
+    expect(within(llmBlock()).getByText("未保存")).toBeInTheDocument();
+  });
+
+  it("调整 MinerU 回退顺序只保存顺序：没保存的主机留在表单里", async () => {
+    const saveMineruSettings = vi.fn(async (input: MineruSaveInput) => {
+      useField.setState({ mineru: mineruState({ order: input.order }) });
+    });
+    useField.setState({ mineru: mineruState(), effectiveProvider: null, saveMineruSettings });
+    render(<SystemView />);
+    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
+    fireEvent.change(within(ssh).getByLabelText("主机"), { target: { value: "half-typed" } });
+    fireEvent.click(screen.getByRole("button", { name: "上移SSH 远程" }));
+    await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
+    expect(saveMineruSettings.mock.calls[0]![0].ssh.host).toBe("imac");
+    expect(saveMineruSettings.mock.calls[0]![0].order).toEqual(["ssh", "local", "api"]);
+    expect(await screen.findByText("回退顺序已保存，正在重新探测。")).toBeInTheDocument();
+    expect(within(ssh).getByLabelText("主机")).toHaveValue("half-typed");
+  });
+
+  it("换了服务地址后，Key 标签说明需要重新填写", () => {
+    useField.setState({ settings: llmSettings() });
+    render(<SystemView />);
+    const card = screen.getByRole("region", { name: "DeepSeek" });
+    expect(within(card).getByLabelText(/API Key（已保存 · 留空保持不变）/)).toBeInTheDocument();
+    fireEvent.change(within(card).getByLabelText("Base URL"), { target: { value: "https://other.example/v1" } });
+    expect(within(card).getByLabelText(/API Key（服务地址已换 · 需要重新填写）/)).toBeInTheDocument();
+  });
+
+  it("删除提供商时，指向它的首选模型恢复跟随全局", async () => {
+    localStorage.setItem("paper-field.task-primary.meta", "p-1");
+    useField.setState({ settings: llmSettings(), saveLlmSettings: vi.fn(async () => undefined) });
+    render(<SystemView />);
+    const card = screen.getByRole("region", { name: "DeepSeek" });
+    fireEvent.click(within(card).getByRole("button", { name: "删除…" }));
+    fireEvent.click(within(card).getByRole("button", { name: "确认删除" }));
+    await waitFor(() => expect(localStorage.getItem("paper-field.task-primary.meta")).toBeNull());
+  });
+
+  it("清除文献库的一个 Key 要再确认一次，不带走填到一半的内容", async () => {
+    const saveBiblioSettings = vi.fn(async () => {
+      useField.setState({ biblio: { ...useField.getState().biblio, hasOpenalexKey: false } });
+    });
+    useField.setState({
+      biblio: { ...useField.getState().biblio, email: "a@example.org", hasOpenalexKey: true, hasS2Key: true },
+      saveBiblioSettings,
+    });
+    render(<SystemView />);
+    const block = screen.getByRole("heading", { level: 3, name: "文献库" }).closest("article") as HTMLElement;
+    const draft = within(block).getByLabelText(/Semantic Scholar API Key/);
+    fireEvent.change(draft, { target: { value: "half-typed" } });
+    fireEvent.click(within(block).getByRole("button", { name: "清除 OpenAlex Key…" }));
+    expect(saveBiblioSettings).not.toHaveBeenCalled();
+    fireEvent.click(within(block).getByRole("button", { name: "确认清除 OpenAlex Key" }));
+    await waitFor(() =>
+      expect(saveBiblioSettings).toHaveBeenCalledWith({ email: "a@example.org", openalexKey: "", s2Key: null }),
+    );
+    expect(await within(block).findByText("已清除保存的 OpenAlex Key。")).toBeInTheDocument();
+    expect(draft).toHaveValue("half-typed");
+  });
+
+  it("查找「回收站」时，带出它所在的备份卡", () => {
+    render(<SystemView />);
+    fireEvent.change(screen.getByLabelText("查找设置"), { target: { value: "回收站" } });
+    expect(screen.getByRole("heading", { level: 3, name: "备份与恢复" })).toBeInTheDocument();
   });
 });

@@ -120,12 +120,12 @@ async function markReadingStatus(page) {
   await openWorkstation(page);
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
   await page.getByRole("heading", { name: CLIP_TITLE, level: 1 }).waitFor();
-  const select = page.getByLabel("修改阅读状态");
-  await select.waitFor();
-  if ((await select.inputValue()) !== "reading") {
-    throw new Error(`expected CLIP to start as 在读, select value was ${await select.inputValue()}`);
+  const status = page.getByRole("radiogroup", { name: "阅读状态" });
+  await status.waitFor();
+  if (!(await status.getByRole("radio", { name: "在读" }).isChecked())) {
+    throw new Error("expected CLIP to start as 在读");
   }
-  await select.selectOption({ label: "已读" });
+  await status.getByText("已读", { exact: true }).click();
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
   // 复读区出现（#59 去掉了「文库记录」小字，持久化由下面的重载检查证明）。
@@ -195,7 +195,7 @@ async function readingHolds(page, capture) {
   }
 
   await page.getByRole("button", { name: "更多操作" }).click();
-  await page.getByRole("button", { name: "移动到其他领域", exact: true }).click();
+  await page.getByRole("menuitem", { name: "移动到其他领域", exact: true }).click();
   const move = page.getByRole("dialog", { name: "移动到其他领域" });
   const createRow = move.getByRole("button", { name: "新建领域并移入" });
   if (await createRow.count()) await createRow.click();
@@ -215,7 +215,8 @@ async function readingHolds(page, capture) {
   await marked.waitFor();
   await marked.getByRole("button", { name: "撤销", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "已撤销标记已读。" }).waitFor();
-  if ((await page.getByLabel("修改阅读状态").inputValue()) !== "unread") {
+  const status = page.getByRole("radiogroup", { name: "阅读状态" });
+  if (!(await status.getByRole("radio", { name: "未读" }).isChecked())) {
     throw new Error("undo did not return the filename paper to 未读");
   }
   await statusStrip(page).filter({ hasText: /已读\s*1\s*\/\s*4/ }).waitFor();
@@ -259,7 +260,7 @@ async function exportJson(page, capture) {
   await clickMode(page, "设置");
   const card = page.locator("#settings-export");
   await card.scrollIntoViewIfNeeded();
-  await card.getByLabel("导出格式").selectOption("json");
+  await card.getByRole("radio", { name: /结构化 JSON/ }).check();
   await capture("format");
   const downloading = page.waitForEvent("download");
   await card.getByRole("button", { name: /^导出/ }).click();

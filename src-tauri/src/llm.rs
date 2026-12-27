@@ -587,6 +587,14 @@ fn usable_providers(file: &LlmFileV2) -> Vec<ProviderCfg> {
         .collect()
 }
 
+/// 任务首选提到最前，其余保持全局顺序；首选已停用、缺 Key 或不存在时顺序不变。
+fn prefer_provider(mut candidates: Vec<ProviderCfg>, preferred: Option<&str>) -> Vec<ProviderCfg> {
+    if let Some(at) = preferred.and_then(|id| candidates.iter().position(|p| p.id == id)) {
+        candidates[..=at].rotate_right(1);
+    }
+    candidates
+}
+
 fn to_public(file: &LlmFileV2, usage: HashMap<String, UsageEntry>) -> LlmSettingsPublic {
     to_public_with_keys(file, usage, false)
 }
@@ -1392,9 +1400,10 @@ pub async fn llm_complete(
     job_id: String,
     system_prompt: String,
     user_prompt: String,
+    preferred_provider_id: Option<String>,
 ) -> Result<String, String> {
     let file = read_file(&app)?;
-    let candidates = usable_providers(&file);
+    let candidates = prefer_provider(usable_providers(&file), preferred_provider_id.as_deref());
     if candidates.is_empty() {
         return Err("NO_API_KEY".into());
     }
@@ -2261,6 +2270,25 @@ mod tests {
             ids,
             vec!["keyed".to_string(), "local".to_string()],
             "顺序即回退顺序"
+        );
+    }
+
+    #[test]
+    fn prefer_provider_moves_only_the_preferred_one_to_the_front() {
+        let order = |preferred: Option<&str>| -> Vec<String> {
+            let list = ["a", "b", "c"].map(|id| cfg(id, true, true, "k")).to_vec();
+            prefer_provider(list, preferred)
+                .into_iter()
+                .map(|p| p.id)
+                .collect()
+        };
+        assert_eq!(order(Some("c")), ["c", "a", "b"], "其余顺序不变");
+        assert_eq!(order(Some("a")), ["a", "b", "c"]);
+        assert_eq!(order(None), ["a", "b", "c"]);
+        assert_eq!(
+            order(Some("gone")),
+            ["a", "b", "c"],
+            "首选不可用时按全局顺序"
         );
     }
 

@@ -76,3 +76,17 @@ describe("mineruPreflight", () => {
     expect(view.notes.join("\n")).toContain("60 个文件超过官方 API 单次提交 50 个的上限");
   });
 });
+
+describe("mineruPreflight · 单次指定解析源", () => {
+  const settings = settingsWith({ pageRange: "1-250", api: { ...DEFAULT_MINERU.api, hasToken: true } });
+  it("指定本地或 SSH 时不套用官方 API 的限额", () => {
+    for (const provider of ["local", "ssh"] as const) {
+      const view = mineruPreflight({ files: 1, settings, provider });
+      expect(view.apiInChain).toBe(false);
+      expect(view.warnings).toEqual([]);
+    }
+  });
+  it("指定官方 API 时照常提醒超限", () => {
+    expect(mineruPreflight({ files: 1, settings, provider: "api" }).warnings).not.toEqual([]);
+  });
+});

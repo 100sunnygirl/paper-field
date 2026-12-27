@@ -126,8 +126,9 @@ onClick={() => {
             onChange={(e) => setIntoId(e.target.value)}
           >
             <option value="">选择目标领域…</option>
+            {/* 来源改成了已选的目标时，目标仍照原样显示，由下面那句话说明为什么不能合并。 */}
             {domains
-              .filter((domain) => domain.id !== fromId)
+              .filter((domain) => domain.id !== fromId || domain.id === intoId)
               .map((domain) => (
                 <option key={domain.id} value={domain.id}>
                   {domain.name}（{domain.code}）
@@ -137,7 +138,7 @@ onClick={() => {
         </Field>
       </div>
       {fromId && intoId && fromId === intoId ? (
-        <p ref={section} className="ef-error">来源与目标不能是同一个领域。</p>
+        <p ref={section} className="ef-error">来源与目标是同一个领域，请换一个目标。</p>
       ) : null}
       {preview ? (
         <div className="ef-merge-preview">

@@ -34,7 +34,7 @@ import { ScrollArea } from "./ScrollArea";
 import { LineSkeleton } from "./Skeleton";
 import { TaskProgress, useTasks } from "./TaskProgress";
 import { useDelayedFlag } from "./useDelayedFlag";
-import { Button, Dialog, Field, Icon, LoadError } from "./ui";
+import { Button, Dialog, ExportOptions, Field, Icon, LoadError, RadioGroup, Segmented } from "./ui";
 import {
   buildMergedMarkdownExport,
   browserMultiExportFilename,
@@ -46,8 +46,8 @@ import {
 /** 导入模式：导入即自动解析是默认流程，但不是每次收集都想立刻烧解析/补全额度。 */
 const IMPORT_MODES: Array<{ value: ImportMode; label: string; hint: string }> = [
   { value: "library", label: "只入库", hint: "不提交解析；之后可在设置页「继续未完成的解析」" },
-  { value: "parse", label: "入库并解析", hint: "解析完成不自动排队 AI 补全" },
-  { value: "parse-meta", label: "解析后补全", hint: "既有默认流程：解析完成后自动补全元数据" },
+  { value: "parse", label: "入库并解析", hint: "提交解析，但不自动补全论文信息" },
+  { value: "parse-meta", label: "解析后补全", hint: "解析完成后自动补全论文信息（默认）" },
 ];
 const IMPORT_MODE_KEY = "paper-field.import-mode";
 
@@ -434,7 +434,7 @@ export function PaperDialog() {
           <Button
             type="button"
             className={manualOpen ? "is-active" : ""}
-            aria-pressed={manualOpen}
+            aria-expanded={manualOpen}
             onClick={() => setManualOpen((value) => !value)}
             disabled={busy}
           >
@@ -468,7 +468,7 @@ export function PaperDialog() {
                     onChange={(e) => setAllDomain(e.target.value)}
                   >
                     <option value="" disabled>
-                      选择领域
+                      {freshDomains.length > 1 ? "多个领域" : "选择领域"}
                     </option>
                     {domains.map((domain) => (
                       <option key={domain.id} value={domain.id}>
@@ -499,24 +499,17 @@ export function PaperDialog() {
             </span>
           </div>
           {isTauri() ? (
-            <div className="ef-import-mode" role="group" aria-label="导入模式">
-              {IMPORT_MODES.map((item) => (
-                <Button
-                  key={item.value}
-                  type="button"
-                  size="sm"
-                  className={mode === item.value ? "is-active" : ""}
-                  aria-pressed={mode === item.value}
-                  title={item.hint}
-                  disabled={busy}
-                  onClick={() => {
-                    setMode(item.value);
-                    writeImportMode(item.value);
-                  }}
-                >
-                  {item.label}
-                </Button>
-              ))}
+            <div className="ef-import-mode">
+              <RadioGroup
+                label="导入模式"
+                value={mode}
+                options={IMPORT_MODES}
+                disabled={busy}
+                onChange={(next) => {
+                  setMode(next);
+                  writeImportMode(next);
+                }}
+              />
               <span className="ef-import-mode-source">
                 {effectiveProvider
                   ? `本批解析源：${providerLabel(effectiveProvider)}`
@@ -544,7 +537,7 @@ export function PaperDialog() {
                         >
                           {groupDomainValue(groupItems) === "" ? (
                             <option value="" disabled>
-                              选择领域
+                              多个领域
                             </option>
                           ) : null}
                           {domains.map((domain) => (
@@ -1034,11 +1027,12 @@ export function DomainDialog() {
           </Field>
           <div className="ef-field">
             <span>强调色</span>
-            <div className="ef-domain-swatches" role="radiogroup" aria-label="领域强调色">
+            <div className="ef-domain-swatches" role="radiogroup" aria-label="领域强调色" onKeyDown={onSwatchKeyDown}>
               <button
                 type="button"
                 role="radio"
                 aria-checked={accent === null}
+                tabIndex={accent === null ? 0 : -1}
                 aria-label="默认"
                 className={accent === null ? "is-on" : ""}
                 onClick={() => setAccent(null)}
@@ -1051,6 +1045,7 @@ export function DomainDialog() {
                   type="button"
                   role="radio"
                   aria-checked={accent === item.id}
+                  tabIndex={accent === item.id ? 0 : -1}
                   aria-label={item.label}
                   title={item.label}
                   className={accent === item.id ? "is-on" : ""}
@@ -1115,6 +1110,18 @@ function useCloseWhenMissing(open: boolean, missing: boolean) {
       setFlash({ tone: "warn", text: "这篇论文已不存在，对话框已关闭。" });
     }
   }, [open, missing, closeDialog, setFlash]);
+}
+
+/** 强调色色块：方向键在色块间移动并选中（与原生单选组一致），首尾相接。 */
+function onSwatchKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const swatches = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const at = swatches.indexOf(document.activeElement as HTMLElement);
+  const next = swatches[(at + step + swatches.length) % swatches.length];
+  next?.focus();
+  next?.click();
 }
 
 /** 移动后去向的本机偏好（跟随到目标领域 / 留在原领域）；存不进时按会话内选择走。 */
@@ -1224,6 +1231,17 @@ export function DomainPickerDialog() {
       )
     : ordered;
   const recentSet = useMemo(() => new Set(recent), [recent]);
+  // 移动时，论文已经在的那个领域标为「当前」且不可选；批量选中的分布在多个领域时没有这一项。
+  const { paper: movingPaper } = useDialogPaper();
+  const originId = useField((s) => {
+    if (moving) return movingPaper?.domainId ?? null;
+    if (!movingChecked) return null;
+    const known = new Map([...s.papers, ...s.archive, ...s.intake].map((item) => [item.id, item.domainId]));
+    const origins = new Set(dialogPaperIds.map((id) => known.get(id)));
+    return origins.size === 1 ? ([...origins][0] ?? null) : null;
+  });
+  const selectable = filtered.filter((domain) => domain.id !== originId);
+  const activeId = selectable[Math.min(activeIndex, selectable.length - 1)]?.id ?? null;
 
   useEffect(() => {
     setActiveIndex(0);
@@ -1231,9 +1249,9 @@ export function DomainPickerDialog() {
 
   useEffect(() => {
     // 键盘高亮行保持在可视区内（jsdom 无 scrollIntoView，可选调用静默跳过）。
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
+    const row = listRef.current?.querySelector<HTMLElement>(".ef-domain-option.is-active");
     row?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex]);
+  }, [activeId]);
 
   useEffect(() => {
     if (creating) createInputRef.current?.focus();
@@ -1287,23 +1305,23 @@ export function DomainPickerDialog() {
 
   function onFilterKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
-      if (filtered.length) {
+      if (activeId) {
         event.preventDefault();
-        pick(filtered[activeIndex].id);
-      } else if (moving && keyword) {
+        pick(activeId);
+      } else if (moving && keyword && !filtered.length) {
         // 搜索无匹配：Enter 直接把搜索词带进「新建领域并移入」，再按一次 Enter 完成。
         event.preventDefault();
         startCreate(query.trim());
       }
       return;
     }
-    if (!filtered.length) return;
+    if (!selectable.length) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((index) => (index + 1) % filtered.length);
+      setActiveIndex((index) => (index + 1) % selectable.length);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((index) => (index - 1 + filtered.length) % filtered.length);
+      setActiveIndex((index) => (index - 1 + selectable.length) % selectable.length);
     }
   }
 
@@ -1345,30 +1363,17 @@ export function DomainPickerDialog() {
     >
       {movingChecked ? <p>已选 {dialogPaperIds.length} 篇</p> : null}
       {moving && !ordering ? (
-        <div className="ef-move-follow" role="group" aria-label="移动后的去向">
-          <span className="ef-move-follow-label">移动后</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="text"
-            className={follow ? "is-active" : ""}
-            aria-pressed={follow}
-            title="移动完成后直接进入目标领域，打开这篇论文"
-            onClick={() => chooseFollow(true)}
-          >
-            跟随到目标领域
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="text"
-            className={!follow ? "is-active" : ""}
-            aria-pressed={!follow}
-            title="移动完成后留在当前领域继续阅读原列表"
-            onClick={() => chooseFollow(false)}
-          >
-            留在当前领域
-          </Button>
+        <div className="ef-move-follow">
+          <span className="ef-move-follow-label" aria-hidden="true">移动后</span>
+          <Segmented
+            label="移动后的去向"
+            value={follow ? "follow" : "stay"}
+            options={[
+              { value: "follow", label: "跟随到目标领域", hint: "移动完成后直接进入目标领域，打开这篇论文" },
+              { value: "stay", label: "留在当前领域", hint: "移动完成后留在当前领域继续阅读原列表" },
+            ]}
+            onChange={(next) => chooseFollow(next === "follow")}
+          />
         </div>
       ) : null}
       {ordering ? (
@@ -1435,19 +1440,21 @@ export function DomainPickerDialog() {
             key={domain.id}
             type="button"
             data-index={index}
+            disabled={domain.id === originId}
             className={[
               "ef-domain-option",
               domain.id === selectedDomainId ? "is-current" : "",
-              index === activeIndex ? "is-active" : "",
+              domain.id === activeId ? "is-active" : "",
             ]
               .filter(Boolean)
               .join(" ")}
             onClick={() => pick(domain.id)}
-            onMouseEnter={() => setActiveIndex(index)}
+            onMouseEnter={() => setActiveIndex(Math.max(0, selectable.indexOf(domain)))}
           >
             <span>
               <strong>{domain.name}</strong>
-              {recentSet.has(domain.id) ? <i className="ef-domain-recent" aria-hidden="true">最近</i> : null}
+              {domain.id === originId ? <i className="ef-domain-recent">当前</i> : null}
+              {recentSet.has(domain.id) && domain.id !== originId ? <i className="ef-domain-recent" aria-hidden="true">最近</i> : null}
               {domain.summary ? (
                 <small className="ef-domain-option-sum">{domain.summary}</small>
               ) : null}
@@ -1885,14 +1892,14 @@ export function ExportCheckedDialog() {
   // 打开时冻结的勾选集。
   const ids = useField((s) => s.dialogPaperIds);
   const exportPapers = useField((s) => s.exportPapers);
-  const [format, setFormat] = useState<ExportFormat>("merged");
+  const [format, setFormat] = useState<ExportFormat>("folders");
   const [include, setInclude] = useState<ExportContentOptions>(DEFAULT_EXPORT_CONTENT);
   const [busy, setBusy] = useState(false);
   const open = dialog === "export-checked" && ids.length > 0;
 
   useEffect(() => {
     if (open) {
-      setFormat("merged");
+      setFormat("folders");
       setInclude(DEFAULT_EXPORT_CONTENT);
       setBusy(false);
     }
@@ -1927,51 +1934,7 @@ export function ExportCheckedDialog() {
       <p>
         已选 <strong>{ids.length}</strong> 篇论文
       </p>
-      <Field label="导出格式">
-        <select
-          aria-label="导出格式"
-          value={format}
-          onChange={(e) => setFormat(e.target.value as ExportFormat)}
-          disabled={busy}
-        >
-          <option value="merged">单文件 Markdown</option>
-          <option value="json">结构化 JSON</option>
-          <option value="bibtex">BibTeX</option>
-          <option value="folders">Markdown 文件夹</option>
-        </select>
-      </Field>
-      {format === "bibtex" ? null : (
-        <fieldset className="ef-export-content">
-          <legend>导出内容</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.notes}
-              onChange={(e) => setInclude((cur) => ({ ...cur, notes: e.target.checked }))}
-              disabled={busy}
-            />
-            五块现场笔记
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.abstract}
-              onChange={(e) => setInclude((cur) => ({ ...cur, abstract: e.target.checked }))}
-              disabled={busy}
-            />
-            摘要
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={include.parsedText}
-              onChange={(e) => setInclude((cur) => ({ ...cur, parsedText: e.target.checked }))}
-              disabled={busy}
-            />
-            解析全文
-          </label>
-        </fieldset>
-      )}
+      <ExportOptions format={format} include={include} onFormat={setFormat} onInclude={setInclude} disabled={busy} />
     </Dialog>
   );
 }
@@ -2318,7 +2281,12 @@ export function ConfirmReparseDialog() {
       ) : null}
       {(() => {
         // 单篇提交前预检：官方 API 在启用链里时把页数与限额算在明处。
-        const preflight = mineruPreflight({ files: 1, settings: mineru });
+        const pageRange = pageRangeChoice.trim() || mineru.pageRange || "all";
+        const preflight = mineruPreflight({
+          files: 1,
+          settings: { ...mineru, pageRange },
+          provider: providerChoice === "auto" ? undefined : providerChoice,
+        });
         if (!preflight.apiInChain && !preflight.warnings.length) return null;
         return (
           <div className="ef-import-preflight">
@@ -2329,19 +2297,17 @@ export function ConfirmReparseDialog() {
             ))}
             {preflight.pageRange.pages !== null ? (
               <p className="ef-import-preflight-note">
-                本次按页码范围「{mineru.pageRange}」提交，约 {preflight.pageRange.pages} 页。
+                本次按页码范围「{pageRange}」提交，约 {preflight.pageRange.pages} 页。
               </p>
-            ) : (
+            ) : !preflight.pageRange.valid ? null : (
               <p className="ef-import-preflight-note">
-                页码范围为「{mineru.pageRange || "all"}」：以 PDF 实际页数为准，超过 200 页 / 200MB 的文件会被官方 API 拒绝（提交时由桌面端核验）。
+                页码范围为「{pageRange}」：以 PDF 实际页数为准，超过 200 页 / 200MB 的文件会被官方 API 拒绝（提交时由桌面端核验）。
               </p>
             )}
           </div>
         );
       })()}
-      <p>
-        官方 API 会再次计入当日页数额度。
-      </p>
+      {providerChoice === "local" || providerChoice === "ssh" ? null : <p>官方 API 会再次计入当日页数额度。</p>}
     </Dialog>
   );
 }

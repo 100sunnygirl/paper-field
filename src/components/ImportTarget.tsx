@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { repo } from "../lib/repo";
 import { useField } from "../store";
 import { menuDownLeft } from "./motion";
-import { ScrollArea } from "./ScrollArea";
-import { Button, Icon } from "./ui";
+import { PickList } from "./ModelCombobox";
+import { Button, Icon, usePopup } from "./ui";
 
 /**
  * 「将导入到：领域名」常驻选择器：导入对话框顶部与 INTAKE 页头部共用。
@@ -23,20 +23,17 @@ export function ImportTarget() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   const targetId = importTargetDomainId ?? selectedDomainId;
   const target = domains.find((d) => d.id === targetId) ?? null;
 
-  // 展开时点在控件之外收起清单（与草稿清单同一手法）；关闭动作本身不冒泡到这里。
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (event: MouseEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
+  usePopup(rootRef, open, () => setOpen(false));
+
+  function closeToButton() {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
 
   async function createDomain() {
     const name = newName.trim();
@@ -48,7 +45,7 @@ export function ImportTarget() {
       await refresh();
       setImportTargetDomainId(domain.id);
       setNewName("");
-      setOpen(false);
+      closeToButton();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -59,34 +56,49 @@ export function ImportTarget() {
   return (
     <div className="ef-import-target" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className="ef-import-target-btn"
+        aria-haspopup="listbox"
         aria-expanded={open}
         title={target ? `更换导入目标领域（当前：${target.name}）` : "选择导入目标领域"}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(e) => {
+          if (open || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.metaKey || e.ctrlKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(true);
+        }}
       >
         <span className="ef-import-target-key">将导入到</span>
         <strong>{target ? `「${target.name}」` : "未选择领域"}</strong>
         <Icon name={open ? "up" : "down"} />
       </button>
       {open ? (
-        <ScrollArea rootRef={menuDownLeft} className="ef-import-target-view" rootClassName="ef-import-target-menu" lane="menu" role="group" aria-label="选择导入目标领域">
-          {domains.length === 0 ? <p className="ef-import-target-empty">还没有领域</p> : null}
-          {domains.map((domain) => (
-            <button
-              key={domain.id}
-              type="button"
-              className={`ef-import-target-option${domain.id === targetId ? " is-current" : ""}`}
-              aria-current={domain.id === targetId || undefined}
-              onClick={() => {
+        <div ref={menuDownLeft} className="ef-import-target-menu">
+          {domains.length ? (
+            <PickList
+              label="选择导入目标领域"
+              searchLabel="搜索领域名称或短码"
+              items={domains}
+              value={targetId}
+              textOf={(domain) => `${domain.name} ${domain.code}`}
+              viewClassName="ef-import-target-view"
+              itemClassName="ef-import-target-option"
+              onPick={(domain) => {
                 setImportTargetDomainId(domain.id);
-                setOpen(false);
+                closeToButton();
               }}
-            >
-              <span>{domain.name}</span>
-              {domain.code ? <span className="mono">{domain.code}</span> : null}
-            </button>
-          ))}
+              render={(domain) => (
+                <>
+                  <span>{domain.name}</span>
+                  {domain.code ? <span className="mono">{domain.code}</span> : null}
+                </>
+              )}
+            />
+          ) : (
+            <p className="ef-import-target-empty">还没有领域</p>
+          )}
           <div className="ef-import-target-new">
             <input
               value={newName}
@@ -94,7 +106,7 @@ export function ImportTarget() {
               placeholder="新建领域"
               aria-label="新建领域名称"
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   void createDomain();
                 }
@@ -112,7 +124,7 @@ export function ImportTarget() {
             </Button>
           </div>
           {error ? <p className="ef-error">{error}</p> : null}
-        </ScrollArea>
+        </div>
       ) : null}
     </div>
   );

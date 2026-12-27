@@ -540,3 +540,21 @@ describe("testLlmProvider / listLlmModels", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 });
+
+describe("completeChat · 桌面端带上任务首选模型", () => {
+  beforeEach(() => asTauri());
+  afterEach(() => {
+    asBrowser();
+    localStorage.clear();
+    vi.mocked(invoke).mockClear();
+  });
+
+  it("设了首选模型时把它交给桌面端排序，没设时传 null", async () => {
+    localStorage.setItem("paper-field.task-primary.notes", "p-2");
+    vi.mocked(invoke).mockResolvedValue("{}");
+    await completeChat({ jobId: "j-1", system: "s", user: "u", task: "notes" }).catch(() => undefined);
+    expect(invoke).toHaveBeenLastCalledWith("llm_complete", expect.objectContaining({ preferredProviderId: "p-2" }));
+    await completeChat({ jobId: "j-1", system: "s", user: "u", task: "meta" }).catch(() => undefined);
+    expect(invoke).toHaveBeenLastCalledWith("llm_complete", expect.objectContaining({ preferredProviderId: null }));
+  });
+});

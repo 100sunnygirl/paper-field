@@ -361,7 +361,7 @@ describe("解析全文并读面板（半高分屏）", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     const toggle = screen.getByRole("button", { name: /全文并读/ });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).not.toHaveAttribute("aria-pressed");
     expect(document.getElementById("fulltext")).toBeTruthy();
     fireEvent.click(toggle);
     const panel = screen.getByRole("region", { name: "解析全文并读面板" });
@@ -369,7 +369,7 @@ describe("解析全文并读面板（半高分屏）", () => {
     // 面板渲染全文，正文里的折叠区隐藏（锚点由面板提供，不重复）
     expect(panel.querySelector(".ef-md h1")?.id).toBe("ft-sec-0");
     expect(document.getElementById("fulltext")).toBeNull();
-    expect(screen.getByRole("button", { name: /退出并读/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /退出并读/ })).toBeInTheDocument();
     // 一键折回单栏
     fireEvent.click(screen.getByRole("button", { name: "收起" }));
     expect(screen.queryByRole("region", { name: "解析全文并读面板" })).toBeNull();
@@ -381,7 +381,8 @@ describe("解析全文并读面板（半高分屏）", () => {
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /全文并读/ }));
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
-    fireEvent.change(screen.getByLabelText("跳到小节"), { target: { value: "ft-sec-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "小节" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "跳到小节" })).getByRole("menuitemradio", { name: /方法/ }));
     expect(scrollSpy).toHaveBeenCalled();
     const anchor = document.getElementById("ft-sec-1");
     expect(anchor?.textContent).toBe("方法");

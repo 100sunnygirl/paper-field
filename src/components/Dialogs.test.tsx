@@ -251,7 +251,7 @@ describe("PaperDialog · 导入目标领域常驻可见", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
 
     fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    fireEvent.click(screen.getByRole("button", { name: /指令对齐/ }));
+    fireEvent.click(within(screen.getByRole("listbox", { name: "选择导入目标领域" })).getByRole("option", { name: /指令对齐/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「指令对齐」" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "导入 1 篇到「指令对齐」" }));
     await waitFor(() => expect(importPdfs).toHaveBeenCalledTimes(1));
@@ -756,7 +756,7 @@ describe("PaperDialog · 逐文件/按文件夹指定目标领域", () => {
 
     fireEvent.change(screen.getByLabelText("目标领域：b.pdf"), { target: { value: "d-2" } });
     fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    fireEvent.click(screen.getByRole("button", { name: /具身智能/ }));
+    fireEvent.click(within(screen.getByRole("listbox", { name: "选择导入目标领域" })).getByRole("option", { name: /具身智能/ }));
     // a 没单独改过：跟随新目标 d-3；b 单独指派过：保留 d-2
     expect(screen.getByLabelText("目标领域：a.pdf")).toHaveValue("d-3");
     expect(screen.getByLabelText("目标领域：b.pdf")).toHaveValue("d-2");
@@ -879,14 +879,14 @@ describe("PaperDialog · 导入模式选项", () => {
     });
   });
 
-  it("三个模式按钮，默认选中「解析后补全」并显示本批解析源", async () => {
+  it("三个模式选项，默认选中「解析后补全」并显示本批解析源", async () => {
     useField.setState({ effectiveProvider: "local" });
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/a.pdf"]);
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
-    expect(screen.getByRole("group", { name: "导入模式" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "解析后补全" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radiogroup", { name: "导入模式" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "解析后补全" })).toBeChecked();
     expect(screen.getByText(/本批解析源：本地 CLI/)).toBeInTheDocument();
   });
 
@@ -897,7 +897,7 @@ describe("PaperDialog · 导入模式选项", () => {
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("button", { name: "只入库" }));
+    fireEvent.click(screen.getByRole("radio", { name: "只入库" }));
     fireEvent.click(screen.getByRole("button", { name: "导入 1 篇到「多模态」" }));
     await waitFor(() => expect(useField.getState().flash?.text).toContain("未提交解析"));
     expect(useField.getState().flash?.tone).toBe("ok");
@@ -909,8 +909,8 @@ describe("PaperDialog · 导入模式选项", () => {
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: /导入 1 篇到/ })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "只入库" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "解析后补全" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("radio", { name: "只入库" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "解析后补全" })).not.toBeChecked();
   });
 
   it("未配置解析源时提示可先「只入库」", async () => {
@@ -983,7 +983,7 @@ describe("DomainPickerDialog · 移动的去向选择", () => {
     fireEvent.click(screen.getByText("领域乙"));
     expect(movePaper).toHaveBeenCalledWith("d-2", "p1", { follow: true });
     // 切到留在当前领域：选择随本机记忆
-    fireEvent.click(screen.getByRole("button", { name: "留在当前领域" }));
+    fireEvent.click(screen.getByRole("radio", { name: "留在当前领域" }));
     fireEvent.click(screen.getByText("领域乙"));
     expect(movePaper).toHaveBeenLastCalledWith("d-2", "p1", { follow: false });
     expect(localStorage.getItem("paper-field.move-follow")).toBe("stay");
@@ -1001,7 +1001,7 @@ describe("DomainPickerDialog · 移动的去向选择", () => {
     });
     const { DomainPickerDialog } = await import("./Dialogs");
     render(<DomainPickerDialog />);
-    expect(screen.queryByRole("group", { name: "移动后的去向" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "移动后的去向" })).toBeNull();
   });
 });
 
@@ -1628,5 +1628,62 @@ describe("ConfirmReparseDialog · 重新解析已有全文的确认", () => {
     render(<ConfirmReparseDialog />);
     const semantics = screen.getByText(/本轮解析进度会作废/);
     expect(semantics.textContent).toContain("自动选择的解析源");
+  });
+});
+
+describe("ConfirmReparseDialog · 预检跟随本次选择", () => {
+  it("按填的页码范围提醒；改用本地 CLI 后不再提官方额度", () => {
+    const base = useField.getState().mineru;
+    useField.setState({
+      dialog: "confirm-reparse",
+      dialogPaperId: "p1",
+      paper: { ...paperOf("/library/a.pdf"), id: "p1", parsedMarkdown: "# 全文", authors: [], notes: {} } as unknown as PaperDetail,
+      mineru: { ...base, pageRange: "all", local: { ...base.local, enabled: true }, api: { ...base.api, hasToken: true } },
+    });
+    render(<ConfirmReparseDialog />);
+    fireEvent.change(screen.getByLabelText("单篇页码范围"), { target: { value: "1-250" } });
+    expect(screen.getByText(/超过官方 API 单文件 200 页上限/)).toBeInTheDocument();
+    expect(screen.getByText(/当日页数额度/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("单篇解析源"), { target: { value: "local" } });
+    expect(screen.queryByText(/超过官方 API/)).toBeNull();
+    expect(screen.queryByText(/当日页数额度/)).toBeNull();
+  });
+});
+
+describe("DomainPickerDialog · 移动时论文所在的领域", () => {
+  it("标为「当前」且不可选，键盘默认落在下一个领域", () => {
+    localStorage.clear();
+    const movePaper = vi.fn(async () => undefined);
+    useField.setState({
+      dialog: "move-paper",
+      dialogPaperId: "p-9",
+      domains: PICKER_DOMAINS,
+      selectedDomainId: "d-1",
+      paper: { ...paperOf("/library/a.pdf"), id: "p-9", domainId: "d-1", authors: [], notes: {} } as unknown as PaperDetail,
+      movePaper,
+    });
+    render(<DomainPickerDialog />);
+    const current = document.querySelector('.ef-domain-option[data-index="0"]')!;
+    expect(current).toBeDisabled();
+    expect(current).toHaveTextContent("当前");
+    fireEvent.keyDown(screen.getByLabelText("搜索领域"), { key: "Enter" });
+    expect(movePaper).toHaveBeenCalledWith("d-2", "p-9", { follow: true });
+  });
+});
+
+describe("DomainDialog · 强调色键盘操作", () => {
+  it("方向键移动并选中，整组只有一个 Tab 停靠点", () => {
+    useField.setState({ dialog: "domain" });
+    render(<DomainDialog />);
+    const group = screen.getByRole("radiogroup", { name: "领域强调色" });
+    const swatches = within(group).getAllByRole("radio");
+    swatches[0]!.focus();
+    fireEvent.keyDown(swatches[0]!, { key: "ArrowRight" });
+    expect(swatches[1]).toBeChecked();
+    expect(swatches[1]).toHaveFocus();
+    fireEvent.keyDown(swatches[1]!, { key: "ArrowLeft" });
+    fireEvent.keyDown(swatches[0]!, { key: "ArrowLeft" });
+    expect(swatches.at(-1)).toBeChecked();
+    expect(swatches.filter((swatch) => swatch.tabIndex === 0)).toHaveLength(1);
   });
 });

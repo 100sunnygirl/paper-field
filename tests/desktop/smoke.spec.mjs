@@ -60,7 +60,7 @@ describe(`real Tauri desktop — ${phase}`, () => {
       await $('textarea[aria-label="总结内容"]').setValue(note);
       await click('//section[@id="note-summary"]//button[normalize-space(.)="保存笔记"]');
     } else if (phase === 'reopen') {
-      const quick = $(`button.ef-domain-menu-item*=${domain}`);
+      const quick = $(`li.ef-domain-menu-item*=${domain}`);
       const legacy = $(`button.ef-domain-option*=${domain}`);
       await browser.waitUntil(
         async () => (await quick.isDisplayed()) || (await legacy.isDisplayed()),
