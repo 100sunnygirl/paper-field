@@ -93,9 +93,11 @@ export type MotionKind = Exclude<keyof typeof MOTION, "recede">;
 
 /** 组件此刻读到的值（调参面板改的就是它）；没有样式表时（单元测试）回落默认值。 */
 export function readToken(token: MotionToken): number {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(token.css);
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token.css).trim();
   const value = Number.parseFloat(raw);
-  return Number.isFinite(value) ? value : token.value;
+  if (!Number.isFinite(value)) return token.value;
+  // WebKit 把样式表里的毫秒序列化成秒（360ms 读回 .36s）：带 s 单位的换算回毫秒。
+  return token.unit === "ms" && /[\d.]s$/i.test(raw) ? value * 1000 : value;
 }
 
 // ---- 曲线 ----
