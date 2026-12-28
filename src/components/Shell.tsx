@@ -3,12 +3,23 @@ import { getActivity, subscribeActivity } from "../lib/activity";
 import { deriveJobsView } from "../lib/jobsView";
 import { hasUsableProvider } from "../lib/settings";
 import { repo } from "../lib/repo";
+import { domainAccentVar } from "../lib/domainExtras";
+import {
+  SIDEBAR_WIDTH,
+  clampSidebarWidth,
+  dragCollapses,
+  getSidebar,
+  paintSidebarWidth,
+  setSidebar,
+  subscribeSidebar,
+} from "../lib/sidebarPrefs";
 import {
   MINERU_PROVIDER_LABELS,
   MODE_LABELS,
   NOTE_DISPLAY_ORDER,
   NOTE_LABELS,
   type AppMode,
+  type DomainCensus,
 } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
@@ -25,48 +36,213 @@ const MODE_ICONS: Record<AppMode, "grid" | "archive" | "inbox" | "settings"> = {
   system: "settings",
 };
 
-export function Rail({ mode }: { mode: AppMode }) {
+/**
+ * 左侧导航栏。展开时是图标加文字的横排行：「阅读」下面列出各领域，点一下直接切过去；
+ * 行尾的数字是点进去会看到多少篇。收起时是图标轨，窄屏是底栏，两者都不显示领域。
+ */
+export function Rail({ mode, open }: { mode: AppMode; open: boolean }) {
   const setMode = useField((s) => s.setMode);
+  const domains = useField((s) => s.domains);
   const unread = useUnreadNotices();
-  const modes: AppMode[] = ["field", "archive", "intake"];
+  const { domainsFolded } = useSyncExternalStore(subscribeSidebar, getSidebar);
+  const census = useDomainTotals();
+  const counts: Partial<Record<AppMode, number>> = census ? { archive: census.read, intake: census.unfinished } : {};
+  const listed = open && domains.length > 0;
+
+  const row = (id: AppMode) => (
+    <button
+      type="button"
+      className="ef-mode"
+      data-mode={id}
+      aria-current={mode === id ? "page" : undefined}
+      aria-describedby={open && counts[id] !== undefined ? `rail-count-${id}` : undefined}
+      onClick={() => void setMode(id)}
+    >
+      <Icon name={MODE_ICONS[id]} />
+      <span>{MODE_LABELS[id].zh}</span>
+      {counts[id] !== undefined ? <RailCount id={`rail-count-${id}`} count={counts[id]} /> : null}
+      {/* 窄屏没有状态条，未读数挂在入库上（作业面板的入口在那一页）。 */}
+      {id === "intake" && unread ? <NoticeCount count={unread} narrow /> : null}
+    </button>
+  );
 
   return (
     <nav className="ef-rail" aria-label="主导航">
-      {modes.map((id) => {
-        const item = MODE_LABELS[id];
-        return (
-          <button
-            key={id}
-            type="button"
-            className="ef-mode"
-            data-mode={id}
-            aria-current={mode === id ? "page" : undefined}
-            onClick={() => void setMode(id)}
-          >
-            <Icon name={MODE_ICONS[id]} />
-            <span>{item.zh}</span>
-            {/* 窄屏没有状态条，未读数挂在入库上（作业面板的入口在那一页）。 */}
-            {id === "intake" && unread ? <NoticeCount count={unread} narrow /> : null}
-          </button>
-        );
-      })}
-      <div className="ef-rail-fill" />
-      <button
-        type="button"
-        className="ef-mode"
-        data-mode="system"
-        aria-current={mode === "system" ? "page" : undefined}
-        onClick={() => void setMode("system")}
-      >
-        <Icon name="settings" />
-        <span>{MODE_LABELS.system.zh}</span>
-      </button>
+      <ScrollArea className="ef-rail-view" rootClassName="ef-rail-scroll">
+        <div className="ef-rail-branch">
+          {row("field")}
+          {listed ? (
+            <button
+              type="button"
+              className="ef-rail-fold"
+              aria-expanded={!domainsFolded}
+              aria-controls={domainsFolded ? undefined : "rail-domains"}
+              aria-label={domainsFolded ? "展开领域列表" : "收起领域列表"}
+              onClick={() => setSidebar({ domainsFolded: !domainsFolded })}
+            >
+              <Icon name="right" />
+            </button>
+          ) : null}
+        </div>
+        {listed && !domainsFolded ? <RailDomains mode={mode} totals={census?.byDomain} /> : null}
+        {row("archive")}
+        {row("intake")}
+      </ScrollArea>
+      <div className="ef-rail-foot">
+        {row("system")}
+        <button
+          type="button"
+          className="ef-rail-toggle"
+          aria-expanded={open}
+          aria-label={open ? "收起侧边栏" : "展开侧边栏"}
+          data-tip={open ? "收起侧边栏" : "展开侧边栏"}
+          data-tip-side="right"
+          onClick={() => setSidebar({ open: !open })}
+        >
+          <Icon name="sidebar" />
+        </button>
+      </div>
+      {open ? <RailEdge /> : null}
     </nav>
   );
 }
 
+function RailCount({ id, count }: { id: string; count: number }) {
+  return (
+    <span className="ef-rail-count mono" aria-hidden="true">
+      <span id={id}>{count}</span>
+    </span>
+  );
+}
+
+/** 各领域与全库的篇数。stats 每次刷新都是新对象，跟着它重读；读不到就不显示数字。 */
+function useDomainTotals() {
+  const domains = useField((s) => s.domains);
+  const stats = useField((s) => s.stats);
+  const [rows, setRows] = useState<DomainCensus[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const next = await repo.domainCensus();
+        if (alive) setRows(next);
+      } catch {
+        if (alive) setRows(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [domains, stats]);
+  return useMemo(
+    () =>
+      rows && {
+        read: rows.reduce((sum, row) => sum + row.read, 0),
+        unfinished: rows.reduce((sum, row) => sum + row.total - row.read, 0),
+        byDomain: new Map(rows.map((row) => [row.domainId, row.total])),
+      },
+    [rows],
+  );
+}
+
+function RailDomains({ mode, totals }: { mode: AppMode; totals?: Map<string, number> }) {
+  const domains = useField((s) => s.domains);
+  const selectedDomainId = useField((s) => s.selectedDomainId);
+  const setMode = useField((s) => s.setMode);
+  const selectDomain = useField((s) => s.selectDomain);
+
+  async function open(id: string) {
+    // 设置页可能有没保存的修改：先走 setMode 的离开确认，被拦下就停在原处。
+    if (mode === "system") {
+      await setMode("field");
+      if (useField.getState().mode !== "field") return;
+    }
+    if (useField.getState().selectedDomainId === id) {
+      if (useField.getState().mode !== "field") await setMode("field");
+      return;
+    }
+    // 切换失败时 store 已经弹出提示。
+    await selectDomain(id).catch(() => {});
+  }
+
+  return (
+    <ul id="rail-domains" className="ef-rail-domains" aria-label="研究领域">
+      {domains.map((domain) => {
+        const total = totals ? (totals.get(domain.id) ?? 0) : null;
+        return (
+          <li key={domain.id}>
+            <button
+              type="button"
+              className="ef-rail-domain"
+              aria-current={mode === "field" && domain.id === selectedDomainId ? "true" : undefined}
+              aria-describedby={total === null ? undefined : `rail-count-${domain.id}`}
+              onClick={() => void open(domain.id)}
+            >
+              <i style={{ background: domainAccentVar(domain.accent) ?? undefined }} aria-hidden="true" />
+              <span data-tip={domain.name} data-tip-cut data-tip-side="right">
+                {domain.name}
+              </span>
+              {total === null ? null : <RailCount id={`rail-count-${domain.id}`} count={total} />}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 右边线：拖动改宽度，拖得很窄就收起，双击回到默认；聚焦后 ← → 也能调。 */
+function RailEdge() {
+  const { width } = useSyncExternalStore(subscribeSidebar, getSidebar);
+  // 拖动中只改样式变量，松手才写偏好，整页不用跟着每一帧重渲染。
+  const drag = useRef<{ x: number; width: number; want: number } | null>(null);
+
+  return (
+    <div
+      className="ef-rail-edge"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="侧边栏宽度"
+      aria-valuemin={SIDEBAR_WIDTH.min}
+      aria-valuemax={SIDEBAR_WIDTH.max}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width, want: width };
+      }}
+      onPointerMove={(event) => {
+        if (!drag.current) return;
+        drag.current.want = drag.current.width + event.clientX - drag.current.x;
+        paintSidebarWidth(clampSidebarWidth(drag.current.want));
+      }}
+      onPointerUp={() => {
+        const held = drag.current;
+        drag.current = null;
+        if (!held || held.want === held.width) return;
+        if (dragCollapses(held.want)) {
+          paintSidebarWidth(held.width);
+          setSidebar({ open: false });
+        } else setSidebar({ width: clampSidebarWidth(held.want) });
+      }}
+      onPointerCancel={() => {
+        if (drag.current) paintSidebarWidth(drag.current.width);
+        drag.current = null;
+      }}
+      onDoubleClick={() => setSidebar({ width: SIDEBAR_WIDTH.default })}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        setSidebar({ width: clampSidebarWidth(width + (event.key === "ArrowRight" ? 8 : -8)) });
+      }}
+    />
+  );
+}
+
 /**
- * 品牌格：导航轨顶端的一格（窄屏是一条顶栏）。搜索与「添加论文」都作用于论文列表，
+ * 品牌格：导航栏顶端的一格，展开时带字标（窄屏是一条顶栏）。搜索与「添加论文」都作用于论文列表，
  * 放在列表栏里（PaperSearch / PaperNav 底部）。
  */
 export function Dock() {
