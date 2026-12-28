@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { setContextFolded } from "../lib/contextFold";
 import { repo } from "../lib/repo";
 import {
   completeReparseSnapshot,
@@ -301,6 +302,34 @@ describe("FulltextDoc · 小节锚点", () => {
 });
 
 describe("本页目录 · 解析全文章节二级导航", () => {
+  beforeEach(() => setContextFolded("sections", false));
+
+  it("小节可以收起：只留「解析全文」和节数，正停在某一节时由它高亮", () => {
+    useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
+    renderStage();
+    const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    fireEvent.click(document.querySelector('.ef-toc a[href="#ft-sec-1"]')!);
+    scrollSpy.mockRestore();
+    const fulltext = document.querySelector('.ef-toc a[href="#fulltext"]')!;
+    expect(fulltext).not.toHaveClass("is-active");
+    fireEvent.click(screen.getByRole("button", { name: "收起全文小节" }));
+    expect(document.querySelector(".ef-toc-sections")).toBeNull();
+    expect(fulltext).toHaveClass("is-active");
+    expect(screen.getByRole("button", { name: "展开全文小节" })).toHaveTextContent("节");
+  });
+
+  it("论文标题自带编号时用论文自己的编号，不再并排两套", () => {
+    const detail = paper();
+    (detail as { parsedMarkdown: string }).parsedMarkdown =
+      "# 视觉指令微调\n\n正文。\n\n## 2 Related Work\n\n正文。\n\n## 2.1 Agents\n\n正文。";
+    useField.setState({ mode: "field", paper: detail, selectedPaperId: "p1" });
+    renderStage();
+    const rows = [...document.querySelectorAll(".ef-toc-section-row")];
+    expect(rows.map((row) => row.querySelector(".mono")?.textContent ?? "")).toEqual(["", "2", "2.1"]);
+    expect(rows.map((row) => row.querySelector(".ef-toc-text")!.textContent)).toEqual(["视觉指令微调", "Related Work", "Agents"]);
+    expect(rows[2]).toHaveClass("is-sub");
+  });
+
   it("解析完成后小节列为「解析全文」下的二级项（§编号 + 标题）", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
@@ -398,6 +427,7 @@ describe("解析全文并读面板（半高分屏）", () => {
   });
 
   it("本页目录的小节链接在并读模式下滚动面板内锚点", () => {
+    setContextFolded("sections", false);
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /全文并读/ }));
