@@ -583,6 +583,9 @@ kbd {
   .ef-row.is-skeleton:hover { background: transparent; }
 }
 .ef-line-skeleton p { margin: 0 0 var(--pf-space-2); }
+/* 资料栏：控件和目录行的占位与真实高度一致，内容到了不跳。 */
+.ef-overview div > .ef-bone { display: block; height: var(--pf-control-height-sm); }
+.ef-context .ef-line-skeleton p { display: flex; align-items: center; min-height: 32px; margin: 0 0 1px; }
 /* 读取失败：留在内容原位，右侧是重试。 */
 .ef-load-error {
   display: flex;

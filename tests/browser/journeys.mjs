@@ -129,7 +129,7 @@ async function markReadingStatus(page) {
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
   // 复读区出现（#59 去掉了「文库记录」小字，持久化由下面的重载检查证明）。
-  await page.locator(".ef-context .ef-reread summary").click();
+  await page.locator(".ef-read > .ef-context .ef-reread summary").click();
   await page.getByRole("textbox", { name: "复读备注" }).waitFor();
   const rereadNote = "二刷验证消融实验";
   await page.getByRole("textbox", { name: "复读备注" }).fill(rereadNote);
@@ -145,7 +145,9 @@ async function markReadingStatus(page) {
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
-  await page.locator(".ef-context .ef-reread summary").click();
+  // 换论文时旧信息栏的快照还在播退场：等新论文到了，只点真正的信息栏。
+  await page.getByRole("heading", { name: CLIP_TITLE, level: 1 }).waitFor();
+  await page.locator(".ef-read > .ef-context .ef-reread summary").click();
   await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
 }
 

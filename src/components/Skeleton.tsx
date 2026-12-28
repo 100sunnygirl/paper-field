@@ -85,16 +85,45 @@ export function PaperPageSkeleton() {
   );
 }
 
-/** 资料栏的占位：几个区块，各一行标题和两三行内容。 */
+/** 资料栏的占位：与默认布局同构，顶部状态、目录、资料展开，后面两块只有标题行。 */
 export function ContextSkeleton() {
+  const title = (
+    <h2 className="ef-context-title">
+      <Bone width="64px" />
+    </h2>
+  );
   return (
     <div className="ef-context-view" aria-hidden="true">
-      {[3, 2, 3, 2].map((rows, block) => (
-        <section key={block} className="ef-context-block">
-          <h2 className="ef-context-title">
-            <Bone width="64px" />
-          </h2>
+      <div className="ef-overview">
+        <div>
+          <div className="ef-overview-head">{title}</div>
+          <Bone width="100%" />
+        </div>
+        <div className="ef-card">
+          <ul className="ef-card-progress">
+            {[0, 1, 2].map((item) => (
+              <li key={item}>
+                <span>
+                  <Bone width="40px" />
+                </span>
+                <b>
+                  <Bone width="32px" />
+                </b>
+              </li>
+            ))}
+          </ul>
+          <Bone width="100%" />
+        </div>
+      </div>
+      {[7, 4].map((rows) => (
+        <section key={rows} className="ef-context-block">
+          <div className="ef-context-block-head">{title}</div>
           <LineSkeleton rows={rows} shown />
+        </section>
+      ))}
+      {[0, 1].map((block) => (
+        <section key={block} className="ef-context-block is-folded">
+          <div className="ef-context-block-head">{title}</div>
         </section>
       ))}
     </div>
