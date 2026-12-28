@@ -837,9 +837,9 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         <div className="ef-nav-head">
           <div className="ef-domain-picker">
             <h2>入库</h2>
+            {/* 从入库页发起的导入默认落进当前选中领域却不可见：常驻「将导入到」可就地更换或新建。 */}
+            <ImportTarget />
           </div>
-          {/* 从入库页发起的导入默认落进当前选中领域却不可见：常驻「将导入到」可就地更换或新建。 */}
-          <ImportTarget />
           {importFailures.length ? (
             <div ref={section} className="ef-import-retry">
               <div className="ef-import-retry-head">
