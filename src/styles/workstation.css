@@ -214,6 +214,7 @@
   --pf-view-duration: 240ms;
   --pf-view-offset: 8px;
   --pf-view-fade: 160ms;
+  --pf-view-wipe: 280ms;
   --pf-view-speed: 1;
   /* 复合 token：展开开关的箭头、块内边距与内容同一条曲线。 */
   --pf-t-section: calc(var(--pf-section-duration) * var(--pf-section-speed)) cubic-bezier(0.22, 1, 0.36, 1);
@@ -6477,6 +6478,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .pf-leaving .ef-toast-life { display: none; }
 .ef-notices[hidden]:has(> .pf-leaving) { display: flex; }
+/* 换论文：旧内容留在这一层里，被一条墨线从左往右抹去。 */
+.ef-turn,
+.ef-turn-pane,
+.ef-turn-page,
+.ef-turn-part,
+.ef-turn-part > * { position: absolute; }
+.ef-turn { z-index: 2; overflow: hidden; }
+.ef-turn-pane,
+.ef-turn-page { inset: 0; }
+.ef-turn-pane { overflow: hidden; }
+.ef-turn-part { overflow: hidden; }
+.ef-turn-part > * { box-sizing: border-box; margin: 0; }
+.ef-turn-line { position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--pf-ink); }
 /* 对话框背后的页面缩小时，四周露出的是工作台自己的底色。 */
 html[data-receded] body { background: var(--pf-canvas); }
 
