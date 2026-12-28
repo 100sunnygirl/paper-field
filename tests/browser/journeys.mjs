@@ -314,12 +314,16 @@ async function scrollAreas(page, capture) {
 
   const list = paperList(page);
   await list.getByRole("button", { name: /列表占位 24/ }).waitFor({ timeout: 45000 });
+  // 边缘投影跟着位置走：开头只有下边藏着内容，滚到底只剩上边。
+  const listEdges = (edges) => page.locator(`.ef-scroll${edges}:has(> .ef-paper-list)`).waitFor({ state: "attached" });
+  await listEdges("[data-below]:not([data-above])");
   await list.hover();
   await page.mouse.wheel(0, 20000);
   await page.waitForFunction(() => {
     const el = document.querySelector(".ef-paper-list");
     return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
   });
+  await listEdges("[data-above]:not([data-below])");
   await list.evaluate((el) => {
     if (el.offsetWidth !== el.clientWidth) throw new Error("the paper list lost width to a scroll bar");
   });
@@ -525,7 +529,7 @@ export const journeys = [
   {
     name: "scroll-areas",
     entry: "阅读 → 滚动论文列表 → 打开长文 → 展开解析全文 → 检索全文",
-    proves: "列表能滚到底、不丢宽度、跟随 ↑↓ 选中，宽表横向滚动，轨道上的命中与小节可指可点",
+    proves: "列表能滚到底、不丢宽度、边缘投影随位置出现，跟随 ↑↓ 选中，宽表横向滚动，轨道上的命中与小节可指可点",
     sources: ["src/components/ScrollArea.tsx", "src/lib/scrollTrack.ts", "src/lib/fulltextTrack.ts"],
     run: scrollAreas,
   },
