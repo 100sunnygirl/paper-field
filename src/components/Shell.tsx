@@ -242,6 +242,20 @@ function RailEdge() {
 }
 
 /**
+ * 左上角的头像：一张折角的纸，长着 Bloub（MIT，https://github.com/meowsora/bloub）默认表情的两只眼睛，
+ * 看向右边的论文。画成静态 SVG：原组件要常驻一块 WebGL 画布，还会在阅读时一直动。
+ */
+export function BrandAvatar() {
+  return (
+    <svg className="ef-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <path className="ef-mark-page" d="M5 3h16l6 6v20H5z" />
+      <path className="ef-mark-fold" d="M21 3v6h6z" />
+      <path className="ef-mark-eyes" d="m14.1 14.1.3 3.8M21.6 13.6l.2 3.8" />
+    </svg>
+  );
+}
+
+/**
  * 品牌格：导航栏顶端的一格，展开时带字标（窄屏是一条顶栏）。搜索与「添加论文」都作用于论文列表，
  * 放在列表栏里（PaperSearch / PaperNav 底部）。
  */
@@ -249,7 +263,7 @@ export function Dock() {
   return (
     <header className="ef-dock">
       <div className="ef-brand">
-        <span className="ef-mark" aria-hidden="true" />
+        <BrandAvatar />
         <strong>PAPER FIELD</strong>
       </div>
     </header>

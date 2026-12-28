@@ -755,21 +755,10 @@ kbd {
   min-width: 0;
   white-space: nowrap;
 }
-.ef-mark {
-  position: relative;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--pf-ink);
-}
-.ef-mark::after {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  background: var(--pf-signal);
-  clip-path: polygon(0 0, 100% 0, 100% 57%, 56% 57%, 56% 100%, 0 100%);
-}
+.ef-mark { flex: none; width: 36px; height: 36px; }
+.ef-mark-page { fill: var(--pf-ink); }
+.ef-mark-fold { fill: var(--pf-muted); }
+.ef-mark-eyes { fill: none; stroke: var(--pf-signal); stroke-width: 3.9; stroke-linecap: round; }
 .ef-brand strong {
   position: absolute;
   width: 1px;
@@ -927,8 +916,8 @@ kbd {
   .ef-shell.is-sidebar-open { --pf-rail-width: var(--pf-sidebar-width); }
   .is-sidebar-open > .ef-dock { justify-content: flex-start; padding: 0 var(--pf-space-4); }
   .is-sidebar-open .ef-brand strong { position: static; width: auto; height: auto; clip-path: none; overflow: hidden; text-overflow: ellipsis; }
-  .is-sidebar-open .ef-mark { width: 24px; height: 24px; }
-  .is-sidebar-open .ef-mark::after { inset: 6px; }
+  /* 纸的左边与下面各行的图标对齐（画布左侧有 5/32 的留白）。 */
+  .is-sidebar-open .ef-mark { width: 32px; height: 32px; margin-left: -5px; }
   .is-sidebar-open .ef-rail-view,
   .is-sidebar-open .ef-rail-foot { align-items: stretch; gap: 0; padding: var(--pf-space-2) 0; }
   .is-sidebar-open .ef-mode {
@@ -6758,6 +6747,7 @@ html[data-receded] body { background: var(--pf-canvas); }
   /* 窄屏的品牌格是一条顶栏，字标在这里露出来。 */
   .ef-dock { justify-content: flex-start; padding: 0 var(--pf-space-4); border-right: 0; border-bottom: var(--pf-edge); }
   .ef-brand strong { position: static; width: auto; height: auto; clip-path: none; }
+  .ef-mark { margin-left: -6px; }
   .ef-rail {
     flex-direction: row;
     justify-content: space-around;

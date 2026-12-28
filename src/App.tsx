@@ -22,7 +22,7 @@ import { AiDiffDialog, MetaPreviewDialog, NotePreviewDialog } from "./components
 import { ReadingStage } from "./components/Dossier";
 import { PaperNav } from "./components/FieldView";
 import { JobsPanel } from "./components/JobsPanel";
-import { Dock, Rail, StatusStrip } from "./components/Shell";
+import { BrandAvatar, Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
 import { HoverLabel } from "./components/HoverLabel";
 import { Toasts } from "./components/Toasts";
@@ -281,7 +281,7 @@ export default function App() {
     return (
       <div className="loading-cal" role="status" aria-busy="true">
         <div className="loading-brand" aria-hidden="true">
-          <span className="ef-mark" />
+          <BrandAvatar />
           <strong>PAPER FIELD</strong>
         </div>
         <div className={`bar${slowStart ? "" : " is-waiting"}`} aria-label="正在打开阅读工作台">
