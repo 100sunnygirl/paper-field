@@ -61,7 +61,6 @@ export function ImportTarget() {
         className="ef-import-target-btn"
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={target ? `更换导入目标领域（当前：${target.name}）` : "选择导入目标领域"}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(e) => {
           if (open || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.metaKey || e.ctrlKey) return;

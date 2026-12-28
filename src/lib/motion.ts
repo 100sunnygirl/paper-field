@@ -349,6 +349,8 @@ type Plan = {
   fade: number;
   /** 容器落位后跟上的内容。 */
   content?: (el: HTMLElement) => void;
+  /** 退场淡出时长，默认 140。 */
+  leave?: number;
   /** 退场时走多远（占入场距离的比例）。 */
   retreat?: number;
   /** 退场时钉在离开前的位置（祖先布局会变）；"scroller" 再跟滚动脱钩，只在原滚动区内可见。 */
@@ -371,10 +373,10 @@ function playPlan(el: HTMLElement, plan: Plan, from?: { pose: Pose | null; opaci
 
 function leavePlan(el: HTMLElement, plan: Plan, from = { pose: pose(el), opacity: opacity(el) }): Animation[] {
   const factor = readToken(MOTION[plan.kind].speed);
-  const out = [fade(el, from.opacity ?? 1, 0, 140 * factor, { hold: true, easing: LEAVE.css })];
+  const out = [fade(el, from.opacity ?? 1, 0, (plan.leave ?? 140) * factor, { hold: true, easing: LEAVE.css })];
   if (!reducedMotion()) {
     out.push(
-      move(el, from.pose ?? REST, lerp(plan.start, plan.retreat ?? 0.5), { ms: LEAVE.ms * factor, css: LEAVE.css }, { origin: plan.origin, hold: true }),
+      move(el, from.pose ?? REST, lerp(plan.start, plan.retreat ?? 0.5), { ms: (plan.leave ?? LEAVE.ms) * factor, css: LEAVE.css }, { origin: plan.origin, hold: true }),
     );
   }
   return out;
@@ -451,12 +453,13 @@ export function menuEntrance(side: Side, align: "left" | "right" | "center", sof
   };
 }
 
-/** 悬停说明：4px、不回弹。 */
+/** 悬停卡片：落下 4px、不回弹，收得比开得快。 */
 export const tipEntrance: Entrance = () => ({
   kind: "tip",
-  start: [0, -readToken(MOTION.tip.offset), 0.97, 0.97],
+  start: [0, -readToken(MOTION.tip.offset), 1, 1],
   origin: "left top",
   curve: kindCurve("tip"),
+  leave: 120,
   fade: readToken(MOTION.tip.fade) * readToken(MOTION.tip.speed),
 });
 
@@ -914,32 +917,142 @@ export function stageEntrance(key: () => string, order: () => number): (el: HTML
   };
 }
 
-/** 换论文：按列表里的上下方向移动 8px；按住方向键连翻时直接换，不播。 */
-let lastPaper: { el: HTMLElement; stage: Element | null; order: number; travel: number } | null = null;
-export function paperEntrance(order: () => number): (el: HTMLElement | null) => void | (() => void) {
-  return entrance((el, phase = "enter") => {
-    if (phase === "leave") {
-      // 此刻 store 里已经是下一篇：旧的往反方向退。
-      const travel = Math.sign(order() - (lastPaper?.order ?? 0)) || 1;
-      return keyHeld ? null : { ...viewPlan(-travel), fade: 120, retreat: 1, pinned: "scroller" };
-    }
-    settled.add(el);
-    if (lastPaper?.el !== el) {
-      const stage = el.closest(".ef-read");
-      const at = order();
-      // 舞台刚挂载时由模式切换的入场负责，正文不再单独动。
-      lastPaper = { el, stage, order: at, travel: lastPaper?.stage === stage ? Math.sign(at - lastPaper.order) || 1 : 0 };
-    }
-    return keyHeld || !lastPaper.travel ? null : viewPlan(lastPaper.travel);
-  }, true);
+// ---- 换论文：旧的从左往右抹去，新的再出现 ----
+
+/** <article> 的 ref：登记后，随它一起挂载的区块不再单独播（见 settled）。 */
+export function paperReady(el: HTMLElement | null): void {
+  if (el) settled.add(el);
 }
-const viewPlan = (travel: number): Plan => ({
-  kind: "view",
-  start: [0, travel * readToken(MOTION.view.offset), 1, 1],
-  origin: "center",
-  curve: kindCurve("view"),
-  fade: readToken(MOTION.view.fade) * readToken(MOTION.view.speed),
-});
+
+const WIPED = "#document, .ef-fulltext-panel-body";
+const REVEALED = ".ef-document, .ef-fulltext-panel-body, .ef-context-view";
+
+interface TurnPart {
+  /** 这块内容露出来的范围（滚动容器、整条资料栏）。 */
+  view: DOMRect;
+  rect: DOMRect;
+  node: HTMLElement;
+  scroll: Array<[Element, number, number]>;
+}
+export interface TurnSnapshot {
+  parts: TurnPart[];
+  vars: Array<[string, string]>;
+}
+
+/** 正在抹的那一层；until 之前新内容还没露面，再换一篇不必重抹。 */
+let turning: { stage: Element; layer: HTMLElement; animations: Animation[]; until: number } | null = null;
+
+const stageOf = () => document.querySelector<HTMLElement>(".ef-read");
+const stillTurning = (stage: Element) => turning?.stage === stage && turning.until > performance.now();
+
+/** 复制资料栏的样子：它不随论文重挂，旧内容只能留一份副本。 */
+function copyOf(el: HTMLElement): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement;
+  // 同名单选框放进同一页会抢走真控件的选中状态。
+  for (const field of copy.querySelectorAll("[name]")) field.removeAttribute("name");
+  const selects = copy.querySelectorAll("select");
+  el.querySelectorAll("select").forEach((select, index) => (selects[index]!.selectedIndex = select.selectedIndex));
+  return copy;
+}
+
+/** React 改 DOM 之前调用：记下旧论文的正文与资料栏。 */
+export function captureTurn(): TurnSnapshot | null {
+  const stage = stageOf();
+  if (!stage || !canAnimate() || reducedMotion() || keyHeld || stillTurning(stage)) return null;
+  const parts: TurnPart[] = [];
+  for (const node of stage.querySelectorAll<HTMLElement>(WIPED)) {
+    const rect = node.getBoundingClientRect();
+    // 正文在外面的滚动区里（并读时是下半屏那个）；全文面板自己就是滚动区。
+    const split = stage.classList.contains("is-fulltext-split");
+    const view = node.id === "document" ? node.closest(split ? ".ef-reading-grid" : ".ef-read-scroll")?.getBoundingClientRect() : rect;
+    if (view) parts.push({ view, rect, node, scroll: scrollState(node) });
+  }
+  const context = stage.querySelector<HTMLElement>(":scope > .ef-context");
+  if (context?.getClientRects().length) {
+    const rect = context.getBoundingClientRect();
+    const copy = copyOf(context);
+    const all = [context, ...context.querySelectorAll("*")];
+    const twins = [copy, ...copy.querySelectorAll("*")];
+    const scroll = scrollState(context).map(([el, top, left]): [Element, number, number] => [twins[all.indexOf(el)]!, top, left]);
+    parts.push({ view: rect, rect, node: copy, scroll });
+  }
+  // 字号与行宽按论文记忆，写在舞台上：旧内容要保持自己的。
+  const style = getComputedStyle(stage);
+  const vars = ["--pf-body-size", "--pf-read-scale", "--pf-read-width-scale"].map((name): [string, string] => [name, style.getPropertyValue(name)]);
+  return parts.length ? { parts, vars } : null;
+}
+
+/**
+ * React 改完 DOM 之后调用：一条墨线从左往右扫过正文和资料栏，扫过的地方旧内容消失；
+ * 扫完新内容（或骨架）才淡入。没有快照（从骨架换成正文、减少动态效果）时只淡入；
+ * 按住方向键连翻时直接换。
+ */
+export function releaseTurn(before: TurnSnapshot | null): void {
+  const stage = stageOf();
+  if (!stage || !canAnimate()) return;
+  if (keyHeld || (turning && !stillTurning(stage)) || before) endTurn();
+  if (keyHeld) return;
+  if (before) {
+    const frame = stage.getBoundingClientRect();
+    const top = Math.min(...before.parts.map((part) => part.view.top));
+    const bottom = Math.max(...before.parts.map((part) => part.view.bottom));
+    const right = Math.max(...before.parts.map((part) => part.view.right));
+    // 从文字左缘起笔：左侧留白里没有东西可抹。
+    const left = Math.max(frame.left, Math.min(...before.parts.map((part) => part.rect.left)) - 24);
+    const layer = document.createElement("div");
+    layer.className = `ef-turn ${LEAVING}`;
+    layer.inert = true;
+    layer.setAttribute("aria-hidden", "true");
+    const place = (el: HTMLElement, rect: { left: number; top: number; width: number; height: number }, x: number, y: number) =>
+      Object.assign(el.style, { left: `${rect.left - x}px`, top: `${rect.top - y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    place(layer, { left, top, width: right - left, height: bottom - top }, frame.left + stage.clientLeft, frame.top + stage.clientTop);
+    const page = document.createElement("div");
+    page.className = "ef-turn-page";
+    for (const [name, value] of before.vars) page.style.setProperty(name, value);
+    for (const { view, rect, node } of before.parts) {
+      // 没有被 React 移走的节点还属于页面，不能拿来用。
+      if (node.isConnected) continue;
+      const box = document.createElement("div");
+      box.className = "ef-turn-part";
+      place(box, view, left, top);
+      place(node, rect, view.left, view.top);
+      retire(node);
+      box.append(node);
+      page.append(box);
+    }
+    const line = document.createElement("i");
+    line.className = "ef-turn-line";
+    // 窗口右移、里面的旧内容等量左移：看上去内容不动、左边被收走。墨线长在窗口左缘上，两者不会错开。
+    const pane = document.createElement("div");
+    pane.className = "ef-turn-pane";
+    pane.append(page, line);
+    layer.append(pane);
+    stage.append(layer);
+    for (const { scroll } of before.parts) for (const [el, y, x] of scroll) el.scrollTo({ top: y, left: x, behavior: "instant" });
+
+    const width = right - left;
+    const timing = { duration: readToken(MOTION.view.wipe) * readToken(MOTION.view.speed), easing: WIPE, fill: "both" } as const;
+    const slide = (el: HTMLElement, to: number) =>
+      el.animate([{ transform: "translateX(0px)" }, { transform: `translateX(${to}px)` }], timing);
+    const animations = [slide(pane, width), slide(page, -width)];
+    for (const animation of animations) animation.playbackRate = playback.rate;
+    turning = { stage, layer, animations, until: performance.now() + timing.duration / playback.rate };
+    finish(animations, () => layer.remove());
+  }
+  const delay = stillTurning(stage) ? (turning!.until - performance.now()) * playback.rate : 0;
+  const ms = readToken(MOTION.view.fade) * readToken(MOTION.view.speed);
+  for (const el of stage.querySelectorAll<HTMLElement>(REVEALED)) {
+    if (!el.closest(`.${LEAVING}`)) fade(el, 0, 1, ms, { delay });
+  }
+}
+const WIPE = "cubic-bezier(0.45, 0, 0.25, 1)";
+
+function endTurn(): void {
+  if (!turning) return;
+  for (const animation of turning.animations) animation.cancel();
+  turning.layer.remove();
+  turning = null;
+}
 
 const STAGE = { nav: ".ef-shell > .ef-nav", context: ".ef-read > .ef-context", text: "#document", jobs: ".ef-shell > .ef-jobs", split: ".ef-fulltext-panel" };
 type StagePart = keyof typeof STAGE;

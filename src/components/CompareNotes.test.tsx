@@ -84,7 +84,7 @@ describe("CompareNotesDialog · 五块笔记对照表", () => {
     expect(screen.queryByText(/正在读取/)).toBeNull();
     expect(document.querySelector(".ef-line-skeleton")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByTitle("回到总结")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "回到「Attention Is All You Need」的总结" })).toBeInTheDocument();
     });
     for (const label of ["总结", "亮点", "不足", "启示", "备注"]) {
       expect(screen.getByRole("columnheader", { name: label })).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe("CompareNotesDialog · 五块笔记对照表", () => {
     expect(screen.getAllByText("2023")).toHaveLength(2);
     expect(screen.getAllByText("开源").length).toBeGreaterThanOrEqual(1);
     // 120 字摘录截断为 79 字 + 省略号；可点格的 aria-label 指明回到哪篇哪块。
-    expect(screen.getByTitle("回到总结").textContent).toMatch(/^长{79}…$/);
+    expect(screen.getByRole("button", { name: "回到「Attention Is All You Need」的总结" }).textContent).toMatch(/^长{79}…$/);
     expect(
       screen.getByRole("button", { name: "回到「Attention Is All You Need」的总结" }),
     ).toBeInTheDocument();

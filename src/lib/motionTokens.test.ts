@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { MOTION, bezier, curvePeak, ratioSpring, stiffSpring, type MotionToken } from "./motionTokens";
+import { MOTION, bezier, curvePeak, ratioSpring, readToken, stiffSpring, type MotionToken } from "./motionTokens";
 
 // jsdom 没有 CSS.supports：按支持 linear() 的真实浏览器测弹簧，而不是测退路的贝塞尔。
 vi.hoisted(() => {
@@ -21,6 +21,14 @@ describe("动效 token", () => {
       (match) => match[1]!,
     );
     expect(declared.filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  it("readToken：样式表里的毫秒在 WebKit 读回秒，按单位换算", () => {
+    for (const [css, expected] of [[".28s", 280], ["1.5s", 1500], ["360ms", 360], ["240", 240]] as const) {
+      document.documentElement.style.setProperty("--pf-view-wipe", css);
+      expect(readToken(MOTION.view.wipe), css).toBe(expected);
+    }
+    document.documentElement.style.removeProperty("--pf-view-wipe");
   });
 
   it("默认值落在滑杆范围内", () => {

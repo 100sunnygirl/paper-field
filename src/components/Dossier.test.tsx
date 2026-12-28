@@ -68,6 +68,12 @@ beforeEach(() => {
   localStorage.removeItem("paper-field.reading-spot");
 });
 
+// AI 助手和阅读外观默认收起；测它们内容的用例先展开（默认值本身在下面单独测）。
+beforeEach(() => {
+  setContextFolded("ai", false);
+  setContextFolded("appearance", false);
+});
+
 describe("ReadingStage · 笔记与论文信息的入口不重复", () => {
   it("工具条不再有「写笔记」；笔记只在各自的块里就地编辑", () => {
     useField.setState({ mode: "field", paper: paper({ summary: "已写的总结" }) });
@@ -293,12 +299,12 @@ describe("ReadingStage · 资料栏折叠记忆与标识符一键复制", () => 
   it("折叠资料与链接：内容收起、偏好写进本机 localStorage，展开恢复", () => {
     useField.setState({ mode: "field", paper: richPaper(), selectedPaperId: "p1" });
     renderStage();
-    expect(screen.getByText("未提供代码仓库")).toBeInTheDocument();
+    expect(screen.getByText("未提供代码仓库、项目主页")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "折叠资料与链接" }));
-    expect(screen.queryByText("未提供代码仓库")).toBeNull();
+    expect(screen.queryByText("未提供代码仓库、项目主页")).toBeNull();
     expect(JSON.parse(localStorage.getItem("paper-field.context-fold")!).links).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "展开资料与链接" }));
-    expect(screen.getByText("未提供代码仓库")).toBeInTheDocument();
+    expect(screen.getByText("未提供代码仓库、项目主页")).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("paper-field.context-fold")!).links).toBe(false);
   });
 
@@ -310,8 +316,25 @@ describe("ReadingStage · 资料栏折叠记忆与标识符一键复制", () => 
     expect(screen.queryByRole("navigation", { name: "本页目录" })).toBeNull();
     expect(screen.getByRole("button", { name: "展开本页目录" })).toHaveAttribute("aria-expanded", "false");
     // 其他区块不受影响
-    expect(screen.getByText("未提供代码仓库")).toBeInTheDocument();
+    expect(screen.getByText("未提供代码仓库、项目主页")).toBeInTheDocument();
     setContextFolded("toc", false);
+  });
+
+  it("AI 助手收起时只留一句现状，点开才出现动作；正在跑的作业始终可见", () => {
+    setContextFolded("ai", true);
+    useField.setState({
+      mode: "field",
+      paper: richPaper(),
+      selectedPaperId: "p1",
+      jobs: [{ id: "j1", paperId: "p1", type: "draftNotes", status: "running", prompt: null, resultJson: null, error: null, createdAt: "", startedAt: null, finishedAt: null }],
+    });
+    renderStage();
+    expect(screen.getByText("未配置")).toBeInTheDocument();
+    expect(document.querySelector(".ef-ai-buttons")).toBeNull();
+    expect(document.querySelector(".ef-overview .ef-job-row")).toHaveTextContent("起草");
+    fireEvent.click(screen.getByRole("button", { name: "展开AI 助手" }));
+    expect(document.querySelector(".ef-ai-buttons")).not.toBeNull();
+    expect(screen.queryByText("未配置")).toBeNull();
   });
 
   it("arXiv / DOI / 作者名单一键复制到剪贴板并给出提示", async () => {
@@ -402,7 +425,7 @@ describe("ReadingStage · 资料栏「解析状态小卡」", () => {
     return screen.getByRole("group", { name: "解析状态" }) as HTMLElement;
   }
 
-  it("完成态：状态 / 上次用的源合并在一张小卡里", () => {
+  it("完成态：不再占一张小卡，上次用的源收进「信息来源」", () => {
     const parsed = {
       ...paper({}),
       pdfPath: "/library/a.pdf",
@@ -412,9 +435,9 @@ describe("ReadingStage · 资料栏「解析状态小卡」", () => {
     } as PaperDetail;
     useField.setState({ mode: "field", paper: parsed, selectedPaperId: "p1" });
     renderStage();
-    const card = parseCard();
-    expect(within(card).getByText("已完成")).toBeInTheDocument();
-    expect(within(card).getByText(/上次用 官方 API/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "解析状态" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "本篇状态" })).getByText("已完成")).toBeInTheDocument();
+    expect(screen.getByText("信息来源").closest("details")).toHaveTextContent("MinerU · 官方 API");
   });
 
   it("失败态：失败原因 + 下次将用的源 + 两个修复动作（重新解析 / 去设置测试连接）", () => {
@@ -438,10 +461,12 @@ describe("ReadingStage · 资料栏「解析状态小卡」", () => {
     });
     renderStage();
     const card = parseCard();
-    expect(within(card).getByText("解析失败")).toBeInTheDocument();
+    const status = screen.getByRole("region", { name: "本篇状态" });
+    expect(status).toContainElement(card);
+    expect(within(status).getByText("解析失败")).toBeInTheDocument();
     expect(within(card).getByText(/-60018/)).toBeInTheDocument();
     expect(within(card).getByText(/本地 CLI/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "重新解析" }));
+    fireEvent.click(within(status).getByRole("button", { name: "重新解析" }));
     expect(retryMineru).toHaveBeenCalledWith("p1");
     fireEvent.click(within(card).getByRole("button", { name: /去设置测试连接/ }));
     expect(openSystemCard).toHaveBeenCalledWith("mineru");
@@ -488,7 +513,7 @@ describe("ReadingStage · 解析中原位进度", () => {
     expect(within(card).getByText(/正在解析…/)).toBeInTheDocument();
     expect(within(card).getByText(/第 6 \/ 24 页/)).toBeInTheDocument();
     expect(within(card).getByText(/官方 API/)).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "查看作业面板" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "本篇状态" })).getByRole("button", { name: "查看作业进度" }));
     expect(useField.getState().jobsOpen).toBe(true);
   });
 
@@ -1084,7 +1109,7 @@ describe("ReadingStage · AI 的事前展示（提供商/模型/回退）", () =
     };
   }
 
-  it("已配置时按钮上方显示两类任务各自的「将用 + 首选（模型）+ 回退顺序」", () => {
+  it("已配置时在「使用的模型」里显示两类任务各自的「将用 + 首选（模型）+ 回退顺序」", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", settings: settingsWith(3) });
     renderStage();
     const zone = document.querySelector(".ef-ai-chain")!;
@@ -1137,17 +1162,17 @@ describe("ReadingStage · 溯源徽章点开字段详情", () => {
     useField.setState({ mode: "field", paper: sourcedPaper(), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "模型" }));
-    const pop = screen.getByRole("dialog", { name: "来源来源详情" });
+    const pop = screen.getByRole("dialog", { name: "发表来源详情" });
     expect(pop.textContent).toContain("来源：模型");
     expect(pop.textContent).toContain("0.87");
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "来源来源详情" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "发表来源详情" })).toBeNull();
 
     // 无置信度/补全时间的论文：标注「未记录」。
     const bare = { ...paper({}), fieldSources: { venue: "llm" } } as PaperDetail;
     useField.setState({ paper: bare });
     fireEvent.click(screen.getByRole("button", { name: "模型" }));
-    expect(screen.getByRole("dialog", { name: "来源来源详情" }).textContent).toContain("未记录");
+    expect(screen.getByRole("dialog", { name: "发表来源详情" }).textContent).toContain("未记录");
   });
 });
 
@@ -1156,10 +1181,28 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /补全论文信息/ }));
-    const pop = screen.getByRole("tooltip");
+    const pop = screen.getByRole("dialog", { name: "为什么不能用" });
     expect(pop.textContent).toContain("尚未配置可用的 AI 服务");
     fireEvent.click(within(pop).getByRole("button", { name: /去设置/ }));
     expect(useField.getState().mode).toBe("system");
+  });
+
+  it("Esc 只收起原因卡，焦点回到按钮，外层收不到这次按键", () => {
+    useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
+    renderStage();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const outer = vi.fn();
+    document.addEventListener("keydown", outer, true);
+    const button = screen.getByRole("button", { name: /补全论文信息/ });
+    // detail 为 0 是键盘触发的点击：焦点进卡片。
+    fireEvent.click(button, { detail: 0 });
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /去设置/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+    expect(outer).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", outer, true);
   });
 
   it("作业进行中：原因指向作业进行并给「查看作业面板」", () => {
@@ -1176,7 +1219,7 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", settings, jobs });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /补全论文信息/ }));
-    const pop = screen.getByRole("tooltip");
+    const pop = screen.getByRole("dialog", { name: "为什么不能用" });
     expect(pop.textContent).toContain("AI 作业正在进行");
     fireEvent.click(within(pop).getByRole("button", { name: /查看作业面板/ }));
     expect(useField.getState().jobsOpen).toBe(true);
@@ -1196,25 +1239,26 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", settings, jobs });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /起草阅读笔记/ }));
-    expect(screen.getByRole("tooltip").textContent).toContain("AI 作业正在进行");
+    expect(screen.getByRole("dialog", { name: "为什么不能用" }).textContent).toContain("AI 作业正在进行");
   });
 });
 
 describe("ReadingStage · 「重新查询文献库」更名与影响说明", () => {
-  it("资料栏缓存行的「跳过缓存，立即重查」沿用 force 语义；AI 区按钮已并入免 Key 的「查询文献库」", () => {
+  it("查询文献库只有一个入口：没有「刷新链接」「跳过缓存，立即重查」这类同义按钮", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
     // 更名后不再有「刷新链接」字样的按钮。
     expect(screen.queryByRole("button", { name: "刷新链接" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /跳过缓存/ })).toBeNull();
     // 免 Key 的「查询文献库」按钮带影响范围说明（更新哪些字段、保留哪些人工修改）。
     const button = screen.getByRole("button", { name: "查询文献库" });
-    expect(button.getAttribute("title")).toContain("不需要配置 AI Key");
-    expect(button.getAttribute("title")).toContain("你手动改过的字段不会被覆盖");
+    expect(button.getAttribute("data-tip")).toContain("不需要配置 AI Key");
+    expect(button.getAttribute("data-tip")).toContain("你手动改过的字段不会被覆盖");
   });
 });
 
 describe("ReadingStage · 著录缓存可见与强制重查", () => {
-  it("显示缓存说明、本会话查询时间与「跳过缓存，立即重查」；点击走 runRefreshLinks", async () => {
+  it("显示本会话查询时间；点「查询文献库」走 runRefreshLinks", async () => {
     const runRefreshLinks = vi.fn(async () => undefined);
     useField.setState({
       mode: "field",
@@ -1225,7 +1269,7 @@ describe("ReadingStage · 著录缓存可见与强制重查", () => {
     });
     renderStage();
     expect(screen.getByText(/上次查询/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "跳过缓存，立即重查" }));
+    fireEvent.click(screen.getByRole("button", { name: "查询文献库" }));
     await waitFor(() => expect(runRefreshLinks).toHaveBeenCalledWith("p1"));
   });
 
@@ -1239,22 +1283,21 @@ describe("ReadingStage · 著录缓存可见与强制重查", () => {
       lookupHint: { paperId: "p1", notices: [{ source: "arxiv", code: "no_match", message: "arXiv 没有匹配的条目" }] },
     });
     renderStage();
-    // 落空原因同时出现在 AI 助手区的查询提示与缓存行（同一数据源，两处引用）。
-    expect(screen.getAllByText("arXiv 没有匹配的条目").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("arXiv 没有匹配的条目")).toHaveLength(1);
+    expect(screen.queryByText(/上次查询/)).toBeNull();
   });
 });
 
 describe("ReadingStage · 不依赖 AI Key 的「查询文献库」按钮", () => {
-  it("未配置 AI 时按钮可用、排在动作区首位并说明不需要 Key", async () => {
+  it("未配置 AI 时按钮可用、放在「资料与链接」里并说明不需要 Key", async () => {
     const runRefreshLinks = vi.fn(async () => undefined);
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", runRefreshLinks });
     renderStage();
     const lookup = screen.getByRole("button", { name: "查询文献库" });
     expect(lookup).toBeEnabled();
-    expect(lookup.getAttribute("title")).toContain("不需要配置 AI Key");
-    // 它是 AI 动作区的第一个按钮（排在需要 Key 的「补全论文信息」之前）。
-    const zone = document.querySelector(".ef-ai-buttons")!;
-    expect(zone.querySelector("button")!.textContent).toContain("查询文献库");
+    expect(lookup.getAttribute("data-tip")).toContain("不需要配置 AI Key");
+    // 它不是 AI 动作：AI 助手收起时也点得到。
+    expect(lookup.closest(".ef-ai-context")).toBeNull();
     fireEvent.click(lookup);
     await waitFor(() => expect(runRefreshLinks).toHaveBeenCalledWith("p1"));
   });

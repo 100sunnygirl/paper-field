@@ -6,14 +6,15 @@ import {
   entrance,
   jobsPlan,
   menuEntrance,
-  paperEntrance,
+  captureTurn,
+  paperReady,
   releaseStage,
+  releaseTurn,
   rememberList,
   resizeRoom,
   sectionEntrance,
   sheetEntrance,
   stageEntrance,
-  tipEntrance,
   toastEntrance,
   toggleOverlay,
   toolbarEntrance,
@@ -22,6 +23,7 @@ import {
   type ListMemory,
   type ListOptions,
   type StageSnapshot,
+  type TurnSnapshot,
 } from "../lib/motion";
 
 // ref 回调：条件渲染的元素直接 ref={menuDownLeft}，挂载入场、卸载退场。
@@ -29,7 +31,6 @@ export const menuDownLeft = entrance(menuEntrance("down", "left"));
 export const menuDownCenter = entrance(menuEntrance("down", "center"));
 export const panelUpRight = entrance(menuEntrance("up", "right", 0.43));
 export const jobsPanelMotion = entrance(jobsPlan);
-export const tipMotion = entrance(tipEntrance);
 export const toolbarMotion = entrance(toolbarEntrance);
 export const pagerMotion = entrance(toastEntrance("bottom"));
 export const splitMotion = entrance(sheetEntrance("top"));
@@ -48,11 +49,7 @@ export const stageMotion = stageEntrance(
   },
 );
 /** 挂在 <article key={paper.id}> 上。 */
-export const paperMotion = paperEntrance(() => {
-  const state = useField.getState();
-  const list = state.mode === "archive" ? state.archive : state.mode === "intake" ? state.intake : state.papers;
-  return list.findIndex((item) => item.id === state.paper?.id);
-});
+export const paperMotion = paperReady;
 
 /** 元素已有自己的 ref 对象时，把入场和它合成一个稳定的回调。 */
 export function useMotionRef<T extends HTMLElement>(
@@ -199,6 +196,22 @@ export class StageGlide extends Component<{ layout: string }> {
   }
   override componentDidUpdate(_props: unknown, _state: unknown, snapshot: StageSnapshot | null): void {
     if (snapshot) releaseStage(snapshot);
+  }
+  override render() {
+    return null;
+  }
+}
+
+/**
+ * 换论文：shown 是舞台上此刻的内容（论文 id、空白或骨架）。旧论文从左往右抹去，抹完再露出新内容。
+ * 只有论文会被抹；骨架换成正文时直接淡入。
+ */
+export class PaperTurn extends Component<{ shown: string; paper: boolean }> {
+  override getSnapshotBeforeUpdate(previous: { shown: string; paper: boolean }): TurnSnapshot | null {
+    return previous.paper && previous.shown !== this.props.shown ? captureTurn() : null;
+  }
+  override componentDidUpdate(previous: { shown: string }, _state: unknown, snapshot: TurnSnapshot | null): void {
+    if (previous.shown !== this.props.shown) releaseTurn(snapshot);
   }
   override render() {
     return null;

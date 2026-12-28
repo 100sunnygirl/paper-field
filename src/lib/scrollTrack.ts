@@ -9,6 +9,8 @@
  * 样式在 workstation.css 的「滚动区」一节；React 用法见 components/ScrollArea.tsx。
  */
 
+import { LabelIntent } from "./hoverIntent";
+
 export type TrackAxis = "y" | "x";
 
 /** 纵向轨道上的一个标记。el 惰性取：内容重绘后元素会换。 */
@@ -30,6 +32,8 @@ export const THUMB_MAX_SHARE = 0.4;
 /** 命中 4px 高、小节 3px 高；挨得比这更近就合并，否则常见词会把轨道涂满。 */
 const PITCH: Record<TrackMarkKind, number> = { match: 6, landmark: 5 };
 const LANDMARK_EDGE = 14;
+/** 指针离标记中心多近算指着它。 */
+const MARK_REACH = 7;
 const HIDE_AFTER = 800;
 const PAGE_MS = 260;
 const GO_MS = 420;
@@ -190,7 +194,10 @@ export class ScrollTrack {
   private marks: Record<TrackMarkKind, TrackMark[]> = { match: [], landmark: [] };
   private placed: Placed[] = [];
   private marksDirty = false;
-  private shown: Placed | null = null;
+  /** 与其他悬停标签同一套计时；一根条上的标记是一组。 */
+  private readonly label = new LabelIntent<Placed>((item) => this.showCard(item));
+  /** 按下的位置：指针离开那个标记之前不再出卡片（点击后标记会重建，不能按对象记）。 */
+  private pressedAt: number | null = null;
 
   constructor(root: HTMLElement, view: HTMLElement, axis: TrackAxis, options: { sticky?: boolean; both?: boolean }) {
     this.root = root;
@@ -235,6 +242,7 @@ export class ScrollTrack {
     Array.from(this.view.children).forEach((child) => resize?.unobserve(child));
     for (const type of ["wheel", "touchstart", "keydown"]) this.view.removeEventListener(type, this.stopGlide);
     window.clearTimeout(this.hideTimer);
+    this.label.dispose();
     this.bar.remove();
     this.card?.remove();
     // data-x / data-y 留着：浮层退场时节点还在页面上，让出的那条不能突然收回去。
@@ -303,7 +311,7 @@ export class ScrollTrack {
     if (!overflows) {
       this.length = 0;
       this.dirty = false;
-      this.showCard(null);
+      this.label.leave();
       return;
     }
 
@@ -383,7 +391,7 @@ export class ScrollTrack {
     // 滑块画在标记之上。
     this.thumb.before(...next.map((item) => item.node));
     this.placed = next;
-    this.showCard(null);
+    this.label.leave();
   }
 
   private paintMarks(hovering: boolean): void {
@@ -402,7 +410,16 @@ export class ScrollTrack {
     const under = hovering && !this.press?.dragging ? this.markAt() : null;
     for (const item of this.placed) item.node.toggleAttribute("data-hover", item === under);
     this.bar.toggleAttribute("data-landmarks", this.placed.some((item) => item.kind === "landmark"));
-    this.showCard(under);
+    this.timeCard(under, pointer);
+  }
+
+  private timeCard(under: Placed | null, pointer: number | null): void {
+    if (this.pressedAt !== null && (pointer === null || Math.abs(pointer - this.pressedAt) > MARK_REACH)) this.pressedAt = null;
+    if (this.press || this.pressedAt !== null) this.label.press(null);
+    else if (under) this.label.enter(under, this);
+    // 小节刻度之间的空隙仍在这一组里；移到滑块上就算离开。
+    else if (pointer !== null && !this.pointer!.touch && this.rect!.right - this.pointer!.x >= LANDMARK_EDGE - 2) this.label.gap();
+    else this.label.leave();
   }
 
   /** 指针下的标记：命中贴边、小节在内侧，各自上下多让 5px。 */
@@ -419,17 +436,14 @@ export class ScrollTrack {
       return best;
     };
     return (
-      (fromEdge <= ZONE + 1 ? nearest("match", 7) : null) ??
+      (fromEdge <= ZONE + 1 ? nearest("match", MARK_REACH) : null) ??
       (fromEdge >= LANDMARK_EDGE - 2 ? nearest("landmark", 6.5) : null)
     );
   }
 
   private showCard(item: Placed | null): void {
-    if (item === this.shown) return;
-    this.shown = item;
     if (!item) {
-      this.card?.remove();
-      this.card = null;
+      this.card?.removeAttribute("data-open");
       return;
     }
     if (!this.card) {
@@ -440,6 +454,7 @@ export class ScrollTrack {
     const height = this.card.offsetHeight;
     const top = clamp(item.at - height / 2, 8, Math.max(8, this.client - height - 8));
     this.card.style.transform = `translateY(${top}px)`;
+    this.card.setAttribute("data-open", "");
   }
 
   /** 合并的一组里，当前命中优先，否则取第一处。 */
@@ -500,6 +515,7 @@ export class ScrollTrack {
       at <= this.offset + this.length + reach &&
       (this.axis === "x" || this.rect.right - event.clientX <= (this.pointer.touch ? Infinity : ZONE));
     const mark = this.pointer.touch ? null : this.markAt();
+    this.pressedAt = at;
     this.press = { at: this.along(event), from: this.position, dragging: false, onThumb, mark };
     this.bar.setPointerCapture(event.pointerId);
     if (!onThumb && !mark) {

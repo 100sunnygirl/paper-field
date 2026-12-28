@@ -129,6 +129,7 @@ async function markReadingStatus(page) {
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
   // 复读区出现（#59 去掉了「文库记录」小字，持久化由下面的重载检查证明）。
+  await page.locator(".ef-read > .ef-context .ef-reread summary").click();
   await page.getByRole("textbox", { name: "复读备注" }).waitFor();
   const rereadNote = "二刷验证消融实验";
   await page.getByRole("textbox", { name: "复读备注" }).fill(rereadNote);
@@ -144,6 +145,9 @@ async function markReadingStatus(page) {
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  // 换论文时旧信息栏的快照还在播退场：等新论文到了，只点真正的信息栏。
+  await page.getByRole("heading", { name: CLIP_TITLE, level: 1 }).waitFor();
+  await page.locator(".ef-read > .ef-context .ef-reread summary").click();
   await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
 }
 
@@ -231,6 +235,8 @@ async function readingHolds(page, capture) {
   await page.getByText("AI 服务设置已保存（已启用 1 个提供商）。").waitFor();
   await clickMode(page, "阅读");
   await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
+  // AI 助手默认收起。
+  await page.getByRole("button", { name: "展开AI 助手" }).click();
   await page.getByRole("button", { name: "起草阅读笔记" }).click();
   const draft = page.locator(".ef-draft-controls");
   await draft.waitFor();
@@ -247,7 +253,7 @@ async function readingHolds(page, capture) {
   const restore = page.getByRole("button", { name: "恢复", exact: true });
   await restore.waitFor();
   if (await restore.isEnabled()) throw new Error("browser preview left restore enabled");
-  await page.getByRole("button", { name: "备份", exact: true }).and(page.getByTitle("浏览器预览不能备份 / 恢复")).waitFor();
+  await page.getByText("浏览器预览不能备份 / 恢复", { exact: true }).waitFor();
   if (await page.getByRole("dialog", { name: "恢复前的文献" }).count()) {
     throw new Error("browser restore opened a title diff");
   }
@@ -376,6 +382,8 @@ async function scrollAreas(page, capture) {
 async function interruptedMotion(page) {
   await openWorkstation(page);
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
+  // 指针移开论文行：停在上面会按时弹出悬停标签，它的淡入不是残留。
+  await page.mouse.move(0, 0);
   const hammer = async (selector, times) => {
     for (let i = 0; i < times; i += 1) {
       await page.evaluate((s) => document.querySelector(s).click(), selector);
