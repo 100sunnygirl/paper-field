@@ -1,8 +1,8 @@
 /* Paper Field: reading workstation
  *
  * 版式原则（本文件的唯一判据）：
- * 1. 边界看得见。区域之间画 --pf-edge；一块可以独立操作的内容（论文行、笔记块、设置卡、
- *    解析源）画 --pf-card 描边；卡片内部的并列行只用更浅的 --pf-hair，不再套第二层卡片。
+ * 1. 全部直角，先用分隔线、再用方框。并列的内容（论文行、笔记块、解析源、清单）只画
+ *    分隔线；方框只给控件、浮层和设置区块。方框里面不再套方框，内部一律用分隔线。
  * 2. 按得动的东西看得出来。按钮、下拉、分段控件都有描边；浮层（菜单、对话框、面板）
  *    描边加投影。
  * 3. 选中、聚焦、进行中是同一种颜色（--pf-accent 及其浅底、浅边）。信号黄只属于品牌
@@ -106,7 +106,7 @@
   --pf-space-12: 48px;
 
   /* ---- Edge ----
-     edge 区域之间与区域内一级小节之间；card 可独立操作的一块；hair 卡片内部的并列行。 */
+     edge 区域之间与区域内一级小节之间；card 设置区块等单层方框；hair 方框内部的并列行。 */
   --pf-edge-color: #d3d5cb;
   --pf-edge: 1px solid var(--pf-edge-color);
   --pf-card: 1px solid #dadcd2;
@@ -127,9 +127,10 @@
   --pf-stage-pad-y: var(--pf-space-8);
   --pf-nav-inset: var(--pf-space-4);
   --pf-row-pad: var(--pf-space-3);
-  --pf-radius: 6px;
-  --pf-radius-card: 8px;
-  /* 笔记框比正文栏每侧宽出这么多：框里的字仍与标题、摘要左对齐。 */
+  /* 全应用直角。圆形只留给单选按钮和状态圆点（方的小空框会被认成复选框）。 */
+  --pf-radius: 0px;
+  --pf-radius-card: 0px;
+  /* 笔记块比正文栏每侧宽出这么多：字仍与标题、摘要左对齐，折叠箭头放在外侧。 */
   --pf-note-outdent: 32px;
   --pf-control-height: 38px;
   --pf-control-height-sm: 32px;
@@ -258,7 +259,9 @@ p {
   text-wrap: pretty;
 }
 
-button, input, textarea, select { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; border-radius: 0; }
+/* WebKit 的搜索框不去掉系统外观就仍是圆角。 */
+input[type="search"] { appearance: none; -webkit-appearance: none; }
 button { cursor: pointer; border: 0; background: transparent; }
 button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 img { max-width: 100%; }
@@ -350,7 +353,6 @@ kbd {
   height: 18px;
   padding: 0 5px;
   border: var(--pf-card);
-  border-radius: 4px;
   background: var(--pf-surface);
   color: var(--pf-muted);
   font-size: var(--pf-fs-tag);
@@ -725,7 +727,6 @@ kbd {
   animation: none;
   border: 0;
   border-left: var(--pf-edge);
-  border-radius: 0;
   background: var(--pf-panel);
 }
 .ef-jobs.is-pinned .ef-icon-btn.is-on {
@@ -827,7 +828,6 @@ kbd {
   background: transparent;
   color: var(--pf-muted);
   transition: background-color var(--pf-motion), color var(--pf-motion);
-  border-radius: 4px;
 }
 .ef-search-clear .ef-ico { width: 16px; height: 16px; }
 @media (hover: hover) {
@@ -1159,7 +1159,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-top: var(--pf-space-1);
   background: var(--pf-fill-hover);
   overflow: hidden;
-  border-radius: 2px;
 }
 .ef-domain-menu-bar > i { display: block; height: 3px; background: var(--pf-accent); }
 .ef-domain-menu-item kbd { flex: none; }
@@ -1205,7 +1204,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-swatches button {
   width: 28px;
   height: 28px;
-  border-radius: 50%;
   background: var(--pf-panel);
   font: inherit;
   font-size: var(--pf-fs-tag);
@@ -1232,7 +1230,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow: hidden;
   background: var(--pf-fill-hover);
   margin-top: var(--pf-space-2);
-  border-radius: 3px;
 }
 .ef-progress > i {
   display: block;
@@ -1242,7 +1239,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transform-origin: left;
   transition: width var(--pf-t-settle);
   animation: pf-grow-x var(--pf-t-draw) var(--pf-t-late) backwards;
-  border-radius: 3px;
 }
 /* 标已读的 +1 微反馈：填充闪一层成功色、已读计数轻跳一下（约 700ms，
    reduced-motion 由全局兜底关闭；不引入新色，成功色与状态条 .ok 同源）。 */
@@ -1290,8 +1286,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-week-new i {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--pf-domain-accent, var(--pf-accent));
+  border-radius: 50%;
 }
 .ef-status b.is-read-pulse {
   display: inline-block;
@@ -1308,13 +1304,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: background-color var(--pf-motion);
   width: 100%;
   margin: var(--pf-space-3) 0 0;
-  padding: 6px 10px;
-  border-radius: var(--pf-radius);
-  border: var(--pf-card);
-  background: var(--pf-aside);
+  padding: var(--pf-space-2) 0 0;
+  border-top: var(--pf-hair);
 }
 @media (hover: hover) {
-  .ef-last-read:hover { background: var(--pf-hover-quiet); border-color: var(--pf-control-border); }
+  button.ef-last-read:hover .ef-last-read-title { text-decoration: underline; }
 }
 .ef-last-read.is-waiting { cursor: default; }
 .ef-last-read-label {
@@ -1375,11 +1369,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex-direction: column;
   /* ↑↓ 选中的行滚进来时，不贴着边。 */
   scroll-padding-block: var(--pf-space-2);
-  padding: 1px var(--pf-nav-inset) var(--pf-space-4);
+  border-top: var(--pf-edge);
+  /* 行自己有 1px 边：文字仍对齐栏的左右线。 */
+  --pf-row-pad: calc(var(--pf-nav-inset) - 1px);
 }
-.ef-paper-list > * + *,
-.ef-row-group > .ef-row + *,
-.ef-row-group > .ef-row-shell + * { margin-top: 6px; }
 .ef-nav-foot {
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
@@ -1396,24 +1389,42 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-nav-foot .ef-add-paper { justify-content: flex-start; }
 .ef-add-paper kbd { margin-left: auto; }
 
-/* 论文行：一篇一张卡。带次级操作的行（归档、入库、标题待确认）由外壳 .ef-row-shell 画边，
-   操作和标题在同一张卡里。选中 = 两像素墨色边框（见文件末尾）。 */
+/* 论文行：通栏，行与行之间一条分隔线。带次级操作的行（归档、入库、标题待确认）由外壳
+   .ef-row-shell 画线，操作和标题在同一行里。悬停出灰竖条，选中见文件末尾。 */
 .ef-row,
 .ef-row-shell {
   position: relative;
   display: block;
+  flex: none;
   width: 100%;
   text-align: left;
-  background: var(--pf-surface);
-  border: var(--pf-card);
-  border-radius: var(--pf-radius-card);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--pf-edge-color);
   transition: background-color var(--pf-motion), border-color var(--pf-motion);
 }
-.ef-row { padding: 10px var(--pf-row-pad); }
-.ef-row-shell > .ef-row { border: 0; background: transparent; }
+.ef-row { padding: var(--pf-space-3) var(--pf-row-pad); }
+.ef-row-shell > .ef-row { border: 0; }
+.ef-row::before,
+.ef-row-shell::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: var(--pf-space-3);
+  bottom: var(--pf-space-3);
+  width: 3px;
+  background: var(--pf-line-strong);
+  transform: scaleY(0);
+  transition: transform var(--pf-direct), background-color var(--pf-direct);
+}
+.ef-row-shell > .ef-row::before,
+.ef-row.is-skeleton::before { content: none; }
 @media (hover: hover) {
   .ef-row:hover,
-  .ef-row-shell:hover { border-color: var(--pf-control-border); }
+  .ef-row-shell:hover { background: var(--pf-hover-flat); }
+  .ef-row-shell > .ef-row:hover { background: transparent; }
+  .ef-row:hover::before,
+  .ef-row-shell:hover::before { transform: none; }
 }
 .ef-row-top {
   display: flex;
@@ -1526,7 +1537,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 16px;
   height: 16px;
   border: 1px solid var(--pf-control-border);
-  border-radius: 2px;
   background: var(--pf-surface);
   color: transparent;
   transition: background-color var(--pf-motion), border-color var(--pf-motion), color var(--pf-motion);
@@ -1571,7 +1581,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-height: 28px;
   padding: 0 10px;
   font-size: var(--pf-fs-caption);
-  border-radius: 999px;
   box-shadow: none;
 }
 .ef-tool-actions .ef-btn:not(.is-active) { color: var(--pf-secondary); }
@@ -1586,7 +1595,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
 }
 /* 按领域分组的组头：整行可点折叠，组名 + 短码 + 已读数；折叠时箭头转向。 */
-.ef-row-group { margin-bottom: var(--pf-space-1); }
 .ef-row-group-head {
   display: flex;
   align-items: center;
@@ -1599,7 +1607,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   text-align: left;
   cursor: pointer;
-  padding: var(--pf-space-3) var(--pf-row-pad) var(--pf-space-1) var(--pf-row-pad);
+  padding: var(--pf-space-2) var(--pf-nav-inset);
+  border-bottom: var(--pf-edge);
 }
 @media (hover: hover) {
   .ef-row-group-head:hover { background: var(--pf-hover-flat); }
@@ -1615,8 +1624,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-compare-wrap {
   overflow: auto;
   max-height: min(60vh, 520px);
-  border: var(--pf-card);
-  border-radius: var(--pf-radius);
+  border-block: var(--pf-edge);
 }
 .ef-compare-table {
   border-collapse: collapse;
@@ -1804,7 +1812,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 4px;
   background: var(--pf-accent);
   display: block;
-  border-radius: 1px 1px 0 0;
 }
 .ef-stats-spark i.is-zero {
   background: transparent;
@@ -2156,10 +2163,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-idle-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
   border: 1px solid var(--pf-control-border);
   background: transparent;
   flex: none;
+  border-radius: 50%;
 }
 .ef-idle-dot.is-ok { background: var(--pf-success); border-color: var(--pf-success); }
 .ef-idle-detail { color: var(--pf-muted); flex: 1 1 auto; min-width: 0; }
@@ -2230,7 +2237,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-jobcard.is-highlight {
   outline: 2px solid var(--pf-accent);
   outline-offset: 6px;
-  border-radius: 2px;
 }
 
 .no-results {
@@ -2484,7 +2490,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   gap: 0;
   height: 24px;
   border: 1px solid var(--pf-btn-border);
-  border-radius: 999px;
   background: var(--pf-surface);
 }
 .ef-note-pill .ef-ico {
@@ -2503,7 +2508,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-success);
   font-weight: 600;
 }
-/* 写满那一刻的轻庆祝：胶囊弹一下（约 1s，reduced-motion 下由全局兜底关闭），
+/* 写满那一刻的轻庆祝：标签弹一下（约 1s，reduced-motion 下由全局兜底关闭），
    不打断阅读、不引入新色。 */
 .ef-note-pill.is-celebrate {
   animation: pf-celebrate-pop 1s var(--pf-ease-out);
@@ -2646,10 +2651,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   line-height: var(--pf-lh-ui);
   white-space: nowrap;
   border: 1px solid var(--pf-warn-line);
-  border-radius: 999px;
   background: var(--pf-warn-bg);
 }
-/* 折叠开关：落在笔记框的左内边距里，不挤占正文的左对齐线；折叠时箭头转向右。 */
+/* 折叠开关：落在笔记块的左内边距里，不挤占正文的左对齐线；折叠时箭头转向右。 */
 .ef-note-fold {
   display: inline-flex;
   align-items: center;
@@ -2707,16 +2711,18 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   scroll-margin-top: 16px;
   margin: 0 calc(-1 * var(--pf-note-outdent));
   padding: 0 var(--pf-note-outdent) var(--pf-space-4);
-  border: 1px solid var(--pf-edge-color);
-  border-top-width: 0;
   background: var(--pf-surface);
 }
-/* 五块笔记连成一个框，块与块之间一条线；顺序可调，首尾圆角按位置给。 */
-.ef-notes-heading + .ef-note {
-  border-top-width: 1px;
-  border-radius: var(--pf-radius-card) var(--pf-radius-card) 0 0;
+/* 每块笔记顶上一条分隔线，与正文栏同宽；左右外扩的部分只放折叠箭头和悬停底色。 */
+.ef-note::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: var(--pf-note-outdent);
+  right: var(--pf-note-outdent);
+  border-top: var(--pf-edge);
 }
-.ef-note:not(:has(+ .ef-note)) { border-radius: 0 0 var(--pf-radius-card) var(--pf-radius-card); }
 /* 空块只占一行：整行都是「写…」的按钮，折叠与排序开关浮在它上面。 */
 .ef-note.is-empty:not(.is-editing) { padding-bottom: 0; }
 .ef-note.is-empty:not(.is-editing) .ef-note-head { pointer-events: none; margin-bottom: 0; }
@@ -2730,9 +2736,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   gap: var(--pf-space-2);
   min-height: 44px;
-  margin: 0 -20px 0 0;
+  margin: 0;
 }
+/* 空块的「写…」按钮铺满整行：标题要在它的悬停底色之上。 */
 .ef-note-head h3 {
+  position: relative;
+  z-index: 1;
   font-size: var(--pf-doc-h3);
   line-height: var(--pf-lh-snug);
   font-weight: 600;
@@ -2746,10 +2755,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   line-height: var(--pf-lh-ui);
   white-space: nowrap;
-  padding: 0 var(--pf-space-2);
-  border: var(--pf-card);
-  border-radius: 999px;
-  background: var(--pf-aside);
 }
 .ef-note-edit {
   display: flex;
@@ -2802,8 +2807,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   gap: 6px;
   width: 100%;
   /* 右侧让开排序开关。 */
-  padding: 0 70px 0 0;
-  border-radius: inherit;
+  padding: 0 calc(var(--pf-note-outdent) + 56px) 0 0;
   background: transparent;
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
@@ -2830,8 +2834,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-surface);
   line-height: var(--pf-body-leading);
 }
-/* 编辑框的字与标题左对齐：框向外让出自己的内边距。 */
-.ef-note textarea { width: calc(100% + 2 * var(--pf-space-3)); margin: 0 calc(-1 * var(--pf-space-3)); }
 .ef-note textarea:focus {
   outline: none;
   border-color: var(--pf-accent);
@@ -2868,7 +2870,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: color-mix(in srgb, var(--pf-ink) 6%, transparent);
   padding: 0 var(--pf-space-1);
   font-size: 0.875em;
-  border-radius: 4px;
 }
 .ef-md blockquote {
   margin: 0 0 var(--pf-space-3);
@@ -3646,8 +3647,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
   border: 1px solid var(--pf-control-border);
+  border-radius: 50%;
 }
 .ef-setup-item.is-done .ef-setup-dot { background: var(--pf-success); border-color: var(--pf-success); }
 .ef-setup-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--pf-space-2); flex-wrap: wrap; }
@@ -3680,7 +3681,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0 var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   border: 1px solid var(--pf-warn-line);
-  border-radius: 999px;
   background: var(--pf-warn-bg);
 }
 .ef-draft-note {
@@ -3723,13 +3723,12 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-update-install-msg { margin: var(--pf-space-3) 0 0; font-size: var(--pf-fs-ui); color: var(--pf-secondary); }
 /* 浏览器预览说明条：桌面专属能力提前标注 + 替代动作。 */
-/* 设置区块：一项设置一张卡，标题独占卡头。 */
+/* 设置区块：一项设置一个方框，标题独占一行；框内只用分隔线。 */
 .page-block {
   position: relative;
   min-width: 0;
   padding: var(--pf-space-4) var(--pf-space-6) var(--pf-space-6);
   border: var(--pf-card);
-  border-radius: 10px;
   background: var(--pf-surface);
 }
 /* 卡头没有正文、直接接按钮行时，只留卡头那一条线。 */
@@ -3780,7 +3779,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   padding: 0 var(--pf-space-2);
   background: var(--pf-surface);
-  border-radius: 5px;
   white-space: nowrap;
   border: 1px solid var(--pf-btn-border);
   border-bottom-width: 2px;
@@ -3795,7 +3793,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-success);
 }
 
-/* MinerU 三源配置卡片 */
+/* MinerU 三源配置 */
 .ef-statusbar {
   display: flex;
   align-items: center;
@@ -3810,9 +3808,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex: none;
   background: var(--pf-muted);
   transition: background-color var(--pf-motion);
-  border-radius: 50%;
   width: 8px;
   height: 8px;
+  border-radius: 50%;
 }
 .ef-statusbar.is-ok .ef-statusbar-dot { background: var(--pf-success); }
 .ef-statusbar.is-error .ef-statusbar-dot { background: var(--pf-danger); }
@@ -3874,10 +3872,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-provider-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--pf-space-3);
+  gap: 0 var(--pf-space-8);
   margin: var(--pf-space-4) 0;
 }
-/* 三个解析源并排；展开「高级」的那张独占一行，字段有地方放。 */
+/* 三个解析源并排；展开「高级」的那个独占一行，字段有地方放。 */
 .ef-provider-grid.is-sources { display: flex; flex-wrap: wrap; }
 .ef-provider-grid.is-sources > .ef-provider-card { flex: 1 1 200px; min-width: 0; }
 .ef-provider-grid.is-sources > .ef-provider-card:has(.ef-advanced.is-open) { flex-basis: 100%; }
@@ -3911,13 +3909,19 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  transition: background-color var(--pf-direct);
-  padding: var(--pf-space-3) var(--pf-space-4);
-  border: 1px solid var(--pf-btn-border);
-  border-radius: var(--pf-radius-card);
+  padding: var(--pf-space-3) 0;
+  border-top: var(--pf-edge);
 }
-.ef-provider-card.is-active { border-color: var(--pf-accent); box-shadow: inset 0 0 0 1px var(--pf-accent); }
-.ef-provider-card.is-off { background: var(--pf-aside); }
+/* 生效的一项：左侧墨色竖条，落在外侧的空白里，内容不动。 */
+.ef-provider-card.is-active::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--pf-space-3));
+  top: var(--pf-space-3);
+  bottom: var(--pf-space-3);
+  width: 3px;
+  background: var(--pf-selected);
+}
 .ef-provider-card header {
   display: flex;
   align-items: center;
@@ -4160,7 +4164,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   text-align: left;
   cursor: pointer;
-  border-radius: 4px;
 }
 .ef-import-target-option .mono { color: var(--pf-muted); }
 .ef-import-target-new {
@@ -4293,7 +4296,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 4px;
   overflow: hidden;
   background: var(--pf-line-strong);
-  border-radius: 2px;
 }
 .ef-status-meter::before {
   content: "";
@@ -4341,7 +4343,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-surface);
   color: var(--pf-ink);
   box-shadow: var(--pf-elev-2);
-  border-radius: 10px;
   border: var(--pf-edge);
 }
 .ef-drafts:focus,
@@ -4449,7 +4450,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   cursor: pointer;
   transition: color var(--pf-motion), background-color var(--pf-motion);
   border: 1px solid var(--pf-btn-border);
-  border-radius: 4px;
   background: var(--pf-surface);
 }
 @media (hover: hover) {
@@ -4509,16 +4509,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-surface);
   color: var(--pf-ink);
   box-shadow: var(--pf-elev-2);
-  border-radius: 12px;
   border: var(--pf-edge);
 }
-/* 中间隔着定位层，底色和圆角要一路传到滚动层（吸顶的标题行也用它）。 */
-.ef-dialog > .ef-scroll { background: inherit; border-radius: inherit; }
+/* 中间隔着定位层，底色要一路传到滚动层（吸顶的标题行也用它）。 */
+.ef-dialog > .ef-scroll { background: inherit; }
 .ef-dialog-view {
   overflow: auto;
   scroll-padding-block: 64px;
   background: inherit;
-  border-radius: inherit;
 }
 .ef-dialog.is-wide { width: min(640px, 100%); }
 .ef-dialog-head {
@@ -4590,8 +4588,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
   max-height: 220px;
   overflow: auto;
-  border: var(--pf-card);
-  border-radius: var(--pf-radius);
+  border-block: var(--pf-edge);
 }
 .ef-import-list li + li { border-top: var(--pf-hair); }
 .ef-import-list li {
@@ -4671,7 +4668,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-title-pending {
   margin-left: 0;
   border: 1px solid var(--pf-warn-line);
-  border-radius: 999px;
   background: var(--pf-warn-bg);
   color: var(--pf-warn);
   font-size: var(--pf-fs-tag);
@@ -4770,8 +4766,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0;
   max-height: 240px;
   overflow: auto;
-  border: var(--pf-card);
-  border-radius: var(--pf-radius);
+  border-block: var(--pf-edge);
 }
 .ef-confirm-list li + li { border-top: var(--pf-hair); }
 .ef-confirm-list li {
@@ -4796,7 +4791,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-style: normal;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  border-radius: 3px;
   padding: 0 var(--pf-space-1);
 }
 .ef-confirm-list li.is-manual .ef-confirm-flag { color: var(--pf-ink); }
@@ -4871,10 +4865,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* AI 助手块的「先预览再写入」干跑开关：安静的小标签，不与主按钮争夺注意力。 */
 /* 起草笔记的块级控制：选块 + 只补空白块 / 起草选中块。 */
 .ef-draft-controls {
-  padding: var(--pf-space-2) var(--pf-space-3);
+  padding: var(--pf-space-3) 0;
   margin-top: var(--pf-space-2);
-  border: var(--pf-card);
-  border-radius: var(--pf-radius);
+  border-block: var(--pf-edge);
   background: var(--pf-surface);
   width: 100%;
 }
@@ -5043,7 +5036,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 32px;
   height: 18px;
   margin: 0;
-  border-radius: 999px;
   background: var(--pf-control-border);
   cursor: inherit;
   transition: background-color var(--pf-motion);
@@ -5055,7 +5047,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   left: 2px;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
   background: var(--pf-surface);
   transition: transform var(--pf-motion);
 }
@@ -5064,9 +5055,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-switch input[role="switch"]:disabled { opacity: 0.45; }
 .ef-switch-note { color: var(--pf-muted); }
 
-.ef-seg { display: flex; flex-wrap: wrap; gap: var(--pf-space-1); min-width: 0; }
+/* 分段控件：一个方框，项与项之间共用一条线；换行时上下也共用。 */
+.ef-seg { display: flex; flex-wrap: wrap; min-width: 0; padding: 0 1px 1px 0; }
 .ef-seg-item {
   position: relative;
+  margin: 0 -1px -1px 0;
   flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
@@ -5095,15 +5088,16 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   cursor: inherit;
 }
 @media (hover: hover) {
-  .ef-seg-item:hover { color: var(--pf-ink); border-color: var(--pf-control-border); }
+  .ef-seg-item:hover { z-index: 1; color: var(--pf-ink); border-color: var(--pf-control-border); }
 }
 .ef-seg-item:has(input:checked) {
+  z-index: 2;
   background: var(--pf-selected);
   border-color: var(--pf-selected);
   color: var(--pf-on-dark);
   font-weight: 600;
 }
-.ef-seg-item:has(input:focus-visible) { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+.ef-seg-item:has(input:focus-visible) { z-index: 3; outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .ef-seg-item:has(input:disabled) {
   background: var(--pf-hover-quiet);
   border-color: var(--pf-btn-border);
@@ -5298,7 +5292,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-domain-recent {
   display: inline-block;
   margin-left: var(--pf-space-2);
-  border-radius: 999px;
   font-size: var(--pf-fs-tag);
   font-style: normal;
   font-weight: 500;
@@ -5384,7 +5377,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   display: inline-flex;
   align-items: center;
   gap: var(--pf-space-2);
-  border-radius: 999px;
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   padding: 2px 4px 2px 10px;
@@ -5398,7 +5390,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 18px;
   padding: 0;
   border: none;
-  border-radius: 50%;
   background: transparent;
   color: var(--pf-muted);
   cursor: pointer;
@@ -5466,7 +5457,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   justify-content: center;
   gap: var(--pf-space-2);
-  border-radius: 12px;
   background: var(--pf-fill);
   color: var(--pf-accent);
   font-weight: 600;
@@ -5483,7 +5473,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin: 0;
   max-width: 560px;
   border: var(--pf-card);
-  border-radius: 10px;
   background: var(--pf-aside);
 }
 .ef-first-steps h2 {
@@ -5630,8 +5619,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
   background: var(--tone);
+  border-radius: 50%;
 }
 .ef-notice header strong {
   flex: 1;
@@ -5668,7 +5657,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   font-weight: 600;
   border: 1px solid var(--pf-warn-line);
-  border-radius: 999px;
 }
 /* 长操作的进度：一行内容、一条进度、一行时间；行数固定，数字变化不挤动别处。 */
 .ef-task { min-width: 0; font-size: var(--pf-fs-caption); line-height: var(--pf-lh-ui); color: var(--pf-muted); }
@@ -5691,7 +5679,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-task .ef-btn { min-height: 24px; margin-right: calc(-1 * var(--pf-space-2)); padding: 0 var(--pf-space-2); font-size: inherit; }
 .ef-task .ef-btn > .ef-pulse { left: -4px; }
-.ef-task-bar { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: var(--pf-fill-hover); }
+.ef-task-bar { position: relative; height: 4px; overflow: hidden; background: var(--pf-fill-hover); }
 .ef-task-bar > i { display: block; height: 100%; background: var(--pf-accent); transition: width var(--pf-t-settle); }
 /* 数不出总量：沿用加载条的扫动，不假装有比例。 */
 .ef-task-bar.is-open > i { width: 36%; }
@@ -5721,7 +5709,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   font-weight: 600;
   line-height: 1;
-  border-radius: 999px;
 }
 .ef-status .ef-notice-count { color: var(--pf-on-dark); }
 .ef-notice-count.is-narrow { display: none; }
@@ -5804,10 +5791,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   max-height: 260px;
-  border: var(--pf-card);
-  border-radius: var(--pf-radius);
-  background: var(--pf-aside);
-  padding: var(--pf-space-1) var(--pf-space-3);
+  border-block: var(--pf-edge);
+  padding: var(--pf-space-1) 0;
 }
 .ef-log-row {
   display: flex;
@@ -5850,7 +5835,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-surface);
   color: var(--pf-ink);
   box-shadow: var(--pf-elev-2);
-  border-radius: 10px;
   left: calc(var(--pf-rail-width) + var(--pf-space-3));
   bottom: calc(var(--pf-status-height) + var(--pf-space-3));
   border: var(--pf-edge);
@@ -6095,7 +6079,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   overflow: hidden;
   transition: background-color var(--pf-t-settle);
   background: var(--pf-fill-hover);
-  border-radius: 2px;
 }
 .ef-segments .is-ok { background: var(--pf-ink); }
 .ef-segments .is-fail { background: var(--pf-danger); }
@@ -6125,7 +6108,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 12px;
   overflow: hidden;
   background: var(--pf-fill-hover);
-  border-radius: 3px;
 }
 .ef-segbar i {
   position: relative;
@@ -6280,7 +6262,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-weight: 600;
   color: var(--pf-muted);
   background: var(--pf-fill);
-  border-radius: 50%;
 }
 .ef-step-mark .ef-ico { width: 12px; height: 12px; stroke-width: 2.2; }
 .ef-steps li.is-done { color: var(--pf-secondary); }
@@ -6573,7 +6554,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   35% { transform: translateY(-3px); }
   100% { transform: translateY(0); }
 }
-/* 五块笔记写满的轻庆祝：胶囊一次性弹跳。 */
+/* 五块笔记写满的轻庆祝：标签一次性弹跳。 */
 @keyframes pf-celebrate-pop {
   0% { transform: scale(1); }
   30% { transform: scale(1.22); }
@@ -6663,7 +6644,6 @@ html[data-receded] body { background: var(--pf-canvas); }
   height: 4px;
   background: var(--pf-fill-hover);
   overflow: hidden;
-  border-radius: 2px;
 }
 .loading-cal .bar.is-waiting { visibility: hidden; }
 .loading-cal .bar i {
@@ -6672,7 +6652,6 @@ html[data-receded] body { background: var(--pf-canvas); }
   width: 40%;
   background: var(--pf-accent);
   animation: calSweep var(--pf-t-sweep) infinite;
-  border-radius: 2px;
 }
 @keyframes calSweep {
   from { transform: translateX(-120%); }
@@ -6880,7 +6859,6 @@ html[data-receded] body { background: var(--pf-canvas); }
 .ef-search-scope-view {
   max-height: min(420px, 60vh);
   overflow: auto;
-  border-radius: inherit;
 }
 .ef-search-scope-head {
   display: flex;
@@ -7093,7 +7071,6 @@ mark.ef-ft-hit {
   background: #fbeeb4;
   color: var(--pf-ink);
   padding: 0;
-  border-radius: 2px;
 }
 mark.ef-ft-hit.is-current { background: #f3cf57; }
 
@@ -7126,7 +7103,6 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
   padding: var(--pf-space-1) var(--pf-space-2);
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
-  border-radius: 3px;
   white-space: nowrap;
   transition: background-color var(--pf-motion), color var(--pf-motion);
 }
@@ -7142,7 +7118,7 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 }
 
 /* ---- 无障碍：跳转链接 ----
-   平时视觉隐藏（读屏照常可及），键盘聚焦时在工具条下方展开成墨底胶囊。 */
+   平时视觉隐藏（读屏照常可及），键盘聚焦时在工具条下方展开成墨底方块。 */
 .ef-skip {
   position: absolute;
   left: 16px;
@@ -7189,7 +7165,6 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
   gap: var(--pf-space-1);
   padding: var(--pf-space-1) var(--pf-space-2);
   background: var(--pf-surface);
-  border-radius: 999px;
   box-shadow: var(--pf-elev-1);
   z-index: 12;
   max-width: min(92%, 420px);
@@ -7209,7 +7184,7 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 
 /* ---- 「已回到上次阅读位置」浮标 ----
    打开论文恢复滚动现场后短暂出现（8 秒自动收起）：一行说明 + 回到顶部 + 关闭。
-   与翻页条同族的胶囊浮层，不挡正文，motion 由全局 reduced-motion 兜底接管。 */
+   与翻页条同族的浮层，不挡正文，motion 由全局 reduced-motion 兜底接管。 */
 .ef-read-spot {
   position: absolute;
   left: 50%;
@@ -7220,7 +7195,6 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
   gap: var(--pf-space-2);
   padding: var(--pf-space-1) var(--pf-space-2) var(--pf-space-1) var(--pf-space-3);
   background: var(--pf-surface);
-  border-radius: 999px;
   box-shadow: var(--pf-elev-1);
   z-index: 12;
   max-width: min(92%, 480px);
@@ -7241,7 +7215,6 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
   background: var(--pf-surface);
   color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
-  border-radius: 999px;
   cursor: pointer;
   transition: color var(--pf-motion), background-color var(--pf-motion);
 }
@@ -7341,7 +7314,6 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
   cursor: pointer;
   transition: color var(--pf-motion), background-color var(--pf-motion);
   background: var(--pf-surface);
-  border-radius: 999px;
   border: 1px solid var(--pf-btn-border);
 }
 @media (hover: hover) {
@@ -7745,8 +7717,6 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 .ef-scroll:not([data-x]) > .ef-scroll-bar.is-x { display: none; }
 .ef-scroll-bar > * { position: absolute; pointer-events: none; }
 
-.ef-scroll-rail,
-.ef-scroll-thumb { border-radius: 999px; }
 .ef-scroll-rail {
   background: color-mix(in srgb, var(--pf-ink) 6%, transparent);
   opacity: 0;
@@ -7801,7 +7771,7 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
 }
 
 /* 轨道标记，与正文里的命中高亮同一组琥珀色。命中贴边常驻，小节只在指到或拖动时出现。 */
-.ef-scroll-mark { top: 0; border-radius: 999px; }
+.ef-scroll-mark { top: 0; }
 .ef-scroll-mark.is-match {
   right: 1px;
   width: 12px;
@@ -7825,7 +7795,7 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
 /* 小节刻度伸出条外：指着的时候把可点区放宽到盖住它们。 */
 .is-y[data-landmarks][data-hover] { width: 40px; }
 
-/* 悬停卡片：和其他浮层同一套投影与圆角。 */
+/* 悬停卡片：和其他浮层同一套描边与投影。 */
 .ef-scroll-card {
   position: absolute;
   z-index: 4;
@@ -7834,7 +7804,6 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
   border: var(--pf-edge);
   width: min(330px, calc(100% - 60px));
   padding: var(--pf-space-4);
-  border-radius: 8px;
   background: var(--pf-surface);
   box-shadow: var(--pf-elev-1);
   color: var(--pf-body);
@@ -7852,7 +7821,7 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
   overflow: hidden;
   margin-top: var(--pf-space-1);
 }
-.ef-scroll-card mark { background: #f3cf57; color: var(--pf-ink); border-radius: 2px; }
+.ef-scroll-card mark { background: #f3cf57; color: var(--pf-ink); }
 .ef-scroll-card small { display: block; margin-top: var(--pf-space-2); color: var(--pf-muted); font-size: var(--pf-fs-tag); }
 
 /* 触屏没有悬停：滚动时才显示，显示时可拖，热区放大，不出卡片。 */
@@ -7873,16 +7842,23 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
 }
 
 /* ---- 选中 ----
-   选中不用浅底。单个选项（菜单行、目录、设置导航）是墨底白字；
-   装着别的内容或按钮的一块（论文行、顺序块、提供商卡）是两像素墨色边框。 */
+   选中不用浅底。单个选项（菜单行、目录、设置导航）是墨底白字；论文行是墨色方框加左侧
+   粗竖条，批量勾选的行只加竖条；顺序块是两像素墨色边框。 */
 .ef-row.is-selected,
-.ef-row.is-checked,
-.ef-row-shell:has(> .ef-row.is-selected),
+.ef-row-shell:has(> .ef-row.is-selected) {
+  background: var(--pf-surface);
+  border-color: var(--pf-selected);
+}
+.ef-row-shell > .ef-row.is-selected { background: transparent; }
+.ef-row:is(.is-selected, .is-checked)::before,
+.ef-row-shell:has(> .ef-row.is-selected)::before {
+  background: var(--pf-selected);
+  transform: none;
+}
 .ef-order-chip.is-effective {
   border-color: var(--pf-selected);
   box-shadow: inset 0 0 0 1px var(--pf-selected);
 }
-.ef-row-shell > .ef-row.is-selected { box-shadow: none; }
 /* 墨底的行里，次要文字、描边、进度条跟着换成浅色：在这里改写颜色变量，各部件不用另写一遍。 */
 .ef-toc a.is-active,
 .ef-system-nav a.is-active,
