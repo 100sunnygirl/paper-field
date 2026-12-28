@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Domain, PaperListItem } from "./lib/types";
 
@@ -151,6 +151,8 @@ describe("换论文的等待", () => {
     await useField.getState().selectPaper("a");
   });
   afterEach(() => {
+    // 先卸载再撤替身：慢机器上目录高亮的副作用会拖到卸载时才执行，那时替身得还在。
+    cleanup();
     vi.unstubAllGlobals();
     vi.mocked(repo.getPaper).mockReset().mockResolvedValue(null);
   });
