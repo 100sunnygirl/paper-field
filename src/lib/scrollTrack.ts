@@ -5,6 +5,7 @@
  * - 是否常显跟随系统：量一个隐藏探针，原生条占宽度 = 系统「始终显示」。
  * - 全部滚动区共用一个 requestAnimationFrame 循环，没有东西在动就停。
  * - 纵向轨道可挂标记（检索命中、小节），见 setMarks。
+ * - 哪一边还藏着内容，写成外层的 data-above / data-below / data-before / data-after，边缘投影由样式画。
  * 样式在 workstation.css 的「滚动区」一节；React 用法见 components/ScrollArea.tsx。
  */
 
@@ -22,6 +23,8 @@ export type TrackMarkKind = "match" | "landmark";
 
 const ZONE = 16;
 const INSET = 3;
+/** 每根轴两端的属性：起点那边、终点那边。 */
+const EDGES: Record<TrackAxis, [string, string]> = { y: ["above", "below"], x: ["before", "after"] };
 export const THUMB_MIN = 32;
 export const THUMB_MAX_SHARE = 0.4;
 /** 命中 4px 高、小节 3px 高；挨得比这更近就合并，否则常见词会把轨道涂满。 */
@@ -36,6 +39,11 @@ export function thumbLength(view: number, content: number, track: number): numbe
   if (content <= 0 || track <= 0) return 0;
   const natural = (view / content) * track;
   return Math.min(track, Math.max(THUMB_MIN, Math.min(natural, track * THUMB_MAX_SHARE)));
+}
+
+/** 两端各自还有没有滚出去的内容；差 1px 以内算到头（缩放下 scrollTop 带小数）。 */
+export function hiddenEdges(position: number, max: number): [boolean, boolean] {
+  return [max > 1 && position > 1, max > 1 && max - position > 1];
 }
 
 /** 长度缓动一步：dt 为秒。 */
@@ -290,6 +298,8 @@ export class ScrollTrack {
         else this.view.removeAttribute("tabindex");
       }
     }
+    const hidden = hiddenEdges(this.position, this.max);
+    EDGES[axis].forEach((edge, index) => root.toggleAttribute(`data-${edge}`, hidden[index]));
     if (!overflows) {
       this.length = 0;
       this.dirty = false;

@@ -228,6 +228,9 @@
   --pf-elev-0: 0 1px 1px rgba(28, 30, 26, 0.05);
   --pf-elev-1: 0 2px 4px rgba(25, 25, 25, 0.08), 0 10px 24px rgba(25, 25, 25, 0.09);
   --pf-elev-2: 0 4px 10px rgba(25, 25, 25, 0.1), 0 24px 56px rgba(25, 25, 25, 0.16);
+  /* 滚动区边缘的投影：固定的栏压在内容上。用法见「滚动区」一节。 */
+  --pf-scroll-shade-size: 14px;
+  --pf-scroll-shade: rgba(25, 25, 25, 0.13), rgba(25, 25, 25, 0.055) 35%, rgba(25, 25, 25, 0.015) 70%, transparent;
 }
 
 * { box-sizing: border-box; }
@@ -7245,6 +7248,76 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 .ef-scroll[data-lane][data-y] > .ef-scroll-view { padding-right: var(--pf-space-4); }
 .ef-scroll[data-lane][data-x] > .ef-scroll-view { padding-bottom: var(--pf-space-4); }
 
+/* 边缘投影：固定的栏在上层，内容从它下面滑过。
+   哪边还藏着内容，哪边就有影（data-above / below / before / after 由脚本写）；
+   顶上有栏的面板，只要能滚，停在开头时也留一道浅影。带 data-lane 的列表和菜单没有栏，不留。
+   画在一层 ::after 上，不占位、不挡点击。登记成 number 才能过渡。 */
+@property --pf-shade-top { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --pf-shade-bottom { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --pf-shade-left { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --pf-shade-right { syntax: "<number>"; inherits: false; initial-value: 0; }
+.ef-scroll::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(to bottom, var(--pf-scroll-shade)) top / 100% calc(var(--pf-scroll-shade-size) * var(--pf-shade-top)) no-repeat,
+    linear-gradient(to top, var(--pf-scroll-shade)) bottom / 100% calc(var(--pf-scroll-shade-size) * var(--pf-shade-bottom)) no-repeat,
+    linear-gradient(to right, var(--pf-scroll-shade)) left / calc(var(--pf-scroll-shade-size) * var(--pf-shade-left)) 100% no-repeat,
+    linear-gradient(to left, var(--pf-scroll-shade)) right / calc(var(--pf-scroll-shade-size) * var(--pf-shade-right)) 100% no-repeat;
+  transition: --pf-shade-top var(--pf-direct), --pf-shade-bottom var(--pf-direct), --pf-shade-left var(--pf-direct), --pf-shade-right var(--pf-direct);
+}
+/* 默认值放进 :where，下面按位置和按部件的规则都能盖过它。
+   阅读工具条横跨正文和信息栏：内容不够一屏也压着一道，否则影子会断在两栏之间。 */
+:where(
+  .ef-scroll[data-y]:not([data-lane]),
+  .ef-toolbar ~ .ef-read-area,
+  .ef-toolbar ~ .ef-context > .ef-scroll
+)::after { --pf-shade-top: 0.5; }
+/* 设置页顶上是窗口边，没有栏。 */
+.ef-system-scroll:not([data-above])::after { --pf-shade-top: 0; }
+.ef-scroll[data-above]::after { --pf-shade-top: 1; }
+.ef-scroll[data-below]::after { --pf-shade-bottom: 1; }
+.ef-scroll[data-before]::after { --pf-shade-left: 1; }
+.ef-scroll[data-after]::after { --pf-shade-right: 1; }
+/* 描边画在里层的列表：影子收进描边以内，跟着圆角走。 */
+.ef-scroll:has(> :is(.ef-import-list, .ef-confirm-list, .ef-log-list, .ef-compare-wrap))::after,
+.ef-md-wide:has(> pre)::after {
+  inset: 1px;
+  border-radius: calc(var(--pf-radius) - 1px);
+}
+/* 栏吸在滚动区里面的（对话框的标题与按钮行、对照表的表头），影子由栏自己投。 */
+.ef-dialog > .ef-scroll::after { --pf-shade-top: 0; }
+.ef-dialog > .ef-scroll:has(.ef-dialog-foot)::after { --pf-shade-bottom: 0; }
+.ef-scroll:has(> .ef-compare-wrap)::after { --pf-shade-top: 0; }
+.ef-dialog-head::after,
+.ef-dialog-foot::before,
+.ef-compare-table thead th::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 1px);
+  height: var(--pf-scroll-shade-size);
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--pf-scroll-shade)) top / 100% calc(100% * var(--pf-shade-top)) no-repeat;
+  transition: --pf-shade-top var(--pf-direct), --pf-shade-bottom var(--pf-direct);
+}
+.ef-dialog-foot::before {
+  top: auto;
+  bottom: calc(100% + 1px);
+  background: linear-gradient(to top, var(--pf-scroll-shade)) bottom / 100% calc(100% * var(--pf-shade-bottom)) no-repeat;
+}
+.ef-dialog > .ef-scroll[data-y] .ef-dialog-head::after { --pf-shade-top: 0.5; }
+.ef-dialog > .ef-scroll[data-above] .ef-dialog-head::after,
+.ef-scroll[data-above] > .ef-compare-wrap thead th::after { --pf-shade-top: 1; }
+.ef-dialog > .ef-scroll[data-below] .ef-dialog-foot::before { --pf-shade-bottom: 1; }
+/* 对话框里的小滚动区自成一层：它的影子和细条不能画到吸顶的标题行上面。 */
+.ef-dialog-view .ef-scroll { isolation: isolate; }
+
 .ef-scroll-bar {
   position: absolute;
   z-index: 3;
@@ -7380,6 +7453,10 @@ html .ef-scroll-bar[data-drag] > .ef-scroll-thumb { background: color-mix(in srg
 @media (forced-colors: active) {
   .ef-scroll-view { scrollbar-width: auto; }
   .ef-scroll-bar.ef-scroll-bar,
+  .ef-scroll::after,
+  .ef-dialog-head::after,
+  .ef-dialog-foot::before,
+  .ef-compare-table thead th::after,
   .ef-scroll-card { display: none; }
 }
 
