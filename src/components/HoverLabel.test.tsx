@@ -57,4 +57,43 @@ describe("HoverLabel", () => {
     await user.keyboard("{Escape}");
     expect(shown()).toBeNull();
   });
+
+  it("触屏长按 500ms 显示，松手后停留 1500ms，松手的那次点击不触发按钮", () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <button type="button" data-tip="更多" onClick={onClick}>
+          更多
+        </button>
+        <HoverLabel />
+      </>,
+    );
+    const more = screen.getByRole("button", { name: "更多" });
+    fireEvent.pointerDown(more, { pointerType: "touch", clientX: 10, clientY: 10 });
+    wait(499);
+    expect(shown()).toBeNull();
+    wait(1);
+    expect(shown()).toBe("更多");
+    fireEvent.pointerUp(more, { pointerType: "touch", clientX: 10, clientY: 10 });
+    fireEvent.pointerLeave(document.documentElement, { pointerType: "touch" });
+    expect(shown()).toBe("更多");
+    fireEvent.click(more);
+    expect(onClick).not.toHaveBeenCalled();
+    wait(1499);
+    expect(shown()).toBe("更多");
+    wait(1);
+    expect(shown()).toBeNull();
+  });
+
+  it("焦点在元素之间移动时标签留着，窗口失焦才收起", () => {
+    render(<Bar />);
+    fireEvent.pointerOver(screen.getByRole("button", { name: "下移" }), { pointerType: "mouse" });
+    wait(500);
+    expect(shown()).toBe("下移一位");
+    screen.getByRole("button", { name: "上移" }).focus();
+    screen.getByRole("button", { name: "没有标签" }).focus();
+    expect(shown()).toBe("下移一位");
+    fireEvent.blur(window);
+    expect(shown()).toBeNull();
+  });
 });

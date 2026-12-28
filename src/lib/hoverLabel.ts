@@ -101,6 +101,14 @@ export function attachHoverLabel(tip: HTMLElement): () => void {
     else intent.leave();
   };
   const leave = () => intent.leave();
+  // 触屏松手时浏览器同样在 documentElement 上派发 pointerleave；长按的标签按 endPress 里的停留计时收起。
+  const leaveViewport = (event: PointerEvent) => {
+    if (event.pointerType !== "touch") leave();
+  };
+  // 监听都注册在捕获阶段，元素失焦也会经过 window：只在窗口本身失焦时收起。
+  const leaveWindow = (event: Event) => {
+    if (event.target === event.currentTarget) leave();
+  };
 
   const endPress = () => {
     if (!press) return;
@@ -159,8 +167,8 @@ export function attachHoverLabel(tip: HTMLElement): () => void {
 
   const events: Array<[EventTarget, string, EventListener]> = [
     [document, "pointerover", onOver as EventListener],
-    [document.documentElement, "pointerleave", leave],
-    [window, "blur", leave],
+    [document.documentElement, "pointerleave", leaveViewport as EventListener],
+    [window, "blur", leaveWindow as EventListener],
     [document, "pointerdown", onDown as EventListener],
     [document, "pointermove", onMove as EventListener],
     [document, "pointerup", onUp],
