@@ -3260,61 +3260,49 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 
 /* ---- System ---- */
 .ef-system {
+  /* 设置页是隔着一段距离扫读的，字号阶梯整体上移一档，控件跟着高一档；
+     页内的部件仍引用同一组变量，不各写各的。 */
+  --pf-fs-tag: 12px;
+  --pf-fs-caption: 14px;
+  --pf-fs-ui: 15px;
+  --pf-fs-title: 16px;
+  --pf-fs-h2: 20px;
+  --pf-control-height: 40px;
+  --pf-control-height-sm: 36px;
+  /* 每一行：左边名称，右边控件，控件列同宽。 */
+  --pf-set-pad: 20px;
+  --pf-set-control: 380px;
   overflow: auto;
-  padding: var(--pf-space-6) var(--pf-space-8) var(--pf-space-12);
+  padding: var(--pf-space-12) var(--pf-space-8);
   background: var(--pf-panel);
 }
 .ef-system-inner {
   width: 100%;
-  max-width: 1080px;
+  max-width: 1040px;
   margin: 0 auto;
 }
-.ef-system-head {
-  max-width: none;
-  margin: 0 0 var(--pf-space-4);
-}
+.ef-system-back { margin: 0 0 var(--pf-space-4); }
 .ef-system h1 {
-  display: flex;
-  align-items: center;
   font-size: var(--pf-fs-h1);
   line-height: var(--pf-lh-tight);
   font-weight: 600;
-  margin: 0;
+  margin: 0 0 var(--pf-space-6);
   letter-spacing: -0.015em;
 }
-.ef-system-blocks {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  max-width: none;
-  gap: var(--pf-space-4);
-}
-/* 设置页两栏：左侧「查找设置 + 锚点目录」常驻吸顶，右侧是设置区块；窄屏隐藏目录。 */
+/* 左侧目录一项一类，右侧一次只显示一类；窄屏目录横排在上面。 */
 .ef-system-layout {
   display: grid;
   align-items: start;
-  max-width: none;
-  grid-template-columns: 184px minmax(0, 1fr);
-  gap: var(--pf-space-6);
-}
-@media (max-width: 1100px) {
-  .ef-system-layout { grid-template-columns: minmax(0, 1fr); }
-  .ef-system-nav { display: none; }
+  grid-template-columns: 192px minmax(0, 1fr);
+  gap: var(--pf-space-12);
 }
 .ef-system-nav {
   position: sticky;
   top: 0;
-  padding: 0;
-}
-.ef-system-search span {
-  display: block;
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-muted);
-  margin-bottom: var(--pf-space-2);
 }
 .ef-system-search input {
   width: 100%;
-  height: var(--pf-control-height-sm);
+  height: var(--pf-control-height);
   padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-ui);
   color: var(--pf-body);
@@ -3325,38 +3313,114 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-system-nav ul {
   list-style: none;
   padding: 0;
-  margin: var(--pf-space-3) 0 0;
+  margin: var(--pf-space-4) 0 0;
   display: grid;
-  gap: 1px;
+  gap: 2px;
 }
 .ef-system-nav a {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-2);
+  min-height: 40px;
   font-size: var(--pf-fs-ui);
   color: var(--pf-secondary);
   text-decoration: none;
-  padding: 5px var(--pf-space-3);
-  border-radius: var(--pf-radius);
+  white-space: nowrap;
+  padding: 0 var(--pf-space-3);
 }
+.ef-system-nav a small { font-size: var(--pf-fs-tag); font-weight: 500; color: var(--pf-warn); }
+.ef-system-nav a.is-active small { color: var(--pf-tint-warn); }
 @media (hover: hover) {
   .ef-system-nav a:hover { color: var(--pf-ink); background: var(--pf-hover-flat); }
 }
 .ef-system-nav a.is-active { font-weight: 600; }
+.ef-system-blocks > :empty { display: none; }
+.ef-system-blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pf-space-12); }
+@media (max-width: 1100px) {
+  .ef-system-layout { grid-template-columns: minmax(0, 1fr); gap: var(--pf-space-8); }
+  .ef-system-nav { position: static; }
+  .ef-system-nav ul { display: flex; flex-wrap: wrap; }
+}
+
+/* 一节 = 标题 + 一个方框，方框里只有同一种行，行与行之间一条线；框里不再套框。 */
+.ef-system .page-block { padding: 0; border: 0; background: none; scroll-margin-top: var(--pf-space-8); }
+.ef-system .ef-block-head {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-3);
+  margin: 0 0 var(--pf-space-4);
+  padding: 0;
+  border: 0;
+}
+.ef-system .ef-block-head h3 { font-size: var(--pf-fs-h2); }
+.ef-system .ef-dirty-badge { position: static; }
+.ef-set-title { margin: var(--pf-space-8) 0 var(--pf-space-3); font-size: var(--pf-fs-title); font-weight: 600; color: var(--pf-ink); }
+.ef-set-title small { margin-left: var(--pf-space-2); font-size: var(--pf-fs-caption); font-weight: 400; color: var(--pf-muted); }
+.ef-set-list,
+.ef-system :is(.ef-setup-list, .ef-secrets-list, .ef-kbd-list, .ef-trash-list) {
+  display: block;
+  margin: 0 0 var(--pf-space-4);
+  padding: 0;
+  border: var(--pf-edge);
+  background: var(--pf-surface);
+  font-size: var(--pf-fs-ui);
+}
+.ef-set-list:empty { display: none; }
+.ef-system .ef-set-list > *,
+.ef-system :is(.ef-setup-item, .ef-secrets-row, .ef-kbd-list li, .ef-trash-list li) {
+  min-height: 60px;
+  margin: 0;
+  padding: var(--pf-space-3) var(--pf-set-pad);
+  border: 0;
+}
+.ef-system .ef-set-list > * + *,
+.ef-system :is(.ef-setup-item + .ef-setup-item, .ef-secrets-row + .ef-secrets-row, .ef-kbd-list li + li, .ef-trash-list li + li) { border-top: var(--pf-hair); }
+.ef-set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--pf-space-6); }
+.ef-set-row > :first-child { min-width: 0; flex: 1; }
+.ef-set-row > :last-child { flex: none; }
+.ef-set-row b { font-weight: 600; color: var(--pf-ink); }
+.ef-set-row .ef-foot-msg { display: block; margin-top: var(--pf-space-1); font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
+
+/* 字段也是同一种行：名称在左，控件在右。 */
+.ef-system .ef-field,
+.ef-system .ef-export-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--pf-set-control));
+  align-items: center;
+  gap: var(--pf-space-1) var(--pf-space-6);
+  max-width: none;
+  margin: 0;
+}
+.ef-system :is(.ef-field > span:first-child, .ef-export-content legend) {
+  margin: 0;
+  padding: 0;
+  font-size: var(--pf-fs-ui);
+  font-weight: 500;
+  color: var(--pf-ink);
+}
+.ef-system .ef-field > .ef-field-hint { grid-column: 2; }
+/* 选项多行时，名称对齐第一项。 */
+.ef-system .ef-field:has(> .ef-radios) { align-items: start; }
+.ef-system .ef-field:has(> .ef-radios) > span:first-child { padding-top: var(--pf-space-2); }
+.ef-system .ef-radio { min-height: 32px; padding: 6px 0; }
+.ef-system .ef-seg-item { min-height: var(--pf-control-height-sm); }
+/* 浮动的 legend 才会参与栅格。 */
+.ef-system .ef-export-content legend { float: left; }
+.ef-system .ef-export-content label { grid-column: 2; }
+
 .ef-system-no-match {
   margin: 0;
   color: var(--pf-muted);
   font-size: var(--pf-fs-ui);
   padding: 0;
 }
-.ef-system-back {
-  margin: var(--pf-space-4) 0 0;
-  padding-left: 0;
-}
 /* 深链定位：目标区块短暂提示。 */
 @keyframes pf-system-focus {
   0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--pf-accent) 45%, transparent); }
   100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--pf-accent) 0%, transparent); }
 }
-.page-block.is-focused {
+.page-block.is-focused .ef-block-head {
   animation: pf-system-focus 1.8s var(--pf-direct) 1;
 }
 /* 快捷键行内的「试用」按钮：与 kbd 键帽同高，弱化为次要动作。 */
@@ -3712,75 +3776,65 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   gap: 0 var(--pf-space-8);
   margin: var(--pf-space-4) 0;
 }
-/* 三个解析源并排；展开「高级」的那个独占一行，字段有地方放。 */
-.ef-provider-grid.is-sources { display: flex; flex-wrap: wrap; }
-.ef-provider-grid.is-sources > .ef-provider-card { flex: 1 1 200px; min-width: 0; }
-.ef-provider-grid.is-sources > .ef-provider-card:has(.ef-advanced.is-open) { flex-basis: 100%; }
 .ef-provider-grid:empty { display: none; }
 .ef-provider-card .ef-probe-line { margin-top: 0; }
-/* 单独成行的字段（如本地 Socket）不拉伸满宽 */
-.ef-provider-card > .ef-field { max-width: 520px; }
-.ef-advanced { margin: 0 0 var(--pf-space-2); }
-.ef-advanced-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pf-space-2);
-  min-height: 28px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--pf-secondary);
-  font: inherit;
-  font-size: var(--pf-fs-caption);
-  font-weight: 600;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .ef-advanced-toggle:hover { color: var(--pf-ink); }
-}
-.ef-advanced-toggle .ef-ico { width: 12px; height: 12px; transition: transform var(--pf-t-section); }
-.ef-advanced.is-open .ef-advanced-toggle .ef-ico { transform: rotate(90deg); }
-.ef-advanced-body { padding-top: var(--pf-space-2); }
-.ef-provider-card {
-  position: relative;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: var(--pf-space-3) 0;
-  border-top: var(--pf-edge);
-}
-/* 生效的一项：左侧墨色竖条，落在外侧的空白里，内容不动。 */
+/* 一个提供商 / 解析源占一行：名称、状态、常用动作；细项展开在这一行下面。 */
+.ef-provider-card { position: relative; min-width: 0; }
+.ef-provider-card + .ef-provider-card { border-top: var(--pf-hair); }
+/* 生效的一项：贴着框边的墨色竖条。 */
 .ef-provider-card.is-active::before {
   content: "";
   position: absolute;
-  left: calc(-1 * var(--pf-space-3));
-  top: var(--pf-space-3);
-  bottom: var(--pf-space-3);
+  inset: 0 auto 0 0;
   width: 3px;
   background: var(--pf-selected);
 }
-.ef-provider-card header {
+.ef-provider-card > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--pf-space-2);
-  padding-bottom: 0;
-  margin-bottom: var(--pf-space-2);
-  min-height: 28px;
+  gap: var(--pf-space-2) var(--pf-space-3);
+  min-height: 64px;
+  padding: var(--pf-space-3) var(--pf-set-pad);
 }
-.ef-provider-card.is-off .ef-field,
-.ef-provider-card.is-off .ef-import-actions { opacity: 0.55; }
-/* 启停开关的明暗变化纳入过渡（仅透明度，不改布局）。 */
-.ef-provider-card .ef-field,
-.ef-provider-card .ef-import-actions { transition: opacity var(--pf-direct); }
+.ef-provider-who { flex: 1; min-width: 160px; }
+.ef-provider-who > small { display: block; margin: 2px 0 0 28px; font-size: var(--pf-fs-caption); color: var(--pf-muted); overflow-wrap: anywhere; }
+.ef-provider-who > small.is-error { color: var(--pf-danger); }
+.ef-provider-card.is-off strong { color: var(--pf-muted); }
+.ef-provider-card.ef-api-card strong { color: var(--pf-ink); }
+.ef-row-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-1);
+  min-height: var(--pf-control-height-sm);
+  padding: 0 0 0 var(--pf-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--pf-secondary);
+  font: inherit;
+  font-size: var(--pf-fs-ui);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ef-row-disclosure:hover { color: var(--pf-ink); }
+}
+.ef-row-disclosure .ef-ico { width: 14px; height: 14px; transition: transform var(--pf-t-section); }
+.ef-row-disclosure.is-open .ef-ico { transform: rotate(90deg); }
+/* 细项缩进到名称下面，与名称左对齐。 */
+.ef-provider-body { margin: 0 var(--pf-set-pad) var(--pf-space-3) calc(var(--pf-set-pad) + 28px); border-top: var(--pf-hair); }
+.ef-provider-body .ef-field { min-height: 60px; padding: var(--pf-space-2) 0; }
+.ef-provider-body > .ef-import-actions { justify-content: flex-end; margin: var(--pf-space-2) 0 0; }
+.ef-provider-body .ef-field-grid { display: block; }
+.ef-system .ef-provider-card > .ef-probe-line { margin: calc(-1 * var(--pf-space-2)) var(--pf-set-pad) var(--pf-space-4) calc(var(--pf-set-pad) + 28px); }
+.ef-api-card > .ef-provider-body,
+.ef-system .ef-api-card > .ef-probe-line { margin-left: var(--pf-set-pad); }
 .ef-field-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: var(--pf-space-4);
 }
 @media (max-width: 760px) {
-  .ef-field-grid,
-  .ef-ssh-card .ef-field-grid { grid-template-columns: 1fr; }
+  .ef-field-grid { grid-template-columns: 1fr; }
 }
 .ef-provider-card .ef-provider-name { font-size: var(--pf-fs-title); font-weight: 600; color: var(--pf-ink); }
 .ef-provider-toggle {
@@ -3800,25 +3854,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   font-weight: 600;
 }
-.ef-provider-card .ef-field { margin-bottom: var(--pf-space-3); }
-.ef-provider-card .ef-import-actions { margin: var(--pf-space-1) 0 var(--pf-space-2); }
-/* SSH 字段最多：整卡铺满一行，六字段三列两行 */
-.ef-ssh-card .ef-field-grid { grid-template-columns: repeat(3, 1fr); }
-.ef-params {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--pf-space-2) var(--pf-space-6);
-  align-items: flex-start;
-  margin: 0 0 var(--pf-space-4);
-  padding: 0;
-}
-.ef-params-label {
-  flex: 0 0 100%;
-  font-size: var(--pf-fs-caption);
-  font-weight: 600;
-  color: var(--pf-ink);
-}
-.ef-params .ef-field { margin: 0; flex: 1; min-width: 200px; max-width: 340px; }
 .ef-block-foot {
   display: flex;
   align-items: center;
@@ -5011,14 +5046,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-section-menu-view { max-height: min(40vh, 320px); overflow: auto; padding: var(--pf-space-1); }
 .ef-action-menu.ef-section-menu button { min-height: 32px; padding: var(--pf-space-1) var(--pf-space-2); font-size: var(--pf-fs-caption); }
 
-/* 改了就生效的一组，隔在「保存设置」下面。 */
-.ef-instant { margin-top: var(--pf-space-4); padding-top: var(--pf-space-4); border-top: var(--pf-hair); }
-.ef-instant .ef-task-primary { margin-top: var(--pf-space-3); }
 .ef-search-extent { margin-top: var(--pf-space-2); }
 .ef-draft-row { display: flex; flex-direction: column; gap: var(--pf-space-1); font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
-/* 还没填 Token 时整张卡是「未启用」，但 Token 正要在这里填，不调淡。 */
-.ef-provider-card.ef-api-card .ef-field { opacity: 1; }
-.ef-provider-grid.is-sources > .ef-api-card { flex-basis: 100%; }
 
 @media (pointer: coarse) {
   .ef-seg-item,
@@ -6598,7 +6627,15 @@ html[data-receded] body { background: var(--pf-canvas); }
   .ef-notices { inset: auto 12px 76px; width: auto; }
   .ef-notice-count.is-narrow { display: inline-flex; position: absolute; top: 4px; left: calc(50% + 10px); }
   .ef-crew-edit { grid-template-columns: 1fr; }
-  .ef-system { padding: var(--pf-space-4) var(--pf-space-4) var(--pf-space-12); }
+  .ef-system { padding: var(--pf-space-6) var(--pf-space-4) var(--pf-space-12); --pf-set-pad: var(--pf-space-4); }
+  .ef-system .ef-field,
+  .ef-system .ef-export-content { grid-template-columns: minmax(0, 1fr); }
+  .ef-system .ef-field > .ef-field-hint,
+  .ef-system .ef-export-content label { grid-column: 1; }
+  .ef-set-row { flex-wrap: wrap; }
+  .ef-system .ef-statusbar { flex-wrap: wrap; }
+  .ef-system .ef-statusbar-text { flex: 1 0 auto; }
+  .ef-system :is(.ef-log-filters, .ef-log-actions) { flex-wrap: wrap; }
   /* 窄屏没有状态条（入口在入库页）：面板贴底部模式轨之上，左右各留 8px。 */
   .ef-jobs {
     left: 8px;
@@ -7277,6 +7314,36 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
   background: var(--pf-surface);
   border-radius: var(--pf-radius);
 }
+/* 设置页各节里自成一格的行。 */
+.ef-system .ef-set-list > .ef-provider-grid { padding: 0; margin: 0; gap: 0; min-height: 0; }
+.ef-set-list > .ef-statusbar .ef-btn { min-height: var(--pf-control-height-sm); }
+.ef-system .ef-set-list > .ef-add-provider { justify-content: flex-end; }
+.ef-set-list > .ef-order-row { justify-content: space-between; }
+.ef-order-row > .ef-order-label { font-size: var(--pf-fs-ui); font-weight: 500; }
+.ef-set-row .ef-backup-lines { min-height: 61px; margin: 0; }
+.ef-set-row .ef-backup-lines p { margin: 0; }
+.ef-set-row .ef-backup-precheck { margin-top: var(--pf-space-1); }
+.ef-system .ef-block-head + .ef-probe-line { margin: calc(-1 * var(--pf-space-2)) 0 var(--pf-space-4); }
+.ef-system .ef-block-foot { margin: 0; padding: var(--pf-space-1) 0 0; border: 0; }
+.ef-system .ef-usage { margin: 0; }
+.ef-system .ef-usage-table { border: var(--pf-edge); background: var(--pf-surface); }
+.ef-system .ef-usage-table :is(th, td) { padding: var(--pf-space-3) var(--pf-space-3) var(--pf-space-3) var(--pf-set-pad); }
+.ef-system .ef-usage-table tr:last-child td { border-bottom: 0; }
+.ef-set-list .ef-switch-row { display: flex; min-height: 36px; font-size: var(--pf-fs-ui); }
+.ef-set-list .ef-switch { flex: 1; flex-direction: row-reverse; justify-content: space-between; font-weight: 500; }
+/* 开关贴右边，和下面的控件对齐；说明在它左侧。 */
+.ef-set-list .ef-switch-row { position: relative; }
+.ef-set-list .ef-switch-note { position: absolute; right: 44px; pointer-events: none; }
+.ef-system .ef-set-list > .ef-task-primary { gap: 0; padding: 0; margin: 0; }
+.ef-set-list .ef-task-primary-row { justify-content: space-between; gap: var(--pf-space-6); min-height: 60px; padding: var(--pf-space-2) var(--pf-set-pad); font-size: var(--pf-fs-ui); font-weight: 500; }
+.ef-set-list .ef-task-primary-row + .ef-task-primary-row { border-top: var(--pf-hair); }
+.ef-set-list .ef-task-primary-row select { flex: 0 1 var(--pf-set-control); min-width: 0; min-height: var(--pf-control-height); font-size: var(--pf-fs-ui); }
+.ef-system .ef-kbd-list .kbd { min-height: 28px; font-size: var(--pf-fs-caption); }
+.ef-system .ef-kbd-try { height: 28px; }
+.ef-system .ef-log-filters,
+.ef-system .ef-log-toolbar { margin-bottom: var(--pf-space-3); }
+.ef-system .ef-log-list { max-height: 420px; padding: var(--pf-space-3) var(--pf-set-pad); border: var(--pf-edge); background: var(--pf-surface); }
+
 /* AI 助手菜单：动作 + 一行影响/耗时标注。 */
 .ef-ai-action { display: flex; flex-direction: column; gap: var(--pf-space-1); align-items: flex-start; }
 .ef-ai-action small {

@@ -19,6 +19,10 @@ async function clickMode(page, label) {
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: label, exact: true }).click();
 }
 
+async function openSettings(page, label) {
+  await page.getByRole("navigation", { name: "设置目录" }).getByRole("link", { name: label, exact: true }).click();
+}
+
 function statusStrip(page) {
   return page.locator("footer.ef-status");
 }
@@ -151,17 +155,24 @@ async function systemSettings(page) {
   await openWorkstation(page);
   await clickMode(page, "设置");
   await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
-  for (const heading of ["AI 服务设置", "数据导出", "备份与恢复", "快捷键", "MinerU 解析源", "文献库"]) {
-    await page.getByRole("heading", { name: heading, exact: true }).scrollIntoViewIfNeeded();
-    await page.getByRole("heading", { name: heading, exact: true }).waitFor();
-  }
+  const heading = (name) => page.getByRole("heading", { name, exact: true });
+  await openSettings(page, "AI 服务");
+  await heading("AI 服务设置").waitFor();
   await page.getByText("尚未配置任何 AI 服务").waitFor();
+  await openSettings(page, "PDF 解析");
+  await heading("MinerU 解析源").waitFor();
   await page.getByRole("region", { name: "本地 CLI" }).waitFor();
   await page.getByRole("region", { name: "SSH 远程" }).waitFor();
   await page.getByRole("region", { name: "官方 API" }).waitFor();
+  await openSettings(page, "导出与备份");
+  await heading("数据导出").waitFor();
+  await heading("备份与恢复").waitFor();
+  await openSettings(page, "快捷键");
+  await heading("快捷键").waitFor();
   await page.getByText("添加论文（导入 PDF / 手动录入）").waitFor();
   await page.getByText("标记已读", { exact: true }).waitFor();
 
+  await openSettings(page, "文献库");
   const biblio = page.locator("article").filter({ has: page.getByRole("heading", { name: "文献库", exact: true }) });
   await biblio.getByRole("textbox", { name: "联系邮箱" }).fill("verify-paper-field@example.com");
   await biblio.getByRole("button", { name: "保存文献库设置" }).click();
@@ -223,7 +234,7 @@ async function readingHolds(page, capture) {
   await capture("undo");
 
   await clickMode(page, "设置");
-  await page.getByRole("heading", { name: "AI 服务设置", exact: true }).scrollIntoViewIfNeeded();
+  await openSettings(page, "AI 服务");
   await page.getByLabel("提供商预设").selectOption({ label: "Ollama 本地（免 Key）" });
   await page.getByRole("button", { name: "添加提供商" }).click();
   const ai = page.locator("article").filter({ has: page.getByRole("heading", { name: "AI 服务设置", exact: true }) });
@@ -243,7 +254,7 @@ async function readingHolds(page, capture) {
   await draft.waitFor({ state: "hidden" });
 
   await clickMode(page, "设置");
-  await page.getByRole("heading", { name: "备份与恢复", exact: true }).scrollIntoViewIfNeeded();
+  await openSettings(page, "导出与备份");
   const restore = page.getByRole("button", { name: "恢复", exact: true });
   await restore.waitFor();
   if (await restore.isEnabled()) throw new Error("browser preview left restore enabled");
@@ -258,6 +269,7 @@ async function readingHolds(page, capture) {
 async function exportJson(page, capture) {
   await openWorkstation(page);
   await clickMode(page, "设置");
+  await openSettings(page, "导出与备份");
   const card = page.locator("#settings-export");
   await card.scrollIntoViewIfNeeded();
   await card.getByRole("radio", { name: /结构化 JSON/ }).check();
