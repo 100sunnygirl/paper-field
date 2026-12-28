@@ -113,6 +113,7 @@
   --pf-hair: 1px solid #e8e9e2;
 
   /* ---- Geometry ---- */
+  /* 导航栏：收起时是图标轨；展开时的宽度由用户拖动（--pf-sidebar-width，由 lib/sidebarPrefs 写在根元素上）。 */
   --pf-rail-width: 72px;
   /* 品牌格与阅读工具条同高，两者连成一条线。 */
   --pf-dock-height: 54px;
@@ -746,7 +747,7 @@ kbd {
   justify-content: center;
   border-right: var(--pf-edge);
 }
-/* 品牌格：导航轨最上面的一格，只有标记；字标在窗口标题里已有，这里留给读屏与窄屏。
+/* 品牌格：导航栏最上面的一格。收成图标轨时只有标记，字标留给读屏；展开与窄屏时露出来。
    搜索与「添加论文」作用于论文列表，住在列表栏里（.ef-nav-search / .ef-nav-foot）。 */
 .ef-brand {
   display: flex;
@@ -755,20 +756,10 @@ kbd {
   min-width: 0;
   white-space: nowrap;
 }
-.ef-mark {
-  position: relative;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  background: var(--pf-ink);
-}
-.ef-mark::after {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  background: var(--pf-signal);
-  clip-path: polygon(0 0, 100% 0, 100% 57%, 56% 57%, 56% 100%, 0 100%);
-}
+.ef-mark { flex: none; width: 36px; height: 36px; }
+.ef-mark-page { fill: var(--pf-ink); }
+.ef-mark-fold { fill: var(--pf-muted); }
+.ef-mark-eyes { fill: none; stroke: var(--pf-signal); stroke-width: 3.9; stroke-linecap: round; }
 .ef-brand strong {
   position: absolute;
   width: 1px;
@@ -840,29 +831,40 @@ kbd {
   .ef-search-clear:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
 }
 
-/* ---- Rail ---- */
+/* ---- Rail ----
+   收起：图标轨，图标在上、文字在下。展开（.is-sidebar-open）：横排行，「阅读」下列出领域。 */
 .ef-rail {
   grid-area: rail;
+  position: relative;
   background: var(--pf-rail);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  z-index: 5;
+  border-right: var(--pf-edge);
+}
+.ef-rail-scroll { flex: 1; min-height: 0; }
+.ef-rail-view { overflow-y: auto; }
+.ef-rail-view,
+.ef-rail-foot {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--pf-space-1);
-  min-height: 0;
-  z-index: 5;
-  border-right: var(--pf-edge);
-  padding: var(--pf-space-1) var(--pf-space-2) var(--pf-space-3);
+  padding: var(--pf-space-1) var(--pf-space-2) var(--pf-space-2);
 }
+.ef-rail-branch { position: relative; }
 .ef-mode {
   position: relative;
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
+  flex: none;
   color: var(--pf-secondary);
-  border-radius: var(--pf-radius-card);
   font-size: var(--pf-fs-caption);
   font-weight: 500;
   transition: background-color var(--pf-motion), color var(--pf-motion);
@@ -883,12 +885,123 @@ kbd {
 /* 当前模式：墨底白字，图标用信号黄。 */
 .ef-mode[aria-current="page"] {
   background: var(--pf-selected);
-  border-color: var(--pf-selected);
   color: var(--pf-on-dark);
   font-weight: 600;
 }
 .ef-mode[aria-current="page"] .ef-ico { color: var(--pf-signal); }
-.ef-rail-fill { flex: 1; }
+.ef-rail-count {
+  display: none;
+  margin-left: auto;
+  font-size: var(--pf-fs-tag);
+  font-weight: 400;
+  color: var(--pf-muted);
+}
+.ef-mode[aria-current="page"] .ef-rail-count { color: inherit; }
+.ef-rail-toggle,
+.ef-rail-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  color: var(--pf-muted);
+  transition: background-color var(--pf-motion), color var(--pf-motion);
+}
+.ef-rail-toggle { width: 56px; height: 32px; }
+@media (hover: hover) {
+  .ef-rail-toggle:hover { background: var(--pf-fill-hover); color: var(--pf-ink); }
+}
+
+@media (min-width: 701px) {
+  .ef-shell.is-sidebar-open { --pf-rail-width: var(--pf-sidebar-width); }
+  .is-sidebar-open > .ef-dock { justify-content: flex-start; padding: 0 var(--pf-space-4); }
+  .is-sidebar-open .ef-brand strong { position: static; width: auto; height: auto; clip-path: none; overflow: hidden; text-overflow: ellipsis; }
+  /* 纸的左边与下面各行的图标对齐（画布左侧有 5/32 的留白）。 */
+  .is-sidebar-open .ef-mark { width: 32px; height: 32px; margin-left: -5px; }
+  .is-sidebar-open .ef-rail-view,
+  .is-sidebar-open .ef-rail-foot { align-items: stretch; gap: 0; padding: var(--pf-space-2) 0; }
+  .is-sidebar-open .ef-mode {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--pf-space-3);
+    width: 100%;
+    min-height: 36px;
+    padding: 0 var(--pf-space-4);
+    font-size: var(--pf-fs-ui);
+  }
+  .is-sidebar-open .ef-mode .ef-ico { width: 16px; height: 16px; }
+  .is-sidebar-open .ef-rail-count { display: inline; }
+  .is-sidebar-open .ef-rail-foot { flex-direction: row; border-top: var(--pf-edge); }
+  .is-sidebar-open .ef-rail-foot .ef-mode { flex: 1; width: auto; }
+  .is-sidebar-open .ef-rail-toggle { width: 44px; height: auto; }
+
+  /* 「阅读」行尾的折叠箭头叠在行上，自己是一个按钮。 */
+  .ef-rail-fold { position: absolute; top: 0; right: 0; bottom: 0; width: 40px; }
+  .ef-rail-fold .ef-ico { width: 14px; height: 14px; transition: transform var(--pf-direct); }
+  .ef-rail-fold[aria-expanded="true"] .ef-ico { transform: rotate(90deg); }
+  .ef-mode[aria-current="page"] + .ef-rail-fold { color: var(--pf-on-dark); }
+  .ef-mode[aria-current="page"] + .ef-rail-fold:focus-visible { outline-color: var(--pf-on-dark); }
+  @media (hover: hover) {
+    .ef-rail-fold:hover { color: var(--pf-ink); }
+    .ef-mode[aria-current="page"] + .ef-rail-fold:hover { color: var(--pf-signal); }
+  }
+
+  .ef-rail-domains {
+    list-style: none;
+    margin: 0;
+    padding: var(--pf-space-1) 0 var(--pf-space-2);
+  }
+  .ef-rail-domain {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--pf-space-2);
+    width: 100%;
+    min-height: 30px;
+    /* 领域名与上面「阅读」两个字左对齐，色点落在图标下方。 */
+    padding: 0 var(--pf-space-4) 0 20px;
+    color: var(--pf-secondary);
+    font-size: var(--pf-fs-caption);
+    text-align: left;
+    transition: background-color var(--pf-motion), color var(--pf-motion);
+  }
+  .ef-rail-domain > i { flex: none; width: 8px; height: 8px; margin-right: var(--pf-space-2); border-radius: 50%; background: var(--pf-line-strong); }
+  .ef-rail-domain > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (hover: hover) {
+    .ef-rail-domain:hover { background: var(--pf-fill-hover); color: var(--pf-ink); }
+  }
+  /* 当前领域：左侧一道墨线加浅底，比当前模式的实底低一级。 */
+  .ef-rail-domain[aria-current] {
+    background: var(--pf-fill-hover);
+    box-shadow: inset 3px 0 0 var(--pf-selected);
+    color: var(--pf-ink);
+    font-weight: 600;
+  }
+
+  .ef-rail-edge {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    right: -5px;
+    width: 9px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .ef-rail-edge::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 4px;
+    width: 1px;
+    transition: background-color var(--pf-motion);
+  }
+  .ef-rail-edge:is(:active, :focus-visible)::after { background: var(--pf-selected); }
+  .ef-rail-edge:focus-visible { outline: none; }
+  @media (hover: hover) {
+    .ef-rail-edge:hover::after { background: var(--pf-selected); }
+  }
+}
+.ef-rail :is(.ef-mode, .ef-rail-fold, .ef-rail-domain, .ef-rail-toggle):focus-visible { outline-offset: -2px; }
 
 /* ---- Library / paper list ---- */
 .ef-nav {
@@ -6642,6 +6755,7 @@ html[data-receded] body { background: var(--pf-canvas); }
   /* 窄屏的品牌格是一条顶栏，字标在这里露出来。 */
   .ef-dock { justify-content: flex-start; padding: 0 var(--pf-space-4); border-right: 0; border-bottom: var(--pf-edge); }
   .ef-brand strong { position: static; width: auto; height: auto; clip-path: none; }
+  .ef-mark { margin-left: -6px; }
   .ef-rail {
     flex-direction: row;
     justify-content: space-around;
@@ -6651,9 +6765,11 @@ html[data-receded] body { background: var(--pf-canvas); }
     z-index: 20;
     gap: var(--pf-space-2);
   }
+  /* 底栏：四个入口平分一行，领域列表、折叠、拖宽都不出现。 */
+  .ef-rail :is(.ef-rail-scroll, .ef-rail-view, .ef-rail-branch, .ef-rail-foot) { display: contents; }
+  .ef-rail :is(.ef-rail-fold, .ef-rail-domains, .ef-rail-toggle, .ef-rail-edge, .ef-scroll-bar) { display: none; }
   .ef-mode { width: auto; flex: 1; min-height: 52px; gap: var(--pf-space-1); font-size: var(--pf-fs-tag); }
   .ef-mode .ef-ico { width: 20px; height: 20px; }
-  .ef-rail-fill { display: none; }
   .ef-toolbar {
     min-height: 56px;
     height: auto;

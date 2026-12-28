@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { getSidebar, paintSidebarWidth, subscribeSidebar } from "./lib/sidebarPrefs";
 import { isTauri } from "./lib/util";
 import {
   ConfirmMetaDialog,
@@ -21,7 +22,7 @@ import { AiDiffDialog, MetaPreviewDialog, NotePreviewDialog } from "./components
 import { ReadingStage } from "./components/Dossier";
 import { PaperNav } from "./components/FieldView";
 import { JobsPanel } from "./components/JobsPanel";
-import { Dock, Rail, StatusStrip } from "./components/Shell";
+import { BrandAvatar, Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
 import { HoverLabel } from "./components/HoverLabel";
 import { Toasts } from "./components/Toasts";
@@ -126,6 +127,8 @@ export default function App() {
   // 很快就打开时只露一下字标，不闪进度条。
   const slowStart = useDelayedFlag(!ready);
   const [focus, setFocus] = useState(false);
+  const sidebar = useSyncExternalStore(subscribeSidebar, getSidebar);
+  useLayoutEffect(() => paintSidebarWidth(sidebar.width), [sidebar.width]);
   const [listOpen, setListOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [persistError, setPersistError] = useState<string | null>(null);
@@ -278,7 +281,7 @@ export default function App() {
     return (
       <div className="loading-cal" role="status" aria-busy="true">
         <div className="loading-brand" aria-hidden="true">
-          <span className="ef-mark" />
+          <BrandAvatar />
           <strong>PAPER FIELD</strong>
         </div>
         <div className={`bar${slowStart ? "" : " is-waiting"}`} aria-label="正在打开阅读工作台">
@@ -292,9 +295,12 @@ export default function App() {
     return <StorageSelfRescue error={error} />;
   }
 
+  // 专注阅读时让出宽度，导航栏收成图标轨；退出后恢复。
+  const sidebarOpen = sidebar.open && !focus;
   const shellClass = [
     "ef-shell",
     focus ? "is-focus" : "",
+    sidebarOpen ? "is-sidebar-open" : "",
     listOpen ? "is-list-open" : "",
     // 钉住且打开时，作业面板占布局最右一列（不再浮在正文上）。
     jobsPinned && jobsOpen ? "is-jobs-pinned" : "",
@@ -311,7 +317,7 @@ export default function App() {
       <RestoreNotice />
       <MigrationNotices />
       <PersistBanner reason={persistError} />
-      <Rail mode={mode} />
+      <Rail mode={mode} open={sidebarOpen} />
       <Dock />
       {mode === "system" ? (
         <SystemView key={`system:${stageKey}`} />
