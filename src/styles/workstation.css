@@ -529,7 +529,6 @@ kbd {
 .ef-save-mark .is-error { overflow: hidden; color: var(--pf-danger); text-overflow: ellipsis; white-space: nowrap; }
 .ef-save-mark button { flex: none; }
 .ef-save-mark button { padding: 0; color: var(--pf-ink); font-size: inherit; line-height: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.ef-os-label { display: flex; align-items: center; }
 .ef-order-save { display: flex; min-height: 1.2em; margin: 0 0 var(--pf-space-2); }
 .ef-edit-hint.is-error { color: var(--pf-danger); }
 .ef-icon-btn {
@@ -584,6 +583,9 @@ kbd {
   .ef-row.is-skeleton:hover { background: transparent; }
 }
 .ef-line-skeleton p { margin: 0 0 var(--pf-space-2); }
+/* 资料栏：控件和目录行的占位与真实高度一致，内容到了不跳。 */
+.ef-overview div > .ef-bone { display: block; height: var(--pf-control-height-sm); }
+.ef-context .ef-line-skeleton p { display: flex; align-items: center; min-height: 32px; margin: 0 0 1px; }
 /* 读取失败：留在内容原位，右侧是重试。 */
 .ef-load-error {
   display: flex;
@@ -2813,9 +2815,30 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: 0 0 var(--pf-space-8);
 }
 .ef-context-block {
-  padding: var(--pf-space-4);
+  padding: var(--pf-space-3) var(--pf-space-4) var(--pf-space-4);
   margin: 0;
 }
+/* 第一层：阅读状态、本篇状态、下一步。白底把它和下面可收起的资料分开；
+   组内不画线，靠间距分组。 */
+.ef-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-space-4);
+  padding: var(--pf-space-4);
+  background: var(--pf-surface);
+}
+.ef-overview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pf-space-2);
+  min-height: 21px;
+  margin-bottom: var(--pf-space-2);
+}
+.ef-overview-head .ef-context-title,
+.ef-overview-head .ef-read-date { margin: 0; }
+.ef-overview .ef-metadata-details { margin-top: calc(-1 * var(--pf-space-2)); }
+.ef-overview .ef-job-row { margin: 0; }
 .ef-context-view > * + * { border-top: var(--pf-edge); }
 /* 资料栏是窄栏：控件统一 32px 高。 */
 .ef-context .ef-btn:not(.ef-btn-link),
@@ -2841,17 +2864,27 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-muted);
   margin: var(--pf-space-2) 0 0;
 }
+/* 两个外链并排成按钮：资料里最常点的就是它们。 */
+.ef-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pf-space-2);
+  margin-bottom: var(--pf-space-3);
+}
 .ef-resource-link {
+  flex: 1 0 auto;
   display: flex;
   align-items: center;
-  gap: var(--pf-space-2);
+  gap: 6px;
+  min-height: var(--pf-control-height-sm);
+  padding: 0 var(--pf-space-2);
   text-decoration: none;
-  font-size: var(--pf-fs-ui);
-  color: var(--pf-secondary);
-  transition: color var(--pf-motion);
-  min-height: 34px;
-  padding: 0;
-  border-bottom: var(--pf-hair);
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-ink);
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-btn-border);
+  border-radius: var(--pf-radius);
+  transition: border-color var(--pf-motion), background-color var(--pf-motion);
 }
 .ef-resource-link .ef-ico { width: 16px; height: 16px; }
 .ef-resource-link .ef-ico:last-child {
@@ -2861,61 +2894,64 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   transition: transform var(--pf-direct);
 }
 @media (hover: hover) {
-  .ef-resource-link:hover {
-    color: var(--pf-accent);
-  }
+  .ef-resource-link:hover { background: var(--pf-hover-quiet); border-color: var(--pf-control-border); }
 }
 .ef-missing {
-  display: flex;
-  align-items: center;
-  min-height: 34px;
-  margin: 0;
+  margin: var(--pf-space-2) 0 0;
   font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
   color: var(--pf-muted);
-  border-bottom: var(--pf-hair);
 }
-.ef-missing.is-error { color: var(--pf-danger); border: 0; min-height: 0; margin: var(--pf-space-2) 0; line-height: var(--pf-lh-ui); }
+.ef-missing.is-error { color: var(--pf-danger); margin: var(--pf-space-2) 0; }
 
 /* ---- 解析状态小卡（资料栏）：状态 / 来源 / 失败原因合并呈现 ---- */
 .ef-parse-card {
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
   padding: 0;
-  margin: var(--pf-space-2) 0;
+  margin: 0 0 var(--pf-space-3);
 }
 .ef-parse-card p { margin: 0 0 var(--pf-space-1); }
 .ef-parse-card p:last-child { margin-bottom: 0; }
-.ef-parse-head { display: flex; flex-wrap: wrap; gap: var(--pf-space-1) var(--pf-space-2); align-items: baseline; }
-.ef-parse-head b { color: var(--pf-ink); font-weight: 600; }
-.ef-parse-state.is-ok { color: var(--pf-success); font-weight: 600; }
-.ef-parse-state.is-error { color: var(--pf-danger); font-weight: 600; }
-.ef-parse-provider { color: var(--pf-muted); }
 .ef-parse-reason { color: var(--pf-danger); }
 .ef-parse-next { color: var(--pf-muted); }
-.ef-parse-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--pf-space-2);
-  margin-top: var(--pf-space-2);
+/* 字段名一列、值一列：所有值左对齐，扫一眼就能往下读。 */
+.ef-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--pf-space-1) var(--pf-space-3);
+  margin: 0;
+  font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
 }
-.ef-identifier {
+.ef-facts dt { color: var(--pf-muted); }
+.ef-facts dd {
   display: flex;
-  justify-content: space-between;
-  gap: var(--pf-space-3);
+  align-items: flex-start;
+  gap: var(--pf-space-1);
+  min-width: 0;
+  margin: 0;
+  color: var(--pf-ink);
+  overflow-wrap: anywhere;
+}
+.ef-facts dd .is-missing { color: var(--pf-muted); }
+.ef-facts .ef-id-link { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.ef-facts .ef-id-copy { height: 21px; }
+/* 来源详情从值这一列的右缘往左展开：资料栏在窗口最右，往右会被裁掉。 */
+.ef-facts dd:has(> .ef-source-wrap) { position: relative; }
+.ef-facts .ef-source-wrap { position: static; }
+.ef-facts .ef-source-pop { left: auto; right: 0; }
+.ef-facts .ef-source-badge { margin-left: 0; font-size: var(--pf-fs-caption); font-weight: 400; color: var(--pf-secondary); vertical-align: 0; }
+/* 第三层：默认收起的明细。行左是箭头和名称，行右是不展开也够用的现状。 */
+.ef-details-group { margin-top: var(--pf-space-3); }
+.ef-details-group .ef-metadata-details { margin-top: 0; }
+.ef-details-value {
+  margin-left: auto;
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
-  line-height: var(--pf-lh-ui);
-  overflow-wrap: anywhere;
-  margin-top: 0;
-  min-height: 34px;
-  align-items: center;
-  border-bottom: var(--pf-hair);
 }
-.ef-identifier .mono {
-  color: var(--pf-ink);
-  font-size: var(--pf-fs-caption);
-  font-weight: 400;
-}
+.ef-details-body { padding: var(--pf-space-1) 0 var(--pf-space-3) var(--pf-details-indent); }
+.ef-metadata-details { --pf-details-indent: 20px; }
 .ef-metadata-details {
   margin-top: var(--pf-space-3);
 }
@@ -2925,7 +2961,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   align-items: center;
   gap: var(--pf-space-2);
   cursor: pointer;
-  font-size: var(--pf-fs-ui);
+  font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
   list-style: none;
   transition: transform var(--pf-t-press), color var(--pf-motion);
@@ -2943,20 +2979,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-metadata-details[open]:not([data-closing]) summary .ef-ico { transform: rotate(90deg); }
 .ef-metadata-details summary::-webkit-details-marker { display: none; }
 .ef-author-details {
-  padding: var(--pf-space-2) 0 0 var(--pf-space-4);
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
 }
 .ef-author-details p { margin: 0 0 var(--pf-space-2); }
 .ef-author-details strong { color: var(--pf-ink); font-weight: 600; }
-.ef-os-select {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-muted);
-  margin-top: var(--pf-space-4);
-}
 .ef-toc {
   display: flex;
   flex-direction: column;
@@ -2986,9 +3013,35 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-toc-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--pf-space-1);
-  margin: 0 0 var(--pf-space-2);
+  gap: 1px;
   padding-left: var(--pf-space-3);
+}
+/* 「解析全文」一行：左边跳过去，右边展开小节。两个动作各占一块，不会点错。 */
+.ef-toc-fulltext { display: flex; align-items: center; gap: var(--pf-space-4); }
+.ef-toc-fulltext > a { flex: 1; min-width: 0; }
+.ef-toc-expand {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-1);
+  min-height: 28px;
+  padding: 0 var(--pf-space-1);
+  margin-right: calc(-1 * var(--pf-space-1));
+  border: 0;
+  border-radius: var(--pf-radius);
+  background: transparent;
+  color: var(--pf-muted);
+  font-size: var(--pf-fs-caption);
+  cursor: pointer;
+}
+.ef-toc-expand .ef-ico { width: 16px; height: 16px; transition: transform var(--pf-t-section); }
+.ef-toc-expand[aria-expanded="false"] .ef-ico { transform: rotate(-90deg); }
+.ef-toc-section-row.is-sub { padding-left: var(--pf-space-4); }
+.ef-toc-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (hover: hover) {
+  .ef-toc-expand:hover { background: var(--pf-hover-flat); color: var(--pf-ink); }
+  /* 复制引用只在指到或聚焦这一行时出现，免得每行都挂一个图标。 */
+  .ef-toc-section-row:not(:hover, :focus-within) .ef-toc-copy { opacity: 0; }
 }
 .ef-toc-section-row { display: flex; align-items: center; min-width: 0; }
 .ef-toc-section-row a {
@@ -2999,7 +3052,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: nowrap;
   overflow: hidden;
 }
-.ef-toc-section-row a .mono { width: auto; min-width: 24px; padding-right: var(--pf-space-1); }
+.ef-toc-section-row a .mono { flex: none; width: auto; min-width: 20px; }
 .ef-toc-copy {
   flex: none;
   display: inline-flex;
@@ -3026,7 +3079,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   height: 16px;
   color: var(--pf-secondary);
 }
-.ef-ai-context .ef-context-block-head { margin-bottom: var(--pf-space-2); }
 .ef-ai-context p {
   font-size: var(--pf-fs-caption);
   line-height: var(--pf-lh-ui);
@@ -3037,20 +3089,30 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-ai-context .ef-btn {
   justify-content: flex-start;
 }
+/* 两个动作等宽，灰着时也一样。 */
+.ef-ai-context .ef-ai-action { align-items: stretch; }
 .ef-ai-context .ef-btn-link { margin-top: var(--pf-space-2); }
-.ef-ai-context .ef-job-row {
-  margin-top: var(--pf-space-2);
-}
 
 /* ---- 资料栏可折叠区块 ----
    标题行右端一枚安静的折叠开关（与笔记块同一手法）；偏好经 contextFold 记在本机。 */
 .ef-context-block-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--pf-space-2);
-  margin-bottom: var(--pf-space-1);
+  margin-bottom: var(--pf-space-2);
 }
-.ef-context-block-head .ef-context-title { flex: 1; margin-bottom: 0; }
+/* 整行都能点：开关的点击范围铺满标题行。 */
+.ef-context-fold::after { content: ""; position: absolute; inset: -10px 0; }
+.ef-context-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--pf-fs-caption);
+  color: var(--pf-muted);
+}
+.ef-context-block-head .ef-context-title { flex: 1 0 auto; margin-bottom: 0; }
 .ef-context-fold {
   display: inline-flex;
   align-items: center;
@@ -3111,7 +3173,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
   color: var(--pf-secondary);
 }
-.ef-author-copy-row { margin: 0 0 var(--pf-space-2); }
+.ef-author-copy-row { margin: 0 0 var(--pf-space-1) calc(-1 * var(--pf-space-2)); }
 
 /* ---- 阅读外观 ----
    字号 A−/A+ 与行宽 窄/标准/宽：安静的分段控件，只作用于正文（--pf-read-* 缩放）。 */
@@ -3171,58 +3233,36 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 
 /* ---- 本篇状态：解析 / 著录 / 笔记三条进度 + 推荐的下一步 ---- */
-.ef-card {
-  padding: var(--pf-space-4);
-}
-.ef-card-title {
-  font-size: var(--pf-fs-ui);
-  line-height: var(--pf-lh-tight);
-  font-weight: 600;
-  color: var(--pf-ink);
-  margin: 0 0 var(--pf-space-3);
-}
+/* 三个数并排：标签在上、数在下，不再各配一条进度条。 */
 .ef-card-progress {
   list-style: none;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: var(--pf-space-2);
   margin: 0 0 var(--pf-space-3);
 }
 .ef-card-progress li {
   display: flex;
-  align-items: center;
-  gap: var(--pf-space-2);
+  flex-direction: column;
+  min-width: 0;
   font-size: var(--pf-fs-caption);
+  line-height: var(--pf-lh-ui);
   color: var(--pf-muted);
 }
-.ef-card-progress li > span:first-child { flex: none; width: 32px; }
 .ef-card-progress b {
-  flex: none;
-  margin-left: auto;
-  font-size: var(--pf-fs-caption);
+  font-size: var(--pf-fs-ui);
   color: var(--pf-ink);
-  font-weight: 400;
+  font-weight: 600;
 }
 .ef-card-progress b.is-done { color: var(--pf-success); }
 .ef-card-progress b.is-failed { color: var(--pf-danger); }
-.ef-card-bar {
-  flex: 1;
-  min-width: 24px;
-  height: 5px;
-  overflow: hidden;
-  background: var(--pf-fill-hover);
-  border-radius: 3px;
-}
-.ef-card-bar i {
-  display: block;
-  height: 100%;
-  background: var(--pf-accent);
-  border-radius: 3px;
-}
 .ef-card-next {
-  padding-top: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-3);
 }
+.ef-card-next > span { flex: none; font-size: var(--pf-fs-caption); color: var(--pf-muted); }
 .ef-card-next button {
   padding: 0 var(--pf-space-3);
   font-size: var(--pf-fs-caption);
@@ -3233,10 +3273,14 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   border-radius: var(--pf-radius);
   font-weight: 500;
   min-height: 28px;
-  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   border: 1px solid var(--pf-btn-border);
   box-shadow: var(--pf-elev-0);
 }
+.ef-card-next button .ef-ico { width: 14px; height: 14px; }
 @media (hover: hover) {
   .ef-card-next button:hover {
     background: var(--pf-hover-quiet);
@@ -7295,17 +7339,16 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 .ef-gate-content { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pf-space-1); }
 .ef-hover-layer[data-moving] .ef-gate-content { animation: pf-swap-in 200ms var(--pf-ease-direct); }
 @keyframes pf-swap-in { from { opacity: 0; } }
-/* 著录缓存状态行：缓存说明 + 本会话查询时间 + 跳过缓存重查。 */
-.ef-biblio-cache {
-  margin-top: var(--pf-space-2);
-  padding-top: 0;
-}
-.ef-biblio-cache p {
-  margin: 0 0 var(--pf-space-2);
+/* 查询文献库：按钮和上次查询时间一行，通知与补救表单接在下面。 */
+.ef-biblio-lookup { margin-top: var(--pf-space-3); }
+.ef-biblio-lookup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-space-1) var(--pf-space-3);
   font-size: var(--pf-fs-caption);
   color: var(--pf-muted);
 }
-.ef-biblio-cache-why { color: var(--pf-ink); }
 /* 未配置 AI 的一步式引导卡。 */
 .ef-ai-onboard {
   padding: 0;
