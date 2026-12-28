@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { attachScrollTracks, easeLength, groupMarks, syncWideBlocks, thumbLength } from "./scrollTrack";
+import { attachScrollTracks, easeLength, groupMarks, hiddenEdges, syncWideBlocks, thumbLength } from "./scrollTrack";
 
 describe("thumbLength", () => {
   it("内容只比视口高一点时封顶在轨道的 40%", () => {
@@ -21,6 +21,18 @@ describe("easeLength", () => {
     for (let i = 0; i < 60; i += 1) length = easeLength(length, 60, 1 / 60);
     expect(length).toBe(60);
     expect(easeLength(200, 60, 1 / 60)).toBeCloseTo(200 - 140 * (1 - Math.exp(-14 / 60)));
+  });
+});
+
+describe("hiddenEdges", () => {
+  it("开头只剩下面，中间两边都有，末尾只剩上面", () => {
+    expect(hiddenEdges(0, 500)).toEqual([false, true]);
+    expect(hiddenEdges(200, 500)).toEqual([true, true]);
+    expect(hiddenEdges(499.5, 500)).toEqual([true, false]);
+  });
+  it("不溢出时两边都没有", () => {
+    expect(hiddenEdges(0, 0)).toEqual([false, false]);
+    expect(hiddenEdges(0, 1)).toEqual([false, false]);
   });
 });
 
