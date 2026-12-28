@@ -341,19 +341,20 @@ export function Switch({
   onChange,
   disabled = false,
   note,
-  title,
+  tip,
 }: {
   label: string;
   checked: boolean;
   onChange: (on: boolean) => void;
   disabled?: boolean;
   note?: ReactNode;
-  title?: string;
+  /** 悬停标签。 */
+  tip?: string;
 }) {
   const id = useId();
   return (
     <span className="ef-switch-row">
-      <label className="ef-switch" title={title}>
+      <label className="ef-switch" data-tip={tip}>
         <input
           type="checkbox"
           role="switch"
@@ -396,9 +397,9 @@ interface ChoiceProps<T extends string> {
 export function Segmented<T extends string>({ label, value, options, onChange, disabled = false, className = "" }: ChoiceProps<T>) {
   const name = useId();
   return (
-    <div className={`ef-seg ${className}`.trim()} role="radiogroup" aria-label={label}>
+    <div className={`ef-seg ${className}`.trim()} data-tip-group role="radiogroup" aria-label={label}>
       {options.map((item) => (
-        <label key={item.value} className="ef-seg-item" title={item.hint}>
+        <label key={item.value} className="ef-seg-item" data-tip={item.hint}>
           <input
             type="radio"
             name={name}
@@ -631,7 +632,6 @@ function SourceBadgeDetails({ label, detail }: { label: string; detail: SourceBa
         type="button"
         className="ef-source-badge ef-source-badge-btn"
         aria-expanded={open}
-        title={`${detail.fieldLabel}来源详情`}
         onClick={() => setOpen((value) => !value)}
       >
         {label}

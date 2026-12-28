@@ -46,6 +46,7 @@ function replayTip(): void {
   tipCopy = lastTip.el.cloneNode(true) as HTMLElement;
   tipCopy.classList.remove("pf-leaving");
   tipCopy.removeAttribute("style");
+  tipCopy.hidden = false;
   tipCopy.inert = false;
   lastTip.parent.append(tipCopy);
   lastTip.play(tipCopy);

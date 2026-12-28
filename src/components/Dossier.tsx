@@ -86,7 +86,6 @@ import {
   menuDownLeft,
   splitMotion,
   stageMotion,
-  tipMotion,
   toolbarMotion,
   useOverlayToggle,
   useRoomResize,
@@ -97,6 +96,7 @@ import { afterPress } from "../lib/press";
 import { useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { announce } from "./Announcer";
+import { GateButton, GateGroup } from "./GateCard";
 import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
 import { Bone, ContextSkeleton, PaperPageSkeleton } from "./Skeleton";
@@ -435,7 +435,7 @@ function NoteEditor({
             className="ef-note-fold"
             aria-expanded={!collapsed}
             aria-label={collapsed ? `展开${label.zh}` : `折叠${label.zh}`}
-            title={collapsed ? `展开${label.zh}` : `折叠${label.zh}`}
+            data-tip={collapsed ? `展开${label.zh}` : `折叠${label.zh}`}
             onClick={onToggleCollapsed}
           >
             <Icon name="down" />
@@ -466,11 +466,11 @@ function NoteEditor({
             编辑
           </button>
         ) : null}
-        <span className="ef-note-move">
+        <span className="ef-note-move" data-tip-group>
           <button
             type="button"
             aria-label={`上移${label.zh}`}
-            title={`上移${label.zh}`}
+            data-tip={`上移${label.zh}`}
             disabled={!canMoveUp}
             onClick={() => onMove("up")}
           >
@@ -479,7 +479,7 @@ function NoteEditor({
           <button
             type="button"
             aria-label={`下移${label.zh}`}
-            title={`下移${label.zh}`}
+            data-tip={`下移${label.zh}`}
             disabled={!canMoveDown}
             onClick={() => onMove("down")}
           >
@@ -511,12 +511,11 @@ function NoteEditor({
             <span
               className={failed && !showSaving ? "ef-edit-hint is-error" : "ef-edit-hint"}
               role={needsPick || failed ? "alert" : undefined}
-              title={failed ?? undefined}
             >
               {showSaving
                 ? "保存中"
                 : failed
-                  ? "没有保存，输入已保留。"
+                  ? `没有保存，输入已保留。原因：${failed}`
                   : needsPick && !fulltextPick
                     ? "先在解析全文中选中要引用的段落，再点「引用解析全文」。"
                     : "编辑中 · 尚未保存"}
@@ -532,7 +531,7 @@ function NoteEditor({
             <Button
               type="button"
               size="sm"
-              title="放弃这次未保存的修改，恢复原内容"
+              data-tip="放弃这次未保存的修改，恢复原内容"
               onMouseDown={(e) => e.preventDefault()}
               onClick={cancel}
               disabled={saving}
@@ -848,14 +847,14 @@ function FulltextDoc({
           <button
             type="button"
             aria-label="收起质量提示"
-            title="收起（这版全文不再提示）"
+            data-tip="收起（这版全文不再提示）"
             onClick={dismissQuality}
           >
             <Icon name="close" />
           </button>
         </div>
       ) : null}
-      <div className="ef-ft-search" role="search">
+      <div className="ef-ft-search" data-tip-group role="search">
         <Icon name="search" />
         <input
           type="search"
@@ -881,7 +880,7 @@ function FulltextDoc({
           <button
             type="button"
             aria-label="上一处命中"
-            title="上一处命中"
+            data-tip="上一处命中"
             disabled={!hitCount}
             onClick={() => searchNext(-1)}
           >
@@ -890,7 +889,7 @@ function FulltextDoc({
           <button
             type="button"
             aria-label="下一处命中"
-            title="下一处命中"
+            data-tip="下一处命中"
             disabled={!hitCount}
             onClick={() => searchNext(1)}
           >
@@ -1020,7 +1019,7 @@ function ContextBlock({
           className="ef-context-fold"
           aria-expanded={!folded}
           aria-label={folded ? `展开${title}` : `折叠${title}`}
-          title={folded ? `展开${title}` : `折叠${title}`}
+          data-tip={folded ? `展开${title}` : `折叠${title}`}
           onClick={() => setContextFolded(id, !folded)}
         >
           <Icon name="down" />
@@ -1147,10 +1146,7 @@ function LookupRetryForm({
   );
 }
 
-/**
- * AI 动作的置灰原因浮层：按钮灰着时点击/悬停都能看到原因（未配置 Key / 有作业进行中），
- * 未配置时浮层内直接给「去设置」入口，不再让新手卡在灰按钮前。
- */
+/** 依赖 AI 的动作：没有配置服务或已有作业时变灰，原因和下一步在共用的卡片里（GateCard）。 */
 function AiGateButton({
   gated,
   reason,
@@ -1165,7 +1161,6 @@ function AiGateButton({
   action: () => void;
   children: ReactNode;
 }) {
-  const [showTip, setShowTip] = useState(false);
   if (!gated) {
     return (
       <Button type="button" onClick={action}>
@@ -1173,37 +1168,10 @@ function AiGateButton({
       </Button>
     );
   }
-  return (
-    <span
-      className="ef-ai-gate"
-      onMouseEnter={() => setShowTip(true)}
-      onMouseLeave={() => setShowTip(false)}
-    >
-      <button
-        type="button"
-        className="ef-btn ef-btn-secondary is-gated"
-        aria-disabled="true"
-        onClick={() => setShowTip(true)}
-      >
-        {children}
-      </button>
-      {showTip ? (
-        <span ref={tipMotion} className="ef-source-pop ef-ai-gate-pop" role="tooltip">
-          <span>{reason}</span>
-          {showConfigure ? (
-            <Button type="button" size="sm" variant="link" onClick={() => void useField.getState().setMode("system")}>
-              去设置
-              <Icon name="right" />
-            </Button>
-          ) : (
-            <Button type="button" size="sm" variant="link" onClick={() => useField.getState().setJobsOpen(true)}>
-              查看作业面板
-            </Button>
-          )}
-        </span>
-      ) : null}
-    </span>
-  );
+  const link = showConfigure
+    ? { label: "去设置", arrow: true, run: () => void useField.getState().setMode("system") }
+    : { label: "查看作业面板", run: () => useField.getState().setJobsOpen(true) };
+  return <GateButton content={{ reason, link }}>{children}</GateButton>;
 }
 
 /**
@@ -1425,7 +1393,7 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
             </label>
           </div>
           {paper.parsedMarkdown.trim() ? (
-            <label className="ef-draft-fulltext" title="关闭后草稿只依据摘要与题录，不读解析全文">
+            <label className="ef-draft-fulltext" data-tip="关闭后草稿只依据摘要与题录，不读解析全文">
               <input
                 type="checkbox"
                 checked={includeFulltext}
@@ -1435,12 +1403,12 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
               参考解析全文
             </label>
           ) : null}
-          <div className="ef-draft-actions">
+          <div className="ef-draft-actions" data-tip-group>
             <Button
               type="button"
               size="sm"
               disabled={!NOTE_DISPLAY_ORDER.some((kind) => !(paper.notes[kind]?.content ?? "").trim())}
-              title="只起草当前为空的块（空块被填不覆盖任何手写内容）"
+              data-tip="只起草当前为空的块（空块被填不覆盖任何手写内容）"
               onClick={() => start(true)}
             >
               只补空白块
@@ -1491,7 +1459,6 @@ function SectionMenu({ headings, onJump }: { headings: Array<{ id: string; numbe
         size="sm"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="按小节跳转"
         onClick={() => (open ? setOpen(false) : show())}
       >
         小节
@@ -1789,7 +1756,7 @@ function ContextPanel({
                   type="button"
                   className="ef-id-copy"
                   aria-label="复制 arXiv 编号"
-                  title="复制 arXiv 编号"
+                  data-tip="复制 arXiv 编号"
                   onClick={() => void copyIdentifier(arxivId, "arXiv 编号")}
                 >
                   <Icon name="copy" />
@@ -1868,7 +1835,7 @@ function ContextPanel({
                       type="button"
                       className="ef-id-copy"
                       aria-label="复制 DOI"
-                      title="复制 DOI"
+                      data-tip="复制 DOI"
                       onClick={() => void copyIdentifier(doi, "DOI")}
                     >
                       <Icon name="copy" />
@@ -1936,7 +1903,7 @@ function ContextPanel({
         </ContextBlock>
 
         <ContextBlock id="toc" title="本页目录">
-          <nav className="ef-toc" aria-label="本页目录">
+          <nav className="ef-toc" data-tip-group aria-label="本页目录">
             <a
               href="#abstract"
               className={activeSection === "abstract" ? "is-active" : ""}
@@ -1964,7 +1931,8 @@ function ContextPanel({
                     <a
                       href={`#${heading.id}`}
                       className={activeSection === heading.id ? "is-active" : ""}
-                      title={`跳到 §${heading.number} ${heading.text}`}
+                      data-tip={`跳到 §${heading.number} ${heading.text}`}
+                      data-tip-cut
                       onClick={(e) => {
                         e.preventDefault();
                         onJump(heading.id);
@@ -1977,7 +1945,7 @@ function ContextPanel({
                       type="button"
                       className="ef-toc-copy"
                       aria-label={`复制引用：§${heading.number} ${heading.text}`}
-                      title="复制「论文+小节」引用"
+                      data-tip="复制「论文+小节」引用"
                       onClick={() => void copySectionCitation(heading)}
                     >
                       <Icon name="copy" />
@@ -2008,13 +1976,13 @@ function ContextPanel({
         <section className="ef-context-block">
           <h2 className="ef-context-title">阅读外观</h2>
           <div className="ef-appearance">
-            <div className="ef-appearance-row" role="group" aria-label="正文字号">
+            <div className="ef-appearance-row" data-tip-group role="group" aria-label="正文字号">
               <span className="ef-appearance-label">字号</span>
               <button
                 type="button"
                 className="ef-appearance-step mono"
                 aria-label="减小正文字号"
-                title="减小正文字号"
+                data-tip="减小正文字号"
                 disabled={appearance.fontStep <= 0}
                 onClick={() => onChangeAppearance({ ...appearance, fontStep: Math.max(0, appearance.fontStep - 1) })}
               >
@@ -2027,7 +1995,7 @@ function ContextPanel({
                 type="button"
                 className="ef-appearance-step mono"
                 aria-label="增大正文字号"
-                title="增大正文字号"
+                data-tip="增大正文字号"
                 disabled={appearance.fontStep >= FONT_STEPS.length - 1}
                 onClick={() =>
                   onChangeAppearance({ ...appearance, fontStep: Math.min(FONT_STEPS.length - 1, appearance.fontStep + 1) })
@@ -2036,7 +2004,7 @@ function ContextPanel({
                 A+
               </button>
             </div>
-            <div className="ef-appearance-row">
+            <div className="ef-appearance-row" data-tip-group>
               <span className="ef-appearance-label" aria-hidden="true">行宽</span>
               <Segmented
                 label="正文行宽"
@@ -2060,13 +2028,14 @@ function ContextPanel({
 
         <ContextBlock id="ai" title="AI 助手" icon="spark" className="ef-ai-context">
           <AiChainPlan settings={settings} />
+          <GateGroup>
           <div className="ef-ai-buttons">
             <div className="ef-ai-action">
               <Button
                 type="button"
                 variant="secondary"
                 disabled={Boolean(active.length)}
-                title="只查文献库补著录（arXiv/DOI/年份/出处/摘要），不需要配置 AI Key；你手动改过的字段不会被覆盖"
+                data-tip="只查文献库补著录（arXiv/DOI/年份/出处/摘要），不需要配置 AI Key；你手动改过的字段不会被覆盖"
                 onClick={() => void runRefreshLinks(paper.id)}
               >
                 <Icon name="link" />
@@ -2096,7 +2065,7 @@ function ContextPanel({
             </AiGateButton>
             <Switch
               label="先预览再写入"
-              title="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
+              tip="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
               checked={previewFirst}
               onChange={(on) => {
                 setPreviewFirst(on);
@@ -2116,6 +2085,7 @@ function ContextPanel({
             {lookupOutcome?.paperId === paper.id && !lookupOutcome.found ? <LookupRetryForm paper={paper} rootSection={section} /> : null}
             <DraftNotesControls paper={paper} disabled={Boolean(active.length)} previewFirst={previewFirst} />
           </div>
+          </GateGroup>
           {active.map((job) => (
             <div ref={section} key={job.id} className="ef-job-row">
               <span>
@@ -2580,7 +2550,7 @@ export function ReadingStage({
         aria-busy={stageWaiting || undefined}
       >
         <PaperTurn key="turn" shown={stageSkeleton ? "skeleton" : stageWaiting ? "blank" : "empty"} paper={false} />
-        <div className="ef-toolbar">
+        <div className="ef-toolbar" data-tip-group>
           <Button
             type="button"
             variant="text"
@@ -2740,7 +2710,7 @@ export function ReadingStage({
           跳到笔记
         </a>
       </nav>
-      <div className="ef-toolbar">
+      <div className="ef-toolbar" data-tip-group>
         <Button
           type="button"
           variant="text"
@@ -2759,7 +2729,7 @@ export function ReadingStage({
             <button
               type="button"
               className="ef-crumb-domain"
-              title={`移动到其他领域（当前：${paper.domain.name}）`}
+              data-tip={`移动到其他领域（当前：${paper.domain.name}）`}
               aria-label={`移动到其他领域：${paper.domain.name}`}
               onClick={() => openDialog("move-paper", paper.id)}
             >
@@ -2781,7 +2751,6 @@ export function ReadingStage({
           type="button"
           variant="text"
           className="ef-context-toggle"
-          title="论文资料、链接与本页目录"
           onClick={onToggleContext}
         >
           <Icon name="inbox" />
@@ -2792,7 +2761,7 @@ export function ReadingStage({
             type="button"
             variant="text"
             className={`ef-split-btn${fulltextSplit ? " is-on" : ""}`}
-            title={fulltextSplit ? "收起解析全文面板，回到单栏" : "上半屏解析全文、下半屏摘要与笔记，边读全文边写笔记"}
+            data-tip={fulltextSplit ? "收起解析全文面板，回到单栏" : "上半屏解析全文、下半屏摘要与笔记，边读全文边写笔记"}
             onClick={() => setFulltextSplit((value) => !value)}
           >
             <Icon name="grid" />
@@ -2803,7 +2772,7 @@ export function ReadingStage({
           type="button"
           variant="text"
           className={`ef-focus-btn${focus ? " is-on" : ""}`}
-          title={focus ? "退出专注，恢复论文列表与资料栏" : "隐藏论文列表与资料栏，只留正文"}
+          data-tip={focus ? "退出专注，恢复论文列表与资料栏" : "隐藏论文列表与资料栏，只留正文"}
           onClick={onToggleFocus}
         >
           <Icon name="focus" />
@@ -2814,7 +2783,6 @@ export function ReadingStage({
             type="button"
             className="ef-pdf-action"
             variant="primary"
-            title="用系统默认阅读器打开本地 PDF"
             onClick={() => void openPaperPdf(paper)}
           >
             <Icon name="file" />
@@ -2825,7 +2793,6 @@ export function ReadingStage({
             type="button"
             className="ef-pdf-action"
             variant="primary"
-            title="在浏览器中打开在线 PDF"
             onClick={() => void openExternal(arxivPdfUrl(paper.arxivId) ?? paper.pdfUrl)}
           >
             <Icon name="external" />
@@ -2835,7 +2802,7 @@ export function ReadingStage({
           <Button
             type="button"
             className="ef-pdf-action"
-            title="这篇论文还没有 PDF，可在论文信息中选择本地文件或填写公开链接"
+            data-tip="这篇论文还没有 PDF，可在论文信息中选择本地文件或填写公开链接"
             onClick={() => openDialog("edit-paper", paper.id)}
           >
             <Icon name="file" />
@@ -2848,7 +2815,7 @@ export function ReadingStage({
             variant="text"
             className="ef-icon-btn ef-more-btn"
             aria-label="更多操作"
-            title="更多操作"
+            data-tip="更多操作"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls="action-menu"
@@ -2987,7 +2954,7 @@ export function ReadingStage({
                   type="button"
                   size="sm"
                   className="ef-save-all"
-                  title="保存这篇论文当前全部未保存的笔记草稿"
+                  data-tip="保存这篇论文当前全部未保存的笔记草稿"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void saveAllNoteDrafts(paper.id)}
                 >
@@ -3003,7 +2970,7 @@ export function ReadingStage({
                     ? "五块笔记已写满"
                     : `本篇已完成 ${notesWritten} / ${NOTE_DISPLAY_ORDER.length} 块笔记，跳到下一块空笔记`
                 }
-                title={notesFull ? "五块笔记已写满" : "跳到下一块空笔记"}
+                data-tip={notesFull ? "五块笔记已写满" : "跳到下一块空笔记"}
                 onClick={() => {
                   if (nextEmptyNote) startEdit(nextEmptyNote);
                   else jump(`note-${noteLayout.order[0]}`);
@@ -3086,7 +3053,7 @@ export function ReadingStage({
             {pagerIndex < 0 ? "—" : `${pagerIndex + 1} / ${pagerTotal}`}
           </span>
           {paper.readingStatus === "read" ? (
-            <Button type="button" variant="text" size="sm" className="ef-focus-pager-read" disabled title="这篇论文已标记为已读">
+            <Button type="button" variant="text" size="sm" className="ef-focus-pager-read" disabled>
               <Icon name="check" />
               已读
             </Button>

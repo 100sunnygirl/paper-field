@@ -75,13 +75,13 @@ describe("单篇：马上变，失败退回", () => {
     expect(listed(first)?.readingStatus).toBe("unread");
     expect(field().paper?.readingStatus).toBe("unread");
     expect(field().stats.read).toBe(0);
-    expect(screen.getByText("没有保存")).toHaveAttribute("title", "磁盘已满");
+    expect(screen.getByText("没有保存：磁盘已满")).toBeInTheDocument();
     expect(getToasts().filter((item) => item.tone === "error")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(getToasts().filter((item) => item.tone === "error")).toHaveLength(0);
     await waitFor(async () => expect((await repo.getPaper(first))?.readingStatus).toBe("read"));
     expect(listed(first)?.readingStatus).toBe("read");
-    await waitFor(() => expect(screen.queryByText("没有保存")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/没有保存/)).toBeNull());
   });
 
   it("移动失败：回到原领域和原来那篇，通知里可以重试", async () => {

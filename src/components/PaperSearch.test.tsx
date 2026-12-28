@@ -81,7 +81,7 @@ describe("PaperSearch · 列表栏搜索框", () => {
     useField.setState({ mode: "field" });
     render(<PaperSearch />);
     const input = screen.getByPlaceholderText("搜索论文");
-    expect(input).toHaveAttribute("title", expect.stringContaining("tag:"));
+    expect(input).toHaveAttribute("data-tip", expect.stringContaining("tag:"));
   });
 
   it("有搜索词时显示清空按钮，点击清空 store.search", async () => {

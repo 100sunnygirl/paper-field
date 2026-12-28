@@ -325,7 +325,8 @@ export function PaperDialog() {
               <button
                 type="button"
                 className="ef-import-dup-link"
-                title={`打开库里那篇：「${item.duplicatePaper.title}」（${item.duplicatePaper.domainName}）`}
+                data-tip={`打开库里那篇：「${item.duplicatePaper.title}」（${item.duplicatePaper.domainName}）`}
+                data-tip-cut
                 onClick={() => openDuplicatePaper(item.duplicatePaper!)}
               >
                 已在库中 · {item.duplicatePaper.title}（{item.duplicatePaper.domainName}）
@@ -343,7 +344,7 @@ export function PaperDialog() {
                 size="sm"
                 variant="text"
                 disabled={busy || attachBusy}
-                title={`把这个 PDF 补充到「${candidate.title}」，不另建新条目`}
+                data-tip={`把这个 PDF 补充到「${candidate.title}」，不另建新条目`}
                 onClick={() => void attachCandidate(item)}
               >
                 补充到已有条目
@@ -524,7 +525,7 @@ export function PaperDialog() {
               ? groupEntries.map(([dir, groupItems]) => (
                   <Fragment key={dir}>
                     <li className="ef-import-group">
-                      <span className="ef-import-group-dir mono" title={dir}>
+                      <span className="ef-import-group-dir mono" data-tip={dir}>
                         {dir.split(/[/\\]/).filter(Boolean).slice(-1)[0] || dir}
                       </span>
                       <label className="ef-import-bulk-domain">
@@ -958,7 +959,6 @@ export function DomainDialog() {
                 type="button"
                 size="sm"
                 disabled={!deletionStats?.papers}
-                title={deletionStats?.papers ? "把当前领域的论文导出为 Markdown（删除前留一份）" : "这个领域没有论文可导出"}
                 onClick={() => void exportPapers({ scope: "current", format: "folders", include: { notes: true, abstract: true, parsedText: false } })}
               >
                 先导出为 Markdown 再删除
@@ -966,6 +966,7 @@ export function DomainDialog() {
               <Button type="button" size="sm" disabled={(domains.length ?? 0) < 2} onClick={() => setMigrateMode(true)}>
                 迁移到其他领域后删除…
               </Button>
+              {deletionStats && !deletionStats.papers ? <small>这个领域没有论文可导出。</small> : null}
             </div>
           ) : (
             <div className="ef-domain-delete-migrate">
@@ -995,13 +996,13 @@ export function DomainDialog() {
             />
           </Field>
           {!editing ? (
-            <div className="ef-domain-templates" role="group" aria-label="示例模板">
+            <div className="ef-domain-templates" data-tip-group role="group" aria-label="示例模板">
               <span className="ef-domain-templates-label">模板</span>
               {DOMAIN_TEMPLATES.map((template) => (
                 <button
                   key={template.id}
                   type="button"
-                  title={template.summary}
+                  data-tip={template.summary}
                   onClick={() => {
                     setName(template.name);
                     setSummary(template.summary);
@@ -1027,7 +1028,7 @@ export function DomainDialog() {
           </Field>
           <div className="ef-field">
             <span>强调色</span>
-            <div className="ef-domain-swatches" role="radiogroup" aria-label="领域强调色" onKeyDown={onSwatchKeyDown}>
+            <div className="ef-domain-swatches" data-tip-group role="radiogroup" aria-label="领域强调色" onKeyDown={onSwatchKeyDown}>
               <button
                 type="button"
                 role="radio"
@@ -1047,7 +1048,7 @@ export function DomainDialog() {
                   aria-checked={accent === item.id}
                   tabIndex={accent === item.id ? 0 : -1}
                   aria-label={item.label}
-                  title={item.label}
+                  data-tip={item.label}
                   className={accent === item.id ? "is-on" : ""}
                   style={{ background: `var(--pf-accent-${item.id})` }}
                   onClick={() => setAccent(item.id)}
@@ -1369,8 +1370,8 @@ export function DomainPickerDialog() {
             label="移动后的去向"
             value={follow ? "follow" : "stay"}
             options={[
-              { value: "follow", label: "跟随到目标领域", hint: "移动完成后直接进入目标领域，打开这篇论文" },
-              { value: "stay", label: "留在当前领域", hint: "移动完成后留在当前领域继续阅读原列表" },
+              { value: "follow", label: "跟随到目标领域" },
+              { value: "stay", label: "留在当前领域" },
             ]}
             onChange={(next) => chooseFollow(next === "follow")}
           />
@@ -1729,7 +1730,7 @@ export function TagCheckedPapersDialog() {
                 <button
                   type="button"
                   aria-label={`移除标签 ${item.tag}`}
-                  title={`从 ${item.count} 篇论文移除标签「${item.tag}」`}
+                  data-tip={`从 ${item.count} 篇论文移除标签「${item.tag}」`}
                   disabled={busy}
                   onClick={() => void remove(item.tag)}
                 >
@@ -1839,7 +1840,6 @@ export function CompareNotesDialog() {
                     <button
                       type="button"
                       className="ef-compare-title"
-                      title="打开这篇论文"
                       onClick={() => void jumpTo(paper, null)}
                     >
                       {paper.titleZh || paper.title}
@@ -1859,7 +1859,6 @@ export function CompareNotesDialog() {
                           <button
                             type="button"
                             className="ef-compare-cell"
-                            title={`回到${NOTE_LABELS[kind].zh}`}
                             aria-label={`回到「${paper.titleZh || paper.title}」的${NOTE_LABELS[kind].zh}`}
                             onClick={() => void jumpTo(paper, kind)}
                           >
@@ -2771,7 +2770,7 @@ function MetaEditor({
         </Field>
       </div>
       <Field label="本地 PDF" group>
-        <input value={paper.pdfPath ?? "尚未关联本地 PDF"} readOnly title={paper.pdfPath ?? undefined} />
+        <input value={paper.pdfPath ?? "尚未关联本地 PDF"} readOnly data-tip={paper.pdfPath ?? undefined} data-tip-cut />
       </Field>
       {isTauri() && onAttachPdf ? (
         <div className="ef-pdf-attach">
@@ -3028,14 +3027,14 @@ function CrewEditor({
             />{" "}
             通讯作者
           </label>
-          <span className="ef-crew-row-tools">
+          <span className="ef-crew-row-tools" data-tip-group>
             <Button
               type="button"
               size="sm"
               variant="text"
               className="ef-icon-btn"
               aria-label={`上移作者 ${index + 1}`}
-              title={`上移作者 ${index + 1}`}
+              data-tip={`上移作者 ${index + 1}`}
               disabled={index === 0}
               onClick={() => moveAuthor(index, -1)}
             >
@@ -3047,7 +3046,7 @@ function CrewEditor({
               variant="text"
               className="ef-icon-btn"
               aria-label={`下移作者 ${index + 1}`}
-              title={`下移作者 ${index + 1}`}
+              data-tip={`下移作者 ${index + 1}`}
               disabled={index === draft.length - 1}
               onClick={() => moveAuthor(index, 1)}
             >
@@ -3059,7 +3058,7 @@ function CrewEditor({
               variant="text"
               className="ef-icon-btn"
               aria-label={`删除作者 ${index + 1}`}
-              title={`删除作者 ${index + 1}`}
+              data-tip={`删除作者 ${index + 1}`}
               onClick={() => removeAuthor(index)}
             >
               <Icon name="trash" />
