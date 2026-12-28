@@ -38,6 +38,7 @@ const ICONS = {
       <path d="m16 16 5 5" />
     </>
   ),
+  sidebar: <path d="M3 4h18v16H3zM9 4v16" />,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   down: <path d="m6 9 6 6 6-6" />,

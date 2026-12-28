@@ -425,6 +425,43 @@ async function interruptedMotion(page) {
   if (gap > 40) throw new Error(`编辑中的笔记没有滚到顶部，差 ${Math.round(gap)}px`);
 }
 
+/** 左侧导航栏：点领域直接切换，拖宽、收起、专注阅读，重开后记得宽度和开合。 */
+async function sidebar(page, capture) {
+  await openWorkstation(page);
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const width = () => nav.evaluate((el) => el.offsetWidth);
+  const expectWidth = async (want, when) => {
+    const got = await width();
+    if (got !== want) throw new Error(`${when}：导航栏宽 ${got}px，应为 ${want}px`);
+  };
+  await clickMode(page, "归档");
+  await nav.getByRole("button", { name: "指令对齐", exact: true }).click();
+  await page.getByRole("button", { name: /切换研究领域：指令对齐/ }).waitFor();
+  await paperList(page).getByRole("button", { name: new RegExp(INSTRUCT_TITLE) }).waitFor();
+  await capture("domain-switched");
+
+  const edge = page.getByRole("separator", { name: "侧边栏宽度" });
+  const box = await edge.boundingBox();
+  const x = box.x + box.width / 2;
+  const before = await width();
+  await page.mouse.move(x, 500);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, 500, { steps: 4 });
+  await page.mouse.up();
+  await expectWidth(before + 40, "拖动边线后");
+
+  await page.getByRole("button", { name: "专注阅读" }).click();
+  await nav.getByRole("list", { name: "研究领域" }).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "退出专注" }).click();
+  await expectWidth(before + 40, "退出专注后");
+
+  await nav.getByRole("button", { name: "收起侧边栏" }).click();
+  await expectWidth(72, "收起后");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await nav.getByRole("button", { name: "展开侧边栏" }).click();
+  await expectWidth(before + 40, "重开并展开后");
+}
+
 export const journeys = [
   {
     name: "reading-shell",
@@ -432,6 +469,13 @@ export const journeys = [
     proves: "四个模式可切换，状态栏计数正确，归档只列已读论文",
     sources: ["src/App.tsx", "src/components/Shell.tsx", "src/components/FieldView.tsx", "src/lib/seed.ts"],
     run: readingShell,
+  },
+  {
+    name: "sidebar",
+    entry: "主导航 → 领域列表、右边线、收起按钮",
+    proves: "点领域直接切换，拖宽与收起生效，重开后保持",
+    sources: ["src/components/Shell.tsx", "src/lib/sidebarPrefs.ts", "src/App.tsx"],
+    run: sidebar,
   },
   {
     name: "paper-list-and-notes",
