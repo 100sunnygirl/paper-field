@@ -10,7 +10,7 @@ import { useDelayedFlag } from "./useDelayedFlag";
 import { Icon, LoadError, Segmented, type Choice } from "./ui";
 
 const SEARCH_SCOPES: ReadonlyArray<Choice<"domain" | "all">> = [
-  { value: "domain", label: "当前领域", hint: "只过滤下方当前领域的论文列表" },
+  { value: "domain", label: "当前领域" },
   { value: "all", label: "全部领域", hint: "同时在全部领域检索，结果列在下拉里，点选跳转" },
 ];
 
@@ -119,7 +119,7 @@ export function PaperSearch() {
             }
           }}
           placeholder="搜索论文"
-          title="按标题、作者、标签或 DOI 搜索；支持 tag:/domain:/year: 前缀（如 tag:rlhf year:2024）；范围可切换当前领域 / 全部领域"
+          data-tip="按标题、作者、标签或 DOI 搜索；支持 tag:/domain:/year: 前缀（如 tag:rlhf year:2024）；范围可切换当前领域 / 全部领域"
           aria-label="搜索论文"
         />
         {/* 快捷键提示与清空按钮共用一格：输入框宽度不变。 */}
@@ -130,7 +130,7 @@ export function PaperSearch() {
               type="button"
               className="ef-search-clear"
               aria-label="清空搜索"
-              title="清空搜索"
+              data-tip="清空搜索"
               onClick={() => void setSearch("")}
             >
               <Icon name="close" />

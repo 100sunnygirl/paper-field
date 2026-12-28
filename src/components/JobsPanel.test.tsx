@@ -528,8 +528,7 @@ describe("JobsPanel", () => {
     const section = screen.getByRole("region", { name: "本机批次记录" });
     expect(within(section).getByText(/2 篇 · 成功 1 · 失败 1/)).toBeInTheDocument();
     expect(within(section).getByText("已完成")).toBeInTheDocument();
-    expect(within(section).getByText("应用退出中断")).toBeInTheDocument();
-    expect(within(section).getByTitle("远端任务可能仍在解析")).toBeInTheDocument();
+    expect(within(section).getByText("应用退出中断（远端任务可能仍在解析）")).toBeInTheDocument();
 
     // 导出走浏览器下载路径（jsdom 提供 createObjectURL）：给成功提示与文件名。
     fireEvent.click(within(section).getByRole("button", { name: "导出本机记录" }));

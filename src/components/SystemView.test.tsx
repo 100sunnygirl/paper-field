@@ -1486,12 +1486,12 @@ describe("SystemView · 浏览器预览的桌面专属能力标注", () => {
     localStorage.clear();
   });
 
-  it("备份 / 恢复按钮禁用，悬停说明原因", () => {
+  it("备份 / 恢复按钮禁用，旁边写明原因", () => {
     render(<SystemView />);
     const block = screen.getByRole("heading", { level: 3, name: "备份与恢复" }).closest("article") as HTMLElement;
     expect(within(block).getByRole("button", { name: "备份" })).toBeDisabled();
     expect(within(block).getByRole("button", { name: "恢复" })).toBeDisabled();
-    expect(within(block).getByRole("button", { name: "备份" })).toHaveAttribute("title", "浏览器预览不能备份 / 恢复");
+    expect(within(block).getByText("浏览器预览不能备份 / 恢复")).toBeInTheDocument();
   });
 });
 
@@ -1500,10 +1500,10 @@ describe("SystemView · 文献库", () => {
     useField.setState(useField.getInitialState(), true);
   });
 
-  it("默认匿名，悬停说明标题会发给文献服务，并链到申请页", () => {
+  it("默认匿名，写明标题会发给文献服务，并链到申请页", () => {
     render(<SystemView />);
     expect(screen.getByRole("heading", { name: "文献库" })).toBeInTheDocument();
-    expect(screen.getByTitle(/论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。/)).toBeInTheDocument();
+    expect(screen.getByText(/论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。/)).toBeInTheDocument();
     expect(screen.getAllByText("匿名").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByRole("button", { name: "openalex.org/settings/api" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "semanticscholar.org/product/api" })).toBeInTheDocument();

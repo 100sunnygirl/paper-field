@@ -85,7 +85,6 @@ export function PremigrateList({
                   type="button"
                   size="sm"
                   disabled={busy || !compatible}
-                  title={!compatible ? "该快照版本高于当前应用支持范围，请先升级应用" : undefined}
                   aria-label={`回滚到 ${item.name}`}
                   onClick={run(async () => {
                     await restorePremigrateBackup(item);
