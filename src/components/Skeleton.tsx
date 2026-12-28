@@ -40,7 +40,7 @@ export function PaperListSkeleton({ shown, rows = 16 }: { shown: boolean; rows?:
   );
 }
 
-/** 阅读区的占位：标题、作者与摘要；区段标题是固定文字，直接显示。 */
+/** 阅读区的占位：标题、作者、摘要与五块笔记；区段标题是固定文字，直接显示。 */
 export function PaperPageSkeleton() {
   return (
     <article className="ef-document" aria-hidden="true">
@@ -63,7 +63,41 @@ export function PaperPageSkeleton() {
           <Bone width="64%" />
         </p>
       </section>
+      <div className="ef-notes-heading">
+        <h2 className="ef-section-label">
+          <span>阅读笔记</span>
+        </h2>
+      </div>
+      {ROW_WIDTHS.slice(0, 5).map(([first, second], index) => (
+        <div key={index} className="ef-note">
+          <div className="ef-note-head">
+            <h3>
+              <Bone width="2em" />
+            </h3>
+          </div>
+          <p className="ef-note-text">
+            <Bone width={first} />
+            <Bone width={second} />
+          </p>
+        </div>
+      ))}
     </article>
+  );
+}
+
+/** 资料栏的占位：几个区块，各一行标题和两三行内容。 */
+export function ContextSkeleton() {
+  return (
+    <div className="ef-context-view" aria-hidden="true">
+      {[3, 2, 3, 2].map((rows, block) => (
+        <section key={block} className="ef-context-block">
+          <h2 className="ef-context-title">
+            <Bone width="64px" />
+          </h2>
+          <LineSkeleton rows={rows} shown />
+        </section>
+      ))}
+    </div>
   );
 }
 

@@ -82,6 +82,7 @@ import {
   chipMotion,
   pagerMotion,
   paperMotion,
+  PaperTurn,
   menuDownLeft,
   splitMotion,
   stageMotion,
@@ -98,7 +99,7 @@ import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { announce } from "./Announcer";
 import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
-import { PaperPageSkeleton } from "./Skeleton";
+import { Bone, ContextSkeleton, PaperPageSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
 import {
   Button,
@@ -2143,6 +2144,9 @@ function ContextPanel({
 
 const ACTION_MENU_MOTION = menuEntrance("down", "right");
 
+/** 换论文时旧内容最多多留这么久：再短会让几毫秒的读取多渲染一次空白。 */
+const TURN_WAIT_MS = 80;
+
 export function ReadingStage({
   focus,
   onToggleFocus,
@@ -2176,8 +2180,14 @@ export function ReadingStage({
   const pendingView = useField((s) => s.pendingView);
   const viewError = useField((s) => s.viewError);
   // 正文还没到：先占位。「从第一篇论文开始」只在确认这个领域真的没有论文时出现。
-  const stagePending = !paper && pendingView !== null && pendingView !== "query";
+  // 换论文：本机读取通常几毫秒就到，直接换；超过 TURN_WAIT_MS 就先抹去旧的，再慢才放骨架。
+  const turnPending = useField(
+    (s) => Boolean(s.paper) && s.pendingPaperId !== null && s.pendingPaperId === s.selectedPaperId && s.pendingPaperId !== s.paper!.id,
+  );
+  const turnSlow = useDelayedFlag(turnPending, TURN_WAIT_MS, 0);
+  const stagePending = turnPending || (!paper && pendingView !== null && pendingView !== "query");
   const stageSkeleton = useDelayedFlag(stagePending);
+  const stageBlank = stageSkeleton || (turnSlow && turnPending);
   const stageWaiting = stagePending || stageSkeleton;
   const [menuOpen, setMenuOpen] = useState(false);
   const actionMenuRef = useRef<HTMLDivElement>(null);
@@ -2197,7 +2207,8 @@ export function ReadingStage({
   const [appearanceStore, setAppearanceStore] = useState<AppearanceStore>(() => loadAppearanceStore());
   // 全文并读（半高分屏）：上半屏解析全文、下半屏摘要与笔记，边读全文边写笔记。
   const [fulltextSplit, setFulltextSplit] = useState(false);
-  const paperId = paper?.id ?? null;
+  // 正文真正在页面上时才有值：滚动现场、目录高亮都要等它挂载。
+  const paperId = stageBlank ? null : (paper?.id ?? null);
   const parsedMarkdown = paper?.parsedMarkdown ?? "";
   const fulltextHeadings = useMemo(() => extractFulltextHeadings(parsedMarkdown), [parsedMarkdown]);
   const scrollRef = useRef<HTMLElement>(null);
@@ -2503,7 +2514,7 @@ export function ReadingStage({
       root.removeEventListener("scroll", onScroll);
       setScrolled(false);
     };
-  }, [paper?.id]);
+  }, [paperId]);
 
   function jump(id: string) {
     // 跳到解析全文的某一节：折叠着的时候先展开，锚点才可见可滚。
@@ -2556,7 +2567,7 @@ export function ReadingStage({
     }
   }
 
-  if (!paper || stageSkeleton) {
+  if (!paper || stageBlank) {
     const searching = mode === "field" && search.trim().length > 0;
     const emptyDomain = mode === "field" && !searching;
     return (
@@ -2568,6 +2579,7 @@ export function ReadingStage({
         aria-label={stageWaiting ? "论文" : undefined}
         aria-busy={stageWaiting || undefined}
       >
+        <PaperTurn key="turn" shown={stageSkeleton ? "skeleton" : stageWaiting ? "blank" : "empty"} paper={false} />
         <div className="ef-toolbar">
           <Button
             type="button"
@@ -2579,6 +2591,13 @@ export function ReadingStage({
             <Icon name="menu" />
             论文列表
           </Button>
+          {stageSkeleton ? (
+            <>
+              <Bone width="56px" />
+              <span className="ef-toolbar-spacer" />
+              <Bone width="184px" />
+            </>
+          ) : null}
         </div>
         <ScrollArea className="ef-read-scroll" rootClassName="ef-read-area">
           <div className="ef-reading-grid">
@@ -2620,7 +2639,7 @@ export function ReadingStage({
             )}
           </div>
         </ScrollArea>
-        {stageWaiting ? <div className="ef-context" /> : null}
+        {stageWaiting ? <div className="ef-context">{stageSkeleton ? <ContextSkeleton /> : null}</div> : null}
       </section>
     );
   }
@@ -2688,6 +2707,7 @@ export function ReadingStage({
       }}
       onDrop={onStageDrop}
     >
+      <PaperTurn key="turn" shown={paper.id} paper />
       {/* 拖入 PDF 的落点提示（桌面端 Tauri 拖放悬停时显示）。 */}
       {pdfDragOver ? (
         <div ref={veilMotion} className="ef-pdf-dropzone" role="status">
@@ -2883,7 +2903,7 @@ export function ReadingStage({
                 收起
               </Button>
             </header>
-            <ScrollArea className="ef-fulltext-panel-body">
+            <ScrollArea key={paper.id} className="ef-fulltext-panel-body">
               <FulltextDoc paper={paper} onPick={setFulltextPick} />
             </ScrollArea>
           </section>

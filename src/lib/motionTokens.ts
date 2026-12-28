@@ -77,6 +77,8 @@ export const MOTION = {
     duration: num("--pf-view-duration", 240, "ms", ["Duration", 100, 800, 10]),
     offset: num("--pf-view-offset", 8, "px", ["Offset", 0, 40, 1]),
     fade: num("--pf-view-fade", 160, "ms"),
+    /** 换论文时从左抹到右的时长。 */
+    wipe: num("--pf-view-wipe", 280, "ms", ["Paper wipe", 100, 800, 10]),
     speed: speed("view"),
   },
   /** 对话框背后的页面后退。 */

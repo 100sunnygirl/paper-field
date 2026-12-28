@@ -373,6 +373,8 @@ interface FieldState {
    * stage = 列表已有、论文还没到；query = 旧结果还在，新条件的结果未到。null = 眼前就是最新的。
    */
   pendingView: "boot" | "domain" | "stage" | "query" | null;
+  /** 正在读取的论文：舞台据此先抹去旧的，读得慢再放骨架。 */
+  pendingPaperId: string | null;
   /** 当前列表对应的条件；null = 还没读过。 */
   loadedView: { domainId: string | null; query: string } | null;
   /** 最近一次读取失败的原因：留在列表原位并给「重试」，下一次读取成功即清除。 */
@@ -1030,6 +1032,7 @@ export const useField = create<FieldState>((set, get) => ({
   pendingReadingUndos: [],
   restorePreview: { phase: "idle" },
   pendingView: null,
+  pendingPaperId: null,
   saveMarks: {},
   loadedView: null,
   viewError: null,
@@ -1541,11 +1544,21 @@ export const useField = create<FieldState>((set, get) => ({
   selectPaper: async (id) => {
     // 每次选择都换一个序号：慢的旧请求与在途的 refresh 都不能把选中改回去。
     const epoch = ++selectionEpoch;
-    set({ selectedPaperId: id, stageHold: null });
-    const loaded = id ? await repo.getPaper(id) : null;
+    set({ selectedPaperId: id, stageHold: null, pendingPaperId: id === get().paper?.id ? null : id });
+    let loaded: PaperDetail | null;
+    try {
+      loaded = id ? await repo.getPaper(id) : null;
+    } catch (err) {
+      // 没读到就回到还开着的那一篇：列表选中与正文保持一致，也不停在骨架上。
+      if (epoch === selectionEpoch) {
+        set({ selectedPaperId: get().paper?.id ?? null, pendingPaperId: null });
+        get().setFlash({ tone: "error", text: `没能打开这篇论文：${errText(err)}` });
+      }
+      throw err;
+    }
     if (epoch !== selectionEpoch) return;
     const paper = loaded ? withPending(loaded, get().domains) : null;
-    set({ selectedPaperId: id, paper, stageHold: null });
+    set({ selectedPaperId: id, paper, stageHold: null, pendingPaperId: null });
     if (paper && get().mode === "field") {
       set({ selectedDomainId: paper.domainId });
       rememberDomainSpotPartial(get(), { paperId: paper.id });

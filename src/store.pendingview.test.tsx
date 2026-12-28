@@ -133,3 +133,56 @@ describe("其他等待", () => {
     expect(texts).not.toContain("数据未改动");
   });
 });
+
+describe("换论文的等待", () => {
+  const detail = (id: string) =>
+    ({
+      ...row(id, "d-1"),
+      titleZh: "", abstract: "", authors: [], labs: [], parsedMarkdown: "", fieldSources: {}, fieldProviders: {},
+      notes: Object.fromEntries(
+        ["remarks", "summary", "highlights", "weaknesses", "implications"].map((kind) => [kind, { content: "", source: "manual" }]),
+      ),
+      domain: domains[0],
+    }) as never;
+
+  beforeEach(async () => {
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    vi.mocked(repo.getPaper).mockImplementation(async (id) => detail(id));
+    await useField.getState().selectPaper("a");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(repo.getPaper).mockReset().mockResolvedValue(null);
+  });
+
+  it("先撤下旧论文，慢了才放骨架，读到后换成新论文", async () => {
+    render(stage);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("a");
+    const wait = gate<never>();
+    vi.mocked(repo.getPaper).mockReturnValue(wait.promise);
+    let selecting!: Promise<void>;
+    act(() => void (selecting = useField.getState().selectPaper("b")));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull(), { interval: 10 });
+    expect(document.querySelector(".ef-bone")).toBeNull();
+    await waitFor(() => expect(document.querySelector(".ef-context .ef-bone")).not.toBeNull());
+    wait.open(detail("b"));
+    await act(async () => void (await selecting));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("b"));
+    expect(document.querySelector(".ef-bone")).toBeNull();
+  });
+
+  it("读得快时直接换，不经过空白", async () => {
+    render(stage);
+    await act(() => useField.getState().selectPaper("b"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("b");
+  });
+
+  it("读取失败时回到原来那篇，并说明原因", async () => {
+    render(stage);
+    vi.mocked(repo.getPaper).mockRejectedValueOnce(new Error("磁盘读取失败"));
+    await act(() => expect(useField.getState().selectPaper("b")).rejects.toThrow("磁盘读取失败"));
+    expect(useField.getState()).toMatchObject({ selectedPaperId: "a", pendingPaperId: null });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("a");
+    expect(getToasts().some((toast) => toast.text.includes("没能打开这篇论文"))).toBe(true);
+  });
+});
