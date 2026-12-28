@@ -1165,6 +1165,7 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
   it("Esc 只收起原因卡，焦点回到按钮，外层收不到这次按键", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     const outer = vi.fn();
     document.addEventListener("keydown", outer, true);
     const button = screen.getByRole("button", { name: /补全论文信息/ });

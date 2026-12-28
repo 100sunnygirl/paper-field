@@ -167,8 +167,9 @@ export function GateGroup({ children }: { children: ReactNode }) {
         <div
           ref={cardRef}
           className="ef-source-pop ef-gate-card"
-          role="dialog"
-          aria-label="为什么不能用"
+          // 收起时节点还在（等下次打开），但不能再算页面上的一个对话框。
+          role={open ? "dialog" : undefined}
+          aria-label={open ? "为什么不能用" : undefined}
           hidden={!open}
           onPointerEnter={(event) => {
             if (hovers(event)) intent.enterCard();
