@@ -297,14 +297,13 @@ export function ArchiveEmptyGuide() {
     intake.find((p) => p.readingStatus !== "read") ?? papers.find((p) => p.readingStatus !== "read") ?? null;
   return (
     <div className="ef-empty-guide">
-      <p className="no-results">还没有已读论文</p>
+      <p className="no-results">{first ? "还没有已读论文" : "还没有已读论文。库里没有可读的论文，先去入库导入。"}</p>
       <div className="ef-guide-actions">
         <Button
           type="button"
           size="sm"
           variant="primary"
           disabled={!first}
-          title={first ? "打开第一篇未读论文" : "库里还没有论文，可先去入库导入"}
           onClick={() => {
             if (!first) return;
             void (async () => {
@@ -343,7 +342,7 @@ export function ArchiveStatsCard({ items, onClose }: { items: PaperListItem[]; o
           type="button"
           className="ef-stats-close"
           aria-label="关闭阅读成果统计（不再显示）"
-          title="关闭阅读成果统计（不再显示）"
+          data-tip="关闭阅读成果统计（不再显示）"
           onClick={onClose}
         >
           <Icon name="close" />
@@ -590,7 +589,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
    * 直达后归档筛选保留在 store 里，切回归档即回到原筛选（列表滚动位置不保留）。
    */
   const archiveRowExtra = (paper: PaperListItem) => (
-    <div className="ef-row-extra">
+    <div className="ef-row-extra" data-tip-group>
       {hitLines[paper.id]?.notes ? (
         <p className="ef-row-hit">
           笔记命中 · {NOTE_LABELS[hitLines[paper.id]!.notes!.kind].zh}：{hitLines[paper.id]!.notes!.snippet}
@@ -602,7 +601,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       <button
         type="button"
         className={`ef-row-domain-badge mono${archiveView.domainId === paper.domainId ? " is-active" : ""}`}
-        title={`只看「${paper.domainName}」的已读论文（再点一次取消）`}
+        data-tip={`只看「${paper.domainName}」的已读论文（再点一次取消）`}
         aria-label={`只看领域 ${paper.domainName} 的已读论文`}
         aria-pressed={archiveView.domainId === paper.domainId}
         onClick={() =>
@@ -614,7 +613,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       <button
         type="button"
         className="ef-row-domain-open"
-        title={`进入「${paper.domainName}」现场阅读这篇论文`}
+        data-tip={`进入「${paper.domainName}」现场阅读这篇论文`}
         onClick={() => {
           void (async () => {
             await selectDomain(paper.domainId);
@@ -630,7 +629,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       <button
         type="button"
         className="ef-row-domain-open"
-        title="把这篇论文改回「在读」（首次标记已读的时间保留不变）"
+        data-tip="把这篇论文改回「在读」（首次标记已读的时间保留不变）"
         onClick={() => void setReadingStatus("reading", paper.id)}
       >
         重新在读
@@ -639,17 +638,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   );
   /** 入库行的组合状态标签：解析 + 补全两条流水线一眼可见。 */
   const intakeRowExtra = (paper: PaperListItem) => (
-    <div className="ef-row-extra">
+    <div className="ef-row-extra" data-tip-group>
       <span className="ef-row-combo">{intakeComboLabel(paper, jobs)}</span>
       {paper.mineruStatus === "error" ? (
         <>
-          <span className="ef-row-reason" title={paper.mineruError ?? undefined}>
+          <span className="ef-row-reason" data-tip={paper.mineruError ?? undefined}>
             原因 · {classifyParseError(paper.mineruError).label}：{parseErrorSummary(paper.mineruError)}
           </span>
           <button
             type="button"
             className="ef-row-domain-open"
-            title="重新提交这篇论文给 MinerU 解析"
             onClick={() => void retryMineru(paper.id)}
           >
             重试
@@ -657,7 +655,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <button
             type="button"
             className="ef-row-domain-open"
-            title="先放一放：折叠到「暂缓处理」区，不占主视野"
+            data-tip="先放一放：折叠到「暂缓处理」区，不占主视野"
             onClick={() => {
               deferPaper(paper.id);
               setDeferredVersion((v) => v + 1);
@@ -668,7 +666,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <button
             type="button"
             className="ef-row-domain-open"
-            title={classifyParseError(paper.mineruError).advice}
+            data-tip={classifyParseError(paper.mineruError).advice}
             onClick={() => openSystemCard(classifyParseError(paper.mineruError).anchor)}
           >
             查看解决办法
@@ -682,7 +680,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <button
             type="button"
             className="ef-row-domain-open"
-            title="加入「接下来读」个人短队列"
+            data-tip="加入「接下来读」个人短队列"
             onClick={() => {
               readNextAdd(paper.id);
               bumpReadNext();
@@ -764,7 +762,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         >
           <DomainMenu />
           {domain?.keyQuestion ? (
-            <p className="ef-domain-question" title={domain.keyQuestion}>
+            <p className="ef-domain-question" data-tip={domain.keyQuestion} data-tip-cut>
               {domain.keyQuestion}
             </p>
           ) : null}
@@ -799,7 +797,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               ref={section}
               type="button"
               className="ef-last-read"
-              title={`继续阅读：${lastRead.titleZh || lastRead.title}`}
+              data-tip={`继续阅读：${lastRead.titleZh || lastRead.title}`}
+              data-tip-cut
               onClick={() => void selectPaper(lastRead.id)}
             >
               <span className="ef-last-read-label">继续阅读</span>
@@ -851,7 +850,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               </div>
               <ScrollArea as="ul" lane="list" className="ef-import-retry-list">
                 {importFailures.map((entry) => (
-                  <li key={entry.path} title={entry.message}>
+                  <li key={entry.path} data-tip={entry.message} data-tip-cut>
                     <span className="ef-import-retry-name">{entry.name}</span>
                     <em>{entry.message}</em>
                     <Button
@@ -859,7 +858,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                       size="sm"
                       variant="text"
                       aria-label={`放弃重试 ${entry.name}`}
-                      title="从待重试清单移除（不影响已入库的论文）"
+                      data-tip="从待重试清单移除（不影响已入库的论文）"
                       onClick={() => removeImportFailure(entry.path)}
                     >
                       移除
@@ -916,20 +915,19 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             <span>
               今日导入 <b className="mono">{todayImportedCount}</b>
             </span>
-            <button type="button" onClick={() => setIntakeStage("parsing")} title="只看解析中的论文">
+            <button type="button" onClick={() => setIntakeStage("parsing")}>
               解析中 <b className="mono">{intakeStageCounts.get("parsing") ?? 0}</b>
             </button>
-            <button type="button" onClick={() => setIntakeStage("queued")} title="只看排队中的论文">
+            <button type="button" onClick={() => setIntakeStage("queued")}>
               排队 <b className="mono">{intakeStageCounts.get("queued") ?? 0}</b>
             </button>
-            <button type="button" onClick={() => setIntakeStage("ready")} title="只看已解析待读的论文">
+            <button type="button" onClick={() => setIntakeStage("ready")}>
               待读 <b className="mono">{intakeStageCounts.get("ready") ?? 0}</b>
             </button>
             <button
               type="button"
               className={failedParseCount ? "ef-funnel-error" : undefined}
               onClick={() => setIntakeStage("error")}
-              title="只看解析失败的论文"
             >
               失败 <b className="mono">{failedParseCount}</b>
             </button>
@@ -940,7 +938,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               <Button
                 type="button"
                 size="sm"
-                title="先看影响篇数与清单，再决定是否全部重试"
+                data-tip="先看影响篇数与清单，再决定是否全部重试"
                 onClick={() => openDialog("confirm-retry")}
               >
                 全部重试
@@ -1009,7 +1007,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     <button
                       type="button"
                       className="ef-import-retry-name ef-import-retry-link"
-                      title="打开这篇论文"
                       onClick={() => void selectPaper(paper.id)}
                     >
                       {paper.titleZh || paper.title}
@@ -1019,7 +1016,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                         type="button"
                         size="sm"
                         variant="text"
-                        title="到文献库重查著录（不调用模型）"
+                        data-tip="到文献库重查著录（不调用模型）"
                         onClick={() => void runRefreshLinks(paper.id)}
                       >
                         重查著录
@@ -1068,7 +1065,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             <>
               <ScrollArea as="ul" lane="list" className="ef-import-retry-list">
                 {importSummary.failed.slice(0, 6).map((entry) => (
-                  <li key={entry.path} title={entry.message}>
+                  <li key={entry.path} data-tip={entry.message} data-tip-cut>
                     <span className="ef-import-retry-name">{entry.name}</span>
                     <em>{entry.message}</em>
                   </li>
@@ -1100,7 +1097,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 <button
                   type="button"
                   className="ef-job-row-main"
-                  title="在作业面板查看这张作业卡"
                   onClick={() => highlightJob(job.id)}
                 >
                   <span className={`status-${job.status}`}>
@@ -1198,7 +1194,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               ))}
             </select>
           </label>
-          <div className="ef-tool-actions">
+          <div className="ef-tool-actions" data-tip-group>
             <Button
               type="button"
               size="sm"
@@ -1213,7 +1209,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               size="sm"
               className={archiveView.notesIncomplete ? "is-active" : ""}
               aria-pressed={archiveView.notesIncomplete}
-              title="只看五块笔记还没写满的已读论文，方便回头补笔记"
+              data-tip="只看五块笔记还没写满的已读论文，方便回头补笔记"
               onClick={() => setArchiveView({ notesIncomplete: !archiveView.notesIncomplete })}
             >
               笔记未写满
@@ -1284,12 +1280,12 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             </select>
           </label>
           {intakeView.domainId || intakeView.period !== "all" || intakeView.provider ? (
-            <div className="ef-tool-actions">
+            <div className="ef-tool-actions" data-tip-group>
               <Button
                 type="button"
                 size="sm"
                 variant="text"
-                title="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
+                data-tip="清空领域 / 日期 / 解析源条件（保留解析状态分组）"
                 onClick={(e) => {
                   // 清空后这个按钮随即消失：焦点先交给领域下拉，键盘操作不断线。
                   e.currentTarget.closest(".ef-archive-tools")?.querySelector<HTMLElement>('[aria-label="按领域筛选入库"]')?.focus();
@@ -1320,13 +1316,13 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         ) : null}
         <PaperSearch />
         {mode === "archive" && (archive.length || search.trim()) ? (
-          <div className="ef-tool-actions ef-search-extent" role="group" aria-label="搜索时同时匹配">
+          <div className="ef-tool-actions ef-search-extent" data-tip-group role="group" aria-label="搜索时同时匹配">
             <Button
               type="button"
               size="sm"
               className={archiveView.searchNotes ? "is-active" : ""}
               aria-pressed={archiveView.searchNotes}
-              title="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
+              data-tip="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
               onClick={() => setArchiveView({ searchNotes: !archiveView.searchNotes })}
             >
               含笔记
@@ -1336,7 +1332,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               size="sm"
               className={archiveView.searchFulltext ? "is-active" : ""}
               aria-pressed={archiveView.searchFulltext}
-              title="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
+              data-tip="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
               onClick={() => setArchiveView({ searchFulltext: !archiveView.searchFulltext })}
             >
               含全文
@@ -1379,14 +1375,13 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             <span className="ef-batch-count mono" aria-live="polite">
               已选 {checkedPaperIds.length} / {visible.length}
             </span>
-            <span className="ef-batch-actions">
+            <span className="ef-batch-actions" data-tip-group>
               {/* 批量不止删除：整理归属（移动）、推进阅读（标状态）、入库积压（解析/补全）都可整批做。
                   移动/标签走对话框并预览将作用的篇数；状态与作业类就地执行（操作后仍留在批量模式）。 */}
               <Button
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                title="把选中的论文移动到其他领域"
                 onClick={() => openDialog("move-checked")}
               >
                 移动到领域
@@ -1395,7 +1390,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                title="把选中的论文标记为已读（只有你本人能标记）"
+                data-tip="把选中的论文标记为已读（只有你本人能标记）"
                 onClick={() => void setCheckedReadingStatus("read")}
               >
                 标为已读
@@ -1404,7 +1399,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                title="把选中的论文标记为在读"
                 onClick={() => void setCheckedReadingStatus("reading")}
               >
                 标为在读
@@ -1413,7 +1407,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                title="为选中的论文统一添加或移除标签"
                 onClick={() => openDialog("tag-checked")}
               >
                 标签…
@@ -1424,11 +1417,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     type="button"
                     size="sm"
                     disabled={retryableCheckedCount === 0}
-                    title={
-                      retryableCheckedCount
-                        ? `把勾选中解析失败 / 尚未提交的 ${retryableCheckedCount} 篇重新提交解析`
-                        : "勾选解析失败或尚未提交解析的论文后可用"
-                    }
                     onClick={() => void retryMineruPapers(retryableCheckedIds)}
                   >
                     重试所选（{retryableCheckedCount}）
@@ -1437,7 +1425,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     type="button"
                     size="sm"
                     disabled={!checkedPaperIds.length}
-                    title="把选中的论文重新提交给 MinerU 解析"
                     onClick={() => void retryMineruPapers(checkedPaperIds)}
                   >
                     解析选中
@@ -1446,11 +1433,11 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     type="button"
                     size="sm"
                     disabled={!checkedPaperIds.length}
-                    title="把选中的论文排入 AI 补全队列"
                     onClick={() => void retryFailedMetaJobs(checkedPaperIds)}
                   >
                     补全选中
                   </Button>
+                  <small className="ef-batch-hint">「重试所选」只处理解析失败或尚未提交的论文。</small>
                 </>
               ) : null}
               {mode === "archive" ? (
@@ -1459,7 +1446,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     type="button"
                     size="sm"
                     disabled={checkedPaperIds.length < 2}
-                    title="勾选至少两篇已读论文后，生成五块笔记对照表"
                     onClick={() => openDialog("compare-notes")}
                   >
                     对照表
@@ -1468,18 +1454,18 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     type="button"
                     size="sm"
                     disabled={!checkedPaperIds.length}
-                    title="把勾选的论文导出为 Markdown / BibTeX"
                     onClick={() => openDialog("export-checked")}
                   >
                     导出所选
                   </Button>
+                  <small className="ef-batch-hint">「对照表」要勾选至少两篇。</small>
                 </>
               ) : null}
               <Button
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                title="为勾选的论文排队补全空白信息：只补空白字段，不覆盖你手动改过的内容；逐篇执行，进度见作业面板"
+                data-tip="为勾选的论文排队补全空白信息：只补空白字段，不覆盖你手动改过的内容；逐篇执行，进度见作业面板"
                 onClick={() => void retryFailedMetaJobs(checkedPaperIds)}
               >
                 <Icon name="spark" />
@@ -1514,7 +1500,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                   variant="text"
                   className="ef-batch-toggle"
                   aria-label="批量选择论文"
-                  title="批量选择论文"
                   onClick={() => setBatchMode(true)}
                 >
                   <Icon name="batch" />
@@ -1563,7 +1548,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           </p>
         )
       ) : mode === "archive" && archiveView.groupByDomain ? (
-        <ScrollArea ref={groupsRef} className="ef-paper-list" rootClassName="ef-fill" aria-label="已读归档（按领域分组）">
+        <ScrollArea ref={groupsRef} className="ef-paper-list" data-tip-group rootClassName="ef-fill" aria-label="已读归档（按领域分组）">
           {archiveGroups.map((group) => {
             const collapsed = collapsedGroups.includes(group.domain.id);
             return (
@@ -1660,7 +1645,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               <button
                 type="button"
                 className="ef-readnext-title"
-                title="开始阅读这篇（进入解析全文阅读页）"
                 onClick={() => void openPaperFulltext(readNextSuggestion.id)}
               >
                 {readNextSuggestion.titleZh || readNextSuggestion.title}
@@ -1683,16 +1667,15 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                       <button
                         type="button"
                         className="ef-readnext-title"
-                        title="开始阅读这篇"
                         onClick={() => void openPaperFulltext(id)}
                       >
                         {paper.titleZh || paper.title}
                       </button>
-                      <span className="ef-readnext-actions">
+                      <span className="ef-readnext-actions" data-tip-group>
                         <button
                           type="button"
                           aria-label={`置顶 ${paper.titleZh || paper.title}`}
-                          title="置顶"
+                          data-tip="置顶"
                           disabled={index === 0}
                           onClick={() => {
                             readNextMove(id, "top");
@@ -1704,7 +1687,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                         <button
                           type="button"
                           aria-label={`上移 ${paper.titleZh || paper.title}`}
-                          title="上移"
+                          data-tip="上移"
                           disabled={index === 0}
                           onClick={() => {
                             readNextMove(id, "up");
@@ -1716,7 +1699,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                         <button
                           type="button"
                           aria-label={`移出 ${paper.titleZh || paper.title}`}
-                          title="移出队列"
+                          data-tip="移出队列"
                           onClick={() => {
                             readNextRemove(id);
                             bumpReadNext();
@@ -1741,7 +1724,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <Button
             type="button"
             className="ef-add-paper"
-            title={domain ? `导入 PDF 或手动录入，添加到「${domain.name}」` : "导入 PDF 或手动录入论文"}
             onClick={() => openDialog("paper")}
           >
             <Icon name="plus" />

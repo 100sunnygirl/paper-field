@@ -23,7 +23,7 @@ export function TitlePendingBadge({ onEdit }: { onEdit: () => void }) {
     <button
       type="button"
       className="ef-title-pending"
-      title="这个标题来自文件名，是占位值。点击打开论文信息修改，或到文献库重查著录。"
+      data-tip="这个标题来自文件名，是占位值。点击打开论文信息修改，或到文献库重查著录。"
       onClick={(event) => {
         event.stopPropagation();
         onEdit();
@@ -79,7 +79,8 @@ export function PaperRow({
       role={batch ? "checkbox" : undefined}
       aria-checked={batch ? checked : undefined}
       aria-current={!batch && selected ? "true" : undefined}
-      title={english || undefined}
+      data-tip={english || undefined}
+      data-tip-side="right"
     >
       <div className="ef-row-top">
         {batch ? <CheckSquare on={checked} /> : null}
@@ -142,7 +143,7 @@ export function PaperMatrix({
   const listRef = useRef<HTMLElement>(null);
   useListMotion(listRef);
   return (
-    <ScrollArea ref={listRef} className="ef-paper-list" rootClassName="ef-fill" role="listbox" aria-label="论文列表">
+    <ScrollArea ref={listRef} className="ef-paper-list" data-tip-group rootClassName="ef-fill" role="listbox" aria-label="论文列表">
       {papers.map((paper) => (
         <PaperRow
           key={paper.id}

@@ -1552,7 +1552,7 @@ describe("PaperNav · 批量补全空白信息", () => {
     });
     render(<PaperNav />);
     const button = screen.getByRole("button", { name: /补全空白信息/ });
-    expect(button.getAttribute("title")).toContain("只补空白字段");
+    expect(button.getAttribute("data-tip")).toContain("只补空白字段");
     fireEvent.click(button);
     expect(retryFailedMetaJobs).toHaveBeenCalledWith(["a", "c"]);
   });

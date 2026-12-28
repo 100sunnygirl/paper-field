@@ -349,6 +349,8 @@ type Plan = {
   fade: number;
   /** 容器落位后跟上的内容。 */
   content?: (el: HTMLElement) => void;
+  /** 退场淡出时长，默认 140。 */
+  leave?: number;
   /** 退场时走多远（占入场距离的比例）。 */
   retreat?: number;
   /** 退场时钉在离开前的位置（祖先布局会变）；"scroller" 再跟滚动脱钩，只在原滚动区内可见。 */
@@ -371,10 +373,10 @@ function playPlan(el: HTMLElement, plan: Plan, from?: { pose: Pose | null; opaci
 
 function leavePlan(el: HTMLElement, plan: Plan, from = { pose: pose(el), opacity: opacity(el) }): Animation[] {
   const factor = readToken(MOTION[plan.kind].speed);
-  const out = [fade(el, from.opacity ?? 1, 0, 140 * factor, { hold: true, easing: LEAVE.css })];
+  const out = [fade(el, from.opacity ?? 1, 0, (plan.leave ?? 140) * factor, { hold: true, easing: LEAVE.css })];
   if (!reducedMotion()) {
     out.push(
-      move(el, from.pose ?? REST, lerp(plan.start, plan.retreat ?? 0.5), { ms: LEAVE.ms * factor, css: LEAVE.css }, { origin: plan.origin, hold: true }),
+      move(el, from.pose ?? REST, lerp(plan.start, plan.retreat ?? 0.5), { ms: (plan.leave ?? LEAVE.ms) * factor, css: LEAVE.css }, { origin: plan.origin, hold: true }),
     );
   }
   return out;
@@ -451,12 +453,13 @@ export function menuEntrance(side: Side, align: "left" | "right" | "center", sof
   };
 }
 
-/** 悬停说明：4px、不回弹。 */
+/** 悬停卡片：落下 4px、不回弹，收得比开得快。 */
 export const tipEntrance: Entrance = () => ({
   kind: "tip",
-  start: [0, -readToken(MOTION.tip.offset), 0.97, 0.97],
+  start: [0, -readToken(MOTION.tip.offset), 1, 1],
   origin: "left top",
   curve: kindCurve("tip"),
+  leave: 120,
   fade: readToken(MOTION.tip.fade) * readToken(MOTION.tip.speed),
 });
 

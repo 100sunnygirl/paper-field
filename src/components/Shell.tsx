@@ -115,7 +115,7 @@ function JobsToggle() {
         type="button"
         aria-expanded={jobsOpen}
         aria-controls={jobsOpen ? "jobs-panel" : undefined}
-        title={`作业面板（${shortcut("J")}）`}
+        data-tip={`作业面板（${shortcut("J")}）`}
         onClick={() => setJobsOpen(!jobsOpen)}
       >
         {running ? <i className="ef-pulse" aria-hidden="true" /> : null}
@@ -167,7 +167,7 @@ export function DraftsEntry() {
         type="button"
         aria-expanded={open}
         aria-controls={open ? "drafts-panel" : undefined}
-        title="查看未保存的笔记草稿（可逐项保存、放弃或一键全部保存）"
+        data-tip="查看未保存的笔记草稿（可逐项保存、放弃或一键全部保存）"
         onClick={() => setOpen((value) => !value)}
       >
         <span>
@@ -286,7 +286,6 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="ef-drafts-paper"
-                    title="打开这篇论文"
                     onClick={() => void jumpToPaper(paperId, meta.domainId)}
                   >
                     {meta.title}
@@ -324,7 +323,6 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                             type="button"
                             disabled={!meta}
                             aria-label={`保存${NOTE_LABELS[kind].zh}草稿`}
-                            title="保存这块草稿"
                             onClick={() => void saveNote(paperId, kind, value)}
                           >
                             保存
@@ -333,7 +331,7 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                         <button
                           type="button"
                           aria-label={`放弃${NOTE_LABELS[kind].zh}草稿`}
-                          title="放弃这块草稿（不写库）"
+                          data-tip="放弃这块草稿（不写库）"
                           onClick={() => setNoteDraft(paperId, kind, null)}
                         >
                           放弃

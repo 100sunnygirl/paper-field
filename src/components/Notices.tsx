@@ -303,7 +303,7 @@ export function NoticeList() {
                 variant="text"
                 className="ef-icon-btn"
                 aria-label={`移除通知：${notice.title}`}
-                title="从列表移除"
+                data-tip="从列表移除"
                 onClick={() => removeNotice(notice.id)}
               >
                 <Icon name="close" />
@@ -320,7 +320,7 @@ export function NoticeList() {
           size="sm"
           variant="text"
           className="ef-journal-export"
-          title={unread ? "待处理的会留下" : undefined}
+          data-tip={unread ? "待处理的会留下" : undefined}
           onClick={clearNotices}
         >
           全部清除

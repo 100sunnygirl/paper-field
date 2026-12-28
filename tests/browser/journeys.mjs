@@ -251,7 +251,7 @@ async function readingHolds(page, capture) {
   const restore = page.getByRole("button", { name: "恢复", exact: true });
   await restore.waitFor();
   if (await restore.isEnabled()) throw new Error("browser preview left restore enabled");
-  await page.getByRole("button", { name: "备份", exact: true }).and(page.getByTitle("浏览器预览不能备份 / 恢复")).waitFor();
+  await page.getByText("浏览器预览不能备份 / 恢复", { exact: true }).waitFor();
   if (await page.getByRole("dialog", { name: "恢复前的文献" }).count()) {
     throw new Error("browser restore opened a title diff");
   }
@@ -376,6 +376,8 @@ async function scrollAreas(page, capture) {
 async function interruptedMotion(page) {
   await openWorkstation(page);
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
+  // 指针移开论文行：停在上面会按时弹出悬停标签，它的淡入不是残留。
+  await page.mouse.move(0, 0);
   const hammer = async (selector, times) => {
     for (let i = 0; i < times; i += 1) {
       await page.evaluate((s) => document.querySelector(s).click(), selector);

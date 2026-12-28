@@ -23,6 +23,7 @@ import { PaperNav } from "./components/FieldView";
 import { JobsPanel } from "./components/JobsPanel";
 import { Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
+import { HoverLabel } from "./components/HoverLabel";
 import { Toasts } from "./components/Toasts";
 import { StageGlide } from "./components/motion";
 import { Announcer } from "./components/Announcer";
@@ -356,6 +357,7 @@ export default function App() {
       {/* 短通知：窗口顶部居中，各自自动消失（错误类停留更久）、可手动关闭；
           放在浏览器顶层（popover），对话框打开、外壳后退时都不受影响。 */}
       <Announcer />
+      <HoverLabel />
       <Toasts />
     </div>
   );

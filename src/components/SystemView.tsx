@@ -896,7 +896,6 @@ function BackupBlock({ focused }: { focused: boolean }) {
           type="button"
           disabled={browserPreview}
           busy={(run.phase === "running" || Boolean(restoreTask)) && "quiet"}
-          title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
           onClick={() => void runBackup()}
         >
           {run.phase === "failed" ? "重试" : "备份"}
@@ -905,12 +904,12 @@ function BackupBlock({ focused }: { focused: boolean }) {
           type="button"
           disabled={browserPreview}
           busy={(run.phase === "running" || Boolean(restoreTask)) && "quiet"}
-          title={browserPreview ? "浏览器预览不能备份 / 恢复" : undefined}
           onClick={() => setConfirming(true)}
         >
           恢复
         </Button>
       </div>
+      {browserPreview ? <p className="ef-probe-line">浏览器预览不能备份 / 恢复</p> : null}
       {run.phase === "failed" ? (
         <p ref={section} className="ef-probe-line is-error" role="alert">
           备份没有完成：{run.reason}
@@ -1678,9 +1677,10 @@ function BiblioSettings({ focused }: { focused: boolean }) {
       className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
-        <h3 title="论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。">文献库</h3>
+        <h3>文献库</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
+      <p className="ef-probe-line">论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。</p>
       {draftRestored ? (
         <p ref={section} className="ef-draft-note">
           已恢复上次未保存的邮箱草稿。

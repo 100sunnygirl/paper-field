@@ -13,7 +13,6 @@ import {
   sectionEntrance,
   sheetEntrance,
   stageEntrance,
-  tipEntrance,
   toastEntrance,
   toggleOverlay,
   toolbarEntrance,
@@ -29,7 +28,6 @@ export const menuDownLeft = entrance(menuEntrance("down", "left"));
 export const menuDownCenter = entrance(menuEntrance("down", "center"));
 export const panelUpRight = entrance(menuEntrance("up", "right", 0.43));
 export const jobsPanelMotion = entrance(jobsPlan);
-export const tipMotion = entrance(tipEntrance);
 export const toolbarMotion = entrance(toolbarEntrance);
 export const pagerMotion = entrance(toastEntrance("bottom"));
 export const splitMotion = entrance(sheetEntrance("top"));

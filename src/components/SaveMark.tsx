@@ -9,11 +9,16 @@ export function SaveMark({ id }: { id: string }) {
   const mark = useField((s) => s.saveMarks[id]);
   const saving = useDelayedFlag(mark?.phase === "saving");
   return (
-    <span className="ef-save-mark" role="status">
+    <span
+      className="ef-save-mark"
+      role="status"
+      data-tip={mark?.phase === "failed" ? `没有保存：${mark.reason}` : undefined}
+      data-tip-cut
+    >
       {mark?.phase === "failed" ? (
         <>
-          <span className="is-error" title={mark.reason}>
-            没有保存
+          <span className="is-error">
+            没有保存：{mark.reason}
           </span>
           <button type="button" onClick={mark.retry}>
             重试

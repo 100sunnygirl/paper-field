@@ -193,7 +193,7 @@ function JobsPanelBody() {
           variant="text"
           className={`ef-icon-btn${jobsPinned ? " is-on" : ""}`}
           aria-label={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏"}
-          title={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏：不挡正文，Esc 不再收起"}
+          data-tip={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏：不挡正文，Esc 不再收起"}
           onClick={() => setJobsPinned(!jobsPinned)}
         >
           <Icon name="pin" />
@@ -218,11 +218,11 @@ function JobsPanelBody() {
           <dt>排队</dt>
           <dd className="mono">{counts.queued}</dd>
         </div>
-        <div title="自本次启动以来">
+        <div>
           <dt>本次完成</dt>
           <dd className="mono">{counts.done}</dd>
         </div>
-        <div className={counts.failed ? "is-error" : ""} title="自本次启动以来">
+        <div className={counts.failed ? "is-error" : ""}>
           <dt>本次失败</dt>
           <dd className="mono">{counts.failed}</dd>
         </div>
@@ -344,9 +344,9 @@ function JournalSection() {
               <span>用时 {elapsed}</span>
               <span
                 className={`ef-journal-state is-${entry.state}`}
-                title={entry.state === "interrupted" ? "远端任务可能仍在解析" : undefined}
               >
                 {JOURNAL_STATE_LABELS[entry.state]}
+                {entry.state === "interrupted" ? "（远端任务可能仍在解析）" : null}
               </span>
             </li>
           );
@@ -515,7 +515,6 @@ function BatchCard({
               <button
                 type="button"
                 className="ef-seglist-row"
-                title="在阅读页打开这篇论文"
                 onClick={() => void onJump(segment.paperId, null)}
               >
                 <span className="mono">{pad2(index + 1)}</span>
@@ -528,7 +527,7 @@ function BatchCard({
         </ScrollArea>
       ) : batch.total <= SEGMENT_LIMIT ? (
         <ol
-          className="ef-segments"
+          className="ef-segments" data-tip-group
           style={{ "--pf-seg-count": batch.total } as CSSProperties}
           aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}
         >
@@ -538,7 +537,7 @@ function BatchCard({
                 type="button"
                 className="ef-segment-btn"
                 aria-label={segmentLabel(segment, index)}
-                title={segmentLabel(segment, index)}
+                data-tip={segmentLabel(segment, index)}
                 onClick={() => void onJump(segment.paperId, null)}
               />
             </li>
@@ -658,7 +657,7 @@ function BatchCard({
                 type="button"
                 size="sm"
                 variant="text"
-                title="当前一篇处理完后暂停，剩余论文保留，可稍后继续"
+                data-tip="当前一篇处理完后暂停，剩余论文保留，可稍后继续"
                 onClick={() => pauseBatchAfterCurrent(batch.id)}
               >
                 当前篇完成后暂停
@@ -718,7 +717,7 @@ function JobCard({
           {job.typeLabel}
         </span>
         {job.auto ? <span className="ef-jobcard-tag">解析后自动</span> : null}
-        <span className="ef-jobcard-time mono" title={job.status === "running" ? "已运行" : "已等待"}>
+        <span className="ef-jobcard-time mono">
           {formatElapsed(job.elapsedMs)}
         </span>
         <Button type="button" size="sm" variant="text" onClick={() => void cancelJob(job.id)}>
@@ -728,7 +727,6 @@ function JobCard({
       <button
         type="button"
         className="ef-jobcard-title"
-        title="在阅读页打开这篇论文"
         onClick={() => void onJump(job.paperId, job.domainId)}
       >
         {job.title}
@@ -924,7 +922,6 @@ function QueueList({
                 <button
                   type="button"
                   className="ef-queue-title"
-                  title="在阅读页打开这篇论文"
                   onClick={() => void onJump(item.paperId, item.domainId)}
                 >
                   {item.title}
@@ -934,14 +931,14 @@ function QueueList({
                   {item.kind === "mineru" ? " · 待解析" : " · 待补全"}
                 </span>
                 {movable ? (
-                  <span className="ef-queue-move">
+                  <span className="ef-queue-move" data-tip-group>
                     {/* 三个按钮在首尾行也占着位置（停用）：连着点上移 / 下移时，指针底下一直是同一个按钮。 */}
                     <Button
                       type="button"
                       size="sm"
                       variant="text"
                       aria-label={`置顶到下一篇：${item.title}`}
-                      title="置顶到下一篇（本批先解析它）"
+                      data-tip="置顶到下一篇（本批先解析它）"
                       disabled={position === 0}
                       onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
                     >
@@ -952,7 +949,7 @@ function QueueList({
                       size="sm"
                       variant="text"
                       aria-label={`上移一位：${item.title}`}
-                      title="上移一位"
+                      data-tip="上移一位"
                       disabled={position === 0}
                       onClick={() => reorderQueue(item.batchId, item.paperId, "up")}
                     >
@@ -963,7 +960,7 @@ function QueueList({
                       size="sm"
                       variant="text"
                       aria-label={`下移一位：${item.title}`}
-                      title="下移一位"
+                      data-tip="下移一位"
                       disabled={position >= batchPending - 1}
                       onClick={() => reorderQueue(item.batchId, item.paperId, "down")}
                     >
@@ -976,7 +973,7 @@ function QueueList({
                     type="button"
                     className="ef-queue-remove"
                     aria-label={`移出队列：${item.title}`}
-                    title="移出队列（不提交解析）"
+                    data-tip="移出队列（不提交解析）"
                     onClick={() => dequeueMineruPaper(item.batchId, item.paperId)}
                   >
                     <Icon name="close" />
@@ -1156,7 +1153,7 @@ function HistoryList({
               size="sm"
               variant="text"
               className="ef-hist-clear"
-              title="隐藏已完成的结束作业（失败与可重试项保留）；本次会话有效，重启后恢复"
+              data-tip="隐藏已完成的结束作业（失败与可重试项保留）；本次会话有效，重启后恢复"
               onClick={() => setDismissed((prev) => new Set([...prev, ...dismissable]))}
             >
               清除已完成
@@ -1179,21 +1176,20 @@ function HistoryList({
                     <button
                       type="button"
                       className="ef-hist-title"
-                      title="在阅读页打开这篇论文"
                       onClick={() => void onJump(item.paperId, item.domainId)}
                     >
                       {item.title}
                     </button>
                   </p>
                   {item.note ? (
-                    <p className="ef-hist-note" title={item.note}>
+                    <p className="ef-hist-note" data-tip={item.note} data-tip-cut>
                       {item.note}
                     </p>
                   ) : null}
                 </div>
                 <span className="ef-hist-side">
-                  <span title="结束时间">{formatClock(item.finishedAt, now)}</span>
-                  <span title="用时">{item.durationMs !== null ? `用时 ${formatSpan(item.durationMs)}` : "—"}</span>
+                  <span>{formatClock(item.finishedAt, now)}</span>
+                  <span>{item.durationMs !== null ? `用时 ${formatSpan(item.durationMs)}` : "—"}</span>
                 </span>
                 <div className="ef-hist-actions">
                   {item.retryable ? (
@@ -1210,7 +1206,7 @@ function HistoryList({
                       type="button"
                       size="sm"
                       className="ef-hist-retry"
-                      title="不覆盖手动改过的字段 / 笔记"
+                      data-tip="不覆盖手动改过的字段 / 笔记"
                       onClick={() => void retryHistoryJob(item.paperId, item.aiRetry!)}
                     >
                       {AI_RETRY_LABELS[item.aiRetry]}
@@ -1236,7 +1232,7 @@ function HistoryList({
                       type="button"
                       size="sm"
                       variant="text"
-                      title="复制失败原因与作业 ID，便于反馈求助"
+                      data-tip="复制失败原因与作业 ID，便于反馈求助"
                       onClick={() => void copyFailure(item)}
                     >
                       <Icon name="copy" />

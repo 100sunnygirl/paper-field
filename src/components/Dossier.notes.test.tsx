@@ -198,7 +198,7 @@ describe("ReadingStage · 笔记失焦自动落库", () => {
     const textarea = screen.getByLabelText("总结内容");
     fireEvent.change(textarea, { target: { value: "会保存失败的内容" } });
     fireEvent.blur(textarea);
-    expect(await screen.findByText("没有保存，输入已保留。")).toHaveAttribute("title", "写入失败");
+    expect(await screen.findByText("没有保存，输入已保留。原因：写入失败")).toBeInTheDocument();
     expect(useField.getState().drafts.p1?.summary).toBe("会保存失败的内容");
     expect(useField.getState().flash).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重新保存" }));

@@ -1181,10 +1181,28 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /补全论文信息/ }));
-    const pop = screen.getByRole("tooltip");
+    const pop = screen.getByRole("dialog", { name: "为什么不能用" });
     expect(pop.textContent).toContain("尚未配置可用的 AI 服务");
     fireEvent.click(within(pop).getByRole("button", { name: /去设置/ }));
     expect(useField.getState().mode).toBe("system");
+  });
+
+  it("Esc 只收起原因卡，焦点回到按钮，外层收不到这次按键", () => {
+    useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
+    renderStage();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const outer = vi.fn();
+    document.addEventListener("keydown", outer, true);
+    const button = screen.getByRole("button", { name: /补全论文信息/ });
+    // detail 为 0 是键盘触发的点击：焦点进卡片。
+    fireEvent.click(button, { detail: 0 });
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /去设置/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+    expect(outer).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", outer, true);
   });
 
   it("作业进行中：原因指向作业进行并给「查看作业面板」", () => {
@@ -1201,7 +1219,7 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", settings, jobs });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /补全论文信息/ }));
-    const pop = screen.getByRole("tooltip");
+    const pop = screen.getByRole("dialog", { name: "为什么不能用" });
     expect(pop.textContent).toContain("AI 作业正在进行");
     fireEvent.click(within(pop).getByRole("button", { name: /查看作业面板/ }));
     expect(useField.getState().jobsOpen).toBe(true);
@@ -1221,7 +1239,7 @@ describe("ReadingStage · AI 按钮置灰时浮层说明原因", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1", settings, jobs });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /起草阅读笔记/ }));
-    expect(screen.getByRole("tooltip").textContent).toContain("AI 作业正在进行");
+    expect(screen.getByRole("dialog", { name: "为什么不能用" }).textContent).toContain("AI 作业正在进行");
   });
 });
 
@@ -1234,8 +1252,8 @@ describe("ReadingStage · 「重新查询文献库」更名与影响说明", () 
     expect(screen.queryByRole("button", { name: /跳过缓存/ })).toBeNull();
     // 免 Key 的「查询文献库」按钮带影响范围说明（更新哪些字段、保留哪些人工修改）。
     const button = screen.getByRole("button", { name: "查询文献库" });
-    expect(button.getAttribute("title")).toContain("不需要配置 AI Key");
-    expect(button.getAttribute("title")).toContain("你手动改过的字段不会被覆盖");
+    expect(button.getAttribute("data-tip")).toContain("不需要配置 AI Key");
+    expect(button.getAttribute("data-tip")).toContain("你手动改过的字段不会被覆盖");
   });
 });
 
@@ -1277,7 +1295,7 @@ describe("ReadingStage · 不依赖 AI Key 的「查询文献库」按钮", () =
     renderStage();
     const lookup = screen.getByRole("button", { name: "查询文献库" });
     expect(lookup).toBeEnabled();
-    expect(lookup.getAttribute("title")).toContain("不需要配置 AI Key");
+    expect(lookup.getAttribute("data-tip")).toContain("不需要配置 AI Key");
     // 它不是 AI 动作：AI 助手收起时也点得到。
     expect(lookup.closest(".ef-ai-context")).toBeNull();
     fireEvent.click(lookup);
