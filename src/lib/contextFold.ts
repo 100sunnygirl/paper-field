@@ -1,13 +1,22 @@
 /**
  * 资料栏区块的折叠偏好（本机 localStorage 记忆）：
- * links（资料与链接）/ toc（本页目录）/ ai（AI 助手）。
- * 阅读状态与状态卡不参与折叠——它们是常驻信息。
+ * toc（本页目录）/ sections（目录里的全文小节）/ links（资料与链接）/ ai（AI 助手）/ appearance（阅读外观）。
+ * 阅读状态与本篇状态不参与折叠——它们是常驻信息。
  * 资料栏在右栏与窄屏抽屉里可能同时挂两份实例，用外部store保持同步。
  */
 
-export type ContextBlockId = "links" | "toc" | "ai";
+export type ContextBlockId = "toc" | "sections" | "links" | "ai" | "appearance";
 
-export const CONTEXT_BLOCK_IDS: ContextBlockId[] = ["links", "toc", "ai"];
+/** 没动过折叠开关时的样子：读论文时一直用的展开，偶尔用一次的收起。 */
+export const CONTEXT_FOLD_DEFAULTS: Record<ContextBlockId, boolean> = {
+  toc: false,
+  sections: true,
+  links: false,
+  ai: true,
+  appearance: true,
+};
+
+export const CONTEXT_BLOCK_IDS = Object.keys(CONTEXT_FOLD_DEFAULTS) as ContextBlockId[];
 
 export interface ContextFoldState {
   folded: Partial<Record<ContextBlockId, boolean>>;

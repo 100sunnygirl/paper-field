@@ -9,7 +9,8 @@ describe("直角", () => {
     expect(css).toMatch(/--pf-radius-card: 0px;/);
     const literal = [...css.matchAll(/border-radius:\s*([^;}]+)/g)]
       .map((match) => match[1]!.trim())
-      .filter((value) => !value.includes("var(--pf-radius") && value !== "0" && value !== "50%");
+      // inherit 只是沿用容器的圆角（滚动区投影层这样写），不引入数值。
+      .filter((value) => !value.includes("var(--pf-radius") && value !== "0" && value !== "50%" && value !== "inherit");
     expect(literal).toEqual([]);
   });
 });

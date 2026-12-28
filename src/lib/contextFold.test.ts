@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getContextFold, setContextFolded, subscribeContextFold } from "./contextFold";
+import { CONTEXT_FOLD_DEFAULTS, getContextFold, setContextFolded, subscribeContextFold } from "./contextFold";
 
 beforeEach(() => {
   localStorage.removeItem("paper-field.context-fold");
-  // 恢复默认（全展开）：逐块写回 false。
+  // 逐块写回 false。
   setContextFolded("links", false);
   setContextFolded("toc", false);
   setContextFolded("ai", false);
@@ -39,10 +39,14 @@ describe("contextFold · 资料栏折叠偏好", () => {
     expect(fresh.getContextFold().folded.ai).toBeUndefined();
   });
 
-  it("localStorage 损坏时回落全展开，不抛错", async () => {
+  it("localStorage 损坏时回落默认，不抛错", async () => {
     localStorage.setItem("paper-field.context-fold", "{broken");
     vi.resetModules();
     const fresh = await import("./contextFold");
     expect(fresh.getContextFold().folded).toEqual({});
+  });
+
+  it("默认：目录和资料展开，全文小节、AI 助手、阅读外观收起", () => {
+    expect(CONTEXT_FOLD_DEFAULTS).toEqual({ toc: false, sections: true, links: false, ai: true, appearance: true });
   });
 });
