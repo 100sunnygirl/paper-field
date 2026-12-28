@@ -45,11 +45,11 @@ export const MOTION = {
     duration: num("--pf-toolbar-duration", 280, "ms"),
     speed: speed("toolbar"),
   },
-  /** 悬停说明。 */
+  /** 悬停卡片。 */
   tip: {
-    duration: num("--pf-tip-duration", 140, "ms", ["Duration", 60, 400, 10]),
+    duration: num("--pf-tip-duration", 200, "ms", ["Duration", 60, 400, 10]),
     offset: num("--pf-tip-offset", 4, "px", ["Offset", 0, 24, 1]),
-    fade: num("--pf-tip-fade", 100, "ms"),
+    fade: num("--pf-tip-fade", 200, "ms"),
     speed: speed("tip"),
   },
   /** 就地展开 / 收起的内容。 */
