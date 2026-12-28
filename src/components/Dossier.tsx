@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { getActivity, subscribeActivity, type JobStage } from "../lib/activity";
 import { currentKeymap, eventMatchesBinding } from "../lib/keymap";
 import {
@@ -17,6 +17,7 @@ import {
   type ReadingAppearance,
 } from "../lib/readingAppearance";
 import {
+  CONTEXT_FOLD_DEFAULTS,
   setContextFolded,
   subscribeContextFold,
   getContextFold,
@@ -145,68 +146,75 @@ function ReReadBlock({
 
   const last = records[records.length - 1];
   return (
-    <div className="ef-reread">
-      <p className="ef-reread-summary">
-        {firstReadAt ? `首次读完 ${formatDate(firstReadAt)}` : "首次读完时间未知"}
-        {records.length ? ` · 复读 ${records.length} 次（最近 ${formatDate(last!.at)}）` : ""}
-      </p>
-      <div className="ef-reread-actions">
-        <input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="复读备注"
-          aria-label="复读备注"
-        />
-        {/* 「清除」插在前面：备注框让出宽度，「记录一次复读」留在原处，可以连着点。 */}
-        {records.length ? (
+    <details ref={detailsMotion} className="ef-metadata-details ef-reread">
+      <summary>
+        <Icon name="right" />
+        <span>复读记录</span>
+        <span className="ef-details-value">{records.length ? `${records.length} 次` : "无"}</span>
+      </summary>
+      <div className="ef-details-body">
+        <p className="ef-reread-summary">
+          {firstReadAt ? `首次读完 ${formatDate(firstReadAt)}` : "首次读完时间未知"}
+          {records.length ? ` · 复读 ${records.length} 次（最近 ${formatDate(last!.at)}）` : ""}
+        </p>
+        <div className="ef-reread-actions">
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="复读备注"
+            aria-label="复读备注"
+          />
+          {/* 「清除」插在前面：备注框让出宽度，「记录一次复读」留在原处，可以连着点。 */}
+          {records.length ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="text"
+              onClick={() => {
+                if (persistedInDb) {
+                  void clearPaperReReads(paperId).then(() => setRecords([]));
+                  return;
+                }
+                clearReReads(paperId);
+                setRecords([]);
+              }}
+            >
+              清除
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
-            variant="text"
             onClick={() => {
               if (persistedInDb) {
-                void clearPaperReReads(paperId).then(() => setRecords([]));
+                const currentNote = note;
+                setNote("");
+                void recordPaperReRead(paperId, currentNote).then(setRecords);
                 return;
               }
-              clearReReads(paperId);
-              setRecords([]);
+              setRecords(recordReRead(paperId, note));
+              setNote("");
+              setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
             }}
           >
-            清除
+            记录一次复读
           </Button>
+        </div>
+        {records.length ? (
+          <ul className="ef-reread-list">
+            {records
+              .slice()
+              .reverse()
+              .map((record, idx) => (
+                <li key={`${record.at}:${idx}`}>
+                  <span className="mono">{formatDate(record.at)}</span>
+                  {record.note ? <span>{record.note}</span> : null}
+                </li>
+              ))}
+          </ul>
         ) : null}
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => {
-            if (persistedInDb) {
-              const currentNote = note;
-              setNote("");
-              void recordPaperReRead(paperId, currentNote).then(setRecords);
-              return;
-            }
-            setRecords(recordReRead(paperId, note));
-            setNote("");
-            setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
-          }}
-        >
-          记录一次复读
-        </Button>
       </div>
-      {records.length ? (
-        <ul className="ef-reread-list">
-          {records
-            .slice()
-            .reverse()
-            .map((record, idx) => (
-              <li key={`${record.at}:${idx}`}>
-                <span className="mono">{formatDate(record.at)}</span>
-                {record.note ? <span>{record.note}</span> : null}
-              </li>
-            ))}
-        </ul>
-      ) : null}
-    </div>
+    </details>
   );
 }
 
@@ -996,16 +1004,19 @@ function ContextBlock({
   id,
   title,
   icon,
+  note,
   className = "",
   children,
 }: {
   id: ContextBlockId;
   title: string;
   icon?: IconName;
+  /** 收起时标题行右侧的一句现状：不展开也知道里面是什么。 */
+  note?: string;
   className?: string;
   children: ReactNode;
 }) {
-  const folded = useSyncExternalStore(subscribeContextFold, getContextFold).folded[id] ?? false;
+  const folded = useSyncExternalStore(subscribeContextFold, getContextFold).folded[id] ?? CONTEXT_FOLD_DEFAULTS[id];
   const section = useSection();
   return (
     <section className={`ef-context-block${folded ? " is-folded" : ""}${className ? ` ${className}` : ""}`.trim()}>
@@ -1014,6 +1025,7 @@ function ContextBlock({
           {icon ? <Icon name={icon} /> : null}
           {title}
         </h2>
+        {folded && note ? <span className="ef-context-note">{note}</span> : null}
         <button
           type="button"
           className="ef-context-fold"
@@ -1031,27 +1043,43 @@ function ContextBlock({
 }
 
 /**
- * 著录缓存状态行：本地缓存约一天的事前说明 + 本会话上次查询时间 + 「跳过缓存，
- * 立即重查」直达（等价于「重新查询文献库」的 force 语义）。缓存的写入时间是
- * 桌面端（Rust）持有并暂不回报前端，这里只报本会话的查询记录，不冒充缓存时间。
+ * 查询文献库的唯一入口：按钮、本会话上次查询时间、查询通知和落空后的补救表单放在一起。
+ * 查询总是跳过约一天的本地缓存。缓存的写入时间由桌面端（Rust）持有、不回报前端，
+ * 这里只报本会话的查询记录，不冒充缓存时间。
  */
-function BiblioCacheRow({ paper }: { paper: PaperDetail }) {
+function BiblioLookup({ paper, disabled }: { paper: PaperDetail; disabled: boolean }) {
   const lookupOutcome = useField((s) => s.lookupOutcome);
   const lookupHint = useField((s) => s.lookupHint);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
-  const mine = lookupOutcome?.paperId === paper.id;
+  const setMode = useField((s) => s.setMode);
+  const mine = lookupOutcome?.paperId === paper.id ? lookupOutcome : null;
+  const notices = lookupHint?.paperId === paper.id ? lookupHint.notices : [];
   const section = useSection();
   return (
-    <div className="ef-biblio-cache">
-      {mine ? <p>上次查询 {new Date(lookupOutcome!.at).toLocaleTimeString()}</p> : null}
-      {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
-        <p ref={section} className="ef-biblio-cache-why">
-          {lookupHint.notices.map((notice) => notice.message).join(" ")}
-        </p>
+    <div className="ef-biblio-lookup">
+      <div className="ef-biblio-lookup-row">
+        <Button
+          type="button"
+          size="sm"
+          disabled={disabled}
+          title="只查文献库补著录（arXiv/DOI/年份/出处/摘要），不需要配置 AI Key；你手动改过的字段不会被覆盖"
+          onClick={() => void runRefreshLinks(paper.id)}
+        >
+          查询文献库
+        </Button>
+        {mine ? <span>上次查询 {new Date(mine.at).toLocaleTimeString()}</span> : null}
+      </div>
+      {notices.length ? (
+        <div ref={section} className="ef-lookup-hint">
+          {notices.map((notice) => (
+            <p key={`${notice.source}-${notice.code}`}>{notice.message}</p>
+          ))}
+          <button type="button" onClick={() => void setMode("system")}>
+            设置 → 文献库
+          </button>
+        </div>
       ) : null}
-      <Button type="button" size="sm" onClick={() => void runRefreshLinks(paper.id)}>
-        跳过缓存，立即重查
-      </Button>
+      {mine && !mine.found ? <LookupRetryForm paper={paper} rootSection={section} /> : null}
     </div>
   );
 }
@@ -1539,6 +1567,21 @@ function badgeDetail(paper: PaperDetail, fieldLabel: string) {
   return { fieldLabel, preparedAt: paper.llmPreparedAt, confidence: paper.metaConfidence };
 }
 
+/**
+ * 目录里的小节行。论文标题常自带编号（「2.1 Architecture」），解析时又按层级另编一套，
+ * 两个号并排会互相打架：只要有一节自带编号，就全部用论文自己的编号，没有编号的留空。
+ */
+function tocSectionRows(headings: ReturnType<typeof extractFulltextHeadings>) {
+  const own = headings.map((heading) => /^(\d{1,2}(?:\.\d{1,2})*)\.?\s+(\S.*)$/.exec(heading.text));
+  const numbered = own.some(Boolean);
+  const top = Math.min(...headings.map((heading) => heading.level));
+  return headings.map((heading, index) => {
+    const match = own[index];
+    if (match) return { heading, number: match[1], text: match[2], depth: match[1].split(".").length - 1 };
+    return { heading, number: numbered ? "" : heading.number, text: heading.text, depth: numbered ? 0 : heading.level - top };
+  });
+}
+
 function ContextPanel({
   paper,
   activeSection,
@@ -1568,7 +1611,6 @@ function ContextPanel({
   const setOpenSource = useField((s) => s.setOpenSource);
   const setReadingStatus = useField((s) => s.setReadingStatus);
   const runPrepareMeta = useField((s) => s.runPrepareMeta);
-  const runRefreshLinks = useField((s) => s.runRefreshLinks);
   const retryMineru = useField((s) => s.retryMineru);
   const stageHold = useField((s) => s.stageHold);
   const mineru = useField((s) => s.mineru);
@@ -1576,7 +1618,6 @@ function ContextPanel({
   const openSystemCard = useField((s) => s.openSystemCard);
   const cancelJob = useField((s) => s.cancelJob);
   const setMode = useField((s) => s.setMode);
-  const lookupHint = useField((s) => s.lookupHint);
   const lookupOutcome = useField((s) => s.lookupOutcome);
   const openDialog = useField((s) => s.openDialog);
   const setFlash = useField((s) => s.setFlash);
@@ -1585,6 +1626,8 @@ function ContextPanel({
   // 「先预览再写入」：补全论文信息的干跑开关（本机记忆）。
   const [previewFirst, setPreviewFirst] = useState(loadPreviewFirst);
   const section = useSection();
+  // 右栏与抽屉可能同时挂两份，标题 id 不能写死。
+  const statusId = useId();
   const active = jobs.filter(
     (job) => job.paperId === paper.id && (job.status === "running" || job.status === "queued"),
   );
@@ -1597,7 +1640,9 @@ function ContextPanel({
   }, [active, activity]);
   // 解析全文的小节标题 → 本页目录的二级导航；过长时截断显示并注明其余节数。
   const fulltextHeadings = useMemo(() => extractFulltextHeadings(paper.parsedMarkdown), [paper.parsedMarkdown]);
-  const visibleHeadings = fulltextHeadings.slice(0, TOC_SECTION_LIMIT);
+  const tocRows = useMemo(() => tocSectionRows(fulltextHeadings.slice(0, TOC_SECTION_LIMIT)), [fulltextHeadings]);
+  const sectionsFolded =
+    useSyncExternalStore(subscribeContextFold, getContextFold).folded.sections ?? CONTEXT_FOLD_DEFAULTS.sections;
 
   // ---- 本篇状态卡：解析 / 著录 / 笔记三条进度 + 推荐的下一步 ----
   const parseDone = paper.parsedMarkdown.trim().length > 0;
@@ -1630,7 +1675,7 @@ function ContextPanel({
   let nextAction: { label: string; run: () => void } | null;
   if (!paper.pdfPath && !paper.pdfUrl) {
     nextAction = { label: "关联 PDF", run: () => openDialog("edit-paper", paper.id) };
-  } else if (parseFailed) {
+  } else if (parseFailed && mineru.configured) {
     nextAction = { label: "重新解析", run: () => void retryMineru(paper.id) };
   } else if (parseRunning) {
     nextAction = { label: "查看作业进度", run: () => setJobsOpen(true) };
@@ -1689,55 +1734,40 @@ function ContextPanel({
   const projectPage = prose ? prose.projectPage || null : paper.projectPage;
   const venue = prose ? prose.venue || null : paper.venue;
   const yearLabel = prose ? prose.year : paper.year;
+  const codeHref = codeUrl && safeHttpUrl(codeUrl) ? codeUrl : null;
+  const projectHref = projectPage && safeHttpUrl(projectPage) ? projectPage : null;
+  const authorCount = prose ? prose.authors.split(",").filter((name) => name.trim()).length : paper.authors.length;
+  const openSourceLabel = OPEN_SOURCE_CHOICES.find((choice) => choice.value === paper.codeOpenSource)?.label ?? "未知";
+  // 每个字段的出处集中成一张表：核对时才看，不夹在字段名和值中间。
+  const sources = (
+    [
+      ["venue", "发表"],
+      ["arxivId", "arXiv"],
+      ["doi", "DOI"],
+      ["authors", "作者"],
+      ["codeUrl", "代码仓库"],
+      ["projectPage", "项目主页"],
+    ] as const
+  ).filter(([field]) => paper.fieldSources?.[field]);
+  const aiReady = hasUsableProvider(settings);
 
   return (
     <aside className="ef-context" aria-label="论文资料与目录">
       <ScrollArea className="ef-context-view" rootClassName="ef-fill">
-        {/* 本篇状态卡：三条进度 + 推荐的下一步动作（低频但一眼拼出全貌）。 */}
-        <section className="ef-card" aria-label="本篇状态">
-          <h2 className="ef-card-title">本篇状态</h2>
-          <ul className="ef-card-progress">
-            <li>
-              <span>解析</span>
-              <b className={parseDone ? "is-done" : parseFailed ? "is-failed" : ""}>{parseLabel}</b>
-            </li>
-            <li>
-              <span>著录</span>
-              <span className="ef-card-bar" aria-hidden="true">
-                <i style={{ width: `${Math.round((metaDone / metaFlags.length) * 100)}%` }} />
-              </span>
-              <b>
-                {metaDone} / {metaFlags.length}
-              </b>
-            </li>
-            <li>
-              <span>笔记</span>
-              <span className="ef-card-bar" aria-hidden="true">
-                <i style={{ width: `${Math.round((notesWritten / NOTE_DISPLAY_ORDER.length) * 100)}%` }} />
-              </span>
-              <b>
-                {notesWritten} / {NOTE_DISPLAY_ORDER.length}
-              </b>
-            </li>
-          </ul>
-          <div className="ef-card-next">
-            {nextAction ? (
-              <button type="button" onClick={nextAction.run}>
-                {nextAction.label}
-              </button>
-            ) : (
-              <b className="is-done">
-                <Icon name="check" />
-                本篇已完成
-              </b>
-            )}
-          </div>
-        </section>
-        <section className="ef-context-block">
-          <h2 className="ef-context-title">
-            阅读状态
-            <SaveMark id={`reading:${paper.id}`} />
-          </h2>
+        {/* 第一层：读到哪了、还差什么、下一步。常驻，不参与折叠。 */}
+        <div className="ef-overview">
+          <section aria-labelledby={statusId}>
+            <div className="ef-overview-head">
+              <h2 className="ef-context-title" id={statusId}>
+                阅读状态
+                <SaveMark id={`reading:${paper.id}`} />
+              </h2>
+              {paper.readingStatus === "read" && paper.readAt ? (
+                <p className="ef-read-date">{`标记于 ${formatDate(paper.readAt)}`}</p>
+              ) : paper.readingStatus === "reading" ? (
+                <p className="ef-read-date">{readingDayLine(paper.id, paper.createdAt, paper.readingSince)}</p>
+              ) : null}
+            </div>
           <Segmented
             label="阅读状态"
             value={paper.readingStatus}
@@ -1747,41 +1777,209 @@ function ContextPanel({
             }))}
             onChange={(status) => void setReadingStatus(status, paper.id)?.catch(() => {})}
           />
-          {paper.readingStatus === "read" && paper.readAt ? (
-            <p className="ef-read-date">{`标记于 ${formatDate(paper.readAt)}`}</p>
-          ) : paper.readingStatus === "reading" ? (
-            <p className="ef-read-date">{readingDayLine(paper.id, paper.createdAt, paper.readingSince)}</p>
-          ) : null}
+          </section>
+          <section className="ef-card" aria-label="本篇状态">
+            <ul className="ef-card-progress">
+              <li>
+                <span>全文解析</span>
+                <b className={parseDone ? "is-done" : parseFailed ? "is-failed" : ""}>{parseLabel}</b>
+              </li>
+              <li>
+                <span>著录</span>
+                <b>
+                  {metaDone} / {metaFlags.length}
+                </b>
+              </li>
+              <li>
+                <span>笔记</span>
+                <b>
+                  {notesWritten} / {NOTE_DISPLAY_ORDER.length}
+                </b>
+              </li>
+            </ul>
+            {/* 解析失败的原因和进行中的进度紧挨着下一步；解析完就不再占地方。 */}
+            {paper.pdfPath && (parseFailed || parseRunning) ? (
+              <div ref={section} className={`ef-parse-card${parseFailed ? " is-failed" : ""}`} role="group" aria-label="解析状态">
+                {paper.mineruError ? <p className="ef-parse-reason">{paper.mineruError}</p> : null}
+              {parseRunning && liveParse ? (
+                <p className="ef-parse-live" aria-live="polite">
+                  {PARSE_STAGE_LABELS[liveParse.stage]}
+                  {liveParse.pages ? ` · 第 ${liveParse.pages.done} / ${liveParse.pages.total} 页` : ""}
+                  {liveParse.provider ? ` · ${providerLabel(liveParse.provider)}` : ""}
+                </p>
+              ) : null}
+                {parseFailed ? (
+                  <p className="ef-parse-next">
+                    下次将用：
+                    {mineru.configured
+                      ? effectiveProvider
+                        ? providerLabel(effectiveProvider)
+                        : "暂无可用解析源"
+                      : "尚未配置解析源"}
+                  </p>
+                ) : null}
+                {parseFailed && mineru.configured ? (
+                  <Button type="button" variant="link" onClick={() => openSystemCard("mineru")}>
+                    去设置测试连接
+                    <Icon name="right" />
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="ef-card-next">
+              {nextAction ? (
+                <>
+                  <span>下一步</span>
+                  <button type="button" onClick={nextAction.run}>
+                    {nextAction.label}
+                    <Icon name="right" />
+                  </button>
+                </>
+              ) : (
+                <b className="is-done">
+                  <Icon name="check" />
+                  本篇已完成
+                </b>
+              )}
+            </div>
+          </section>
+          {active.map((job) => (
+            <div ref={section} key={job.id} className="ef-job-row">
+              <span>
+                {job.status === "running" ? <i className="ef-pulse" aria-hidden="true" /> : null}
+                {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
+              </span>
+              <Button type="button" size="sm" onClick={() => void cancelJob(job.id)}>
+                取消
+              </Button>
+            </div>
+          ))}
           {paper.readingStatus === "read" ? <ReReadBlock paperId={paper.id} firstReadAt={paper.readAt} dbReReads={paper.reReads} /> : null}
-        </section>
+        </div>
 
-        <ContextBlock id="links" title="资料与链接">
-          {codeUrl && safeHttpUrl(codeUrl) ? (
-            <ExternalResource href={codeUrl} icon="code">
-              代码仓库
-              <SourceBadge source={paper.fieldSources?.codeUrl} provider={paper.fieldProviders?.codeUrl} detail={badgeDetail(paper, "代码仓库")} />
-            </ExternalResource>
-          ) : (
-            <p className="ef-missing" data-saved-change={mark("codeUrl")}>未提供代码仓库</p>
-          )}
-          {projectPage && safeHttpUrl(projectPage) ? (
-            <ExternalResource href={projectPage} icon="link">
-              项目主页
-              <SourceBadge source={paper.fieldSources?.projectPage} provider={paper.fieldProviders?.projectPage} detail={badgeDetail(paper, "项目主页")} />
-            </ExternalResource>
-          ) : (
-            <p className="ef-missing" data-saved-change={mark("projectPage")}>未提供项目主页</p>
-          )}
-          <div className="ef-identifier" data-saved-change={mark("arxivId")}>
-            arXiv
-            <SourceBadge source={paper.fieldSources?.arxivId} provider={paper.fieldProviders?.arxivId} detail={badgeDetail(paper, "arXiv")} />
-            <span className="ef-identifier-value">
+        <ContextBlock id="toc" title="本页目录">
+          {/* 与正文同序：摘要、笔记、全文。全文的小节多，默认收在「解析全文」下面。 */}
+          <nav className="ef-toc" aria-label="本页目录">
+            <a
+              href="#abstract"
+              className={activeSection === "abstract" ? "is-active" : ""}
+              onClick={(e) => {
+                e.preventDefault();
+                onJump("abstract");
+              }}
+            >
+              摘要
+            </a>
+            {noteOrder.map((kind) => (
+              <a
+                key={kind}
+                href={`#note-${kind}`}
+                className={activeSection === `note-${kind}` ? "is-active" : ""}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onJump(`note-${kind}`);
+                }}
+              >
+                {NOTE_LABELS[kind].zh}
+              </a>
+            ))}
+            <div className="ef-toc-fulltext">
+            <a
+              href="#fulltext"
+              className={activeSection === "fulltext" || (sectionsFolded && activeSection.startsWith("ft-sec-")) ? "is-active" : ""}
+              onClick={(e) => {
+                e.preventDefault();
+                onJump("fulltext");
+              }}
+            >
+              解析全文
+            </a>
+              {tocRows.length ? (
+                <button
+                  type="button"
+                  className="ef-toc-expand"
+                  aria-expanded={!sectionsFolded}
+                  aria-label={sectionsFolded ? "展开全文小节" : "收起全文小节"}
+                  onClick={() => setContextFolded("sections", !sectionsFolded)}
+                >
+                  {fulltextHeadings.length} 节
+                  <Icon name="down" />
+                </button>
+              ) : null}
+            </div>
+            {tocRows.length && !sectionsFolded ? (
+              <div ref={section} className="ef-toc-sections">
+                {tocRows.map(({ heading, number, text, depth }) => (
+                  <div className={`ef-toc-section-row${depth ? " is-sub" : ""}`} key={heading.id}>
+                    <a
+                      href={`#${heading.id}`}
+                      className={activeSection === heading.id ? "is-active" : ""}
+                      title={`${number ? `${number} ` : ""}${text}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onJump(heading.id);
+                      }}
+                    >
+                      {number ? <span className="mono">{number}</span> : null}
+                      <span className="ef-toc-text">{text}</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="ef-toc-copy"
+                      aria-label={`复制引用：§${heading.number} ${heading.text}`}
+                      title="复制「论文+小节」引用"
+                      onClick={() => void copySectionCitation(heading)}
+                    >
+                      <Icon name="copy" />
+                    </button>
+                  </div>
+                ))}
+                {fulltextHeadings.length > TOC_SECTION_LIMIT ? (
+                  <p className="ef-toc-more">另有 {fulltextHeadings.length - TOC_SECTION_LIMIT} 节</p>
+                ) : null}
+              </div>
+            ) : null}
+          </nav>
+        </ContextBlock>
+
+        <ContextBlock
+          id="links"
+          title="资料与链接"
+          note={
+            lookupOutcome?.paperId === paper.id && !lookupOutcome.found
+              ? "文献库没有查到"
+              : [venue, yearLabel].filter(Boolean).join(" ") || undefined
+          }
+        >
+          {codeHref || projectHref ? (
+            <div className="ef-resources">
+              {codeHref ? (
+                <ExternalResource href={codeHref} icon="code">
+                  代码仓库
+                </ExternalResource>
+              ) : null}
+              {projectHref ? (
+                <ExternalResource href={projectHref} icon="link">
+                  项目主页
+                </ExternalResource>
+              ) : null}
+            </div>
+          ) : null}
+          <dl className="ef-facts">
+            <dt>发表</dt>
+            <dd data-saved-change={mark("venue") || mark("year")}>
+              <span className={venue || yearLabel ? undefined : "is-missing"}>
+                {[venue, yearLabel].filter(Boolean).join(" ") || "未提供"}
+              </span>
+            </dd>
+            <dt>arXiv</dt>
+            <dd data-saved-change={mark("arxivId")}>
               {arxivAbsUrl(arxivId) ? (
-                <button type="button" className="mono ef-id-link" onClick={() => void openExternal(arxivAbsUrl(arxivId))}>
+                <button type="button" className="ef-id-link" aria-label={`打开 arXiv：${arxivId}`} onClick={() => void openExternal(arxivAbsUrl(arxivId))}>
                   {arxivId}
                 </button>
               ) : (
-                <span className="mono">{arxivId || "未提供"}</span>
+                <span className={arxivId ? undefined : "is-missing"}>{arxivId || "未提供"}</span>
               )}
               {arxivId ? (
                 <button
@@ -1794,33 +1992,43 @@ function ContextPanel({
                   <Icon name="copy" />
                 </button>
               ) : null}
-            </span>
-          </div>
-          <div className="ef-identifier" data-saved-change={mark("venue") || mark("year")}>
-            <span>
-              来源
-              <SourceBadge source={paper.fieldSources?.venue} provider={paper.fieldProviders?.venue} detail={badgeDetail(paper, "来源")} />
-            </span>
-            <span className="mono">{[venue, yearLabel].filter(Boolean).join(" ") || "未提供"}</span>
-          </div>
-          <div className="ef-os-select">
-            <span className="ef-os-label">
-              开源状态
-              <SaveMark id={`open:${paper.id}`} />
-            </span>
-            <Segmented
-              label="开源状态"
-              value={paper.codeOpenSource}
-              options={OPEN_SOURCE_CHOICES}
-              onChange={(value) => void setOpenSource(value, paper.id).catch(() => {})}
-            />
-          </div>
-          <details ref={detailsMotion} className="ef-metadata-details">
-            <summary>
-              <Icon name="right" />
-              作者、机构与 DOI
-            </summary>
-            <div className="ef-author-details" data-saved-change={mark("authors")}>
+            </dd>
+            <dt>DOI</dt>
+            <dd data-saved-change={mark("doi")}>
+              {doiUrl(doi) ? (
+                <button type="button" className="ef-id-link" aria-label={`打开 DOI：${doi}`} onClick={() => void openExternal(doiUrl(doi))}>
+                  {doi}
+                </button>
+              ) : (
+                <span className={doi ? undefined : "is-missing"}>{doi || "未提供"}</span>
+              )}
+              {doi ? (
+                <button
+                  type="button"
+                  className="ef-id-copy"
+                  aria-label="复制 DOI"
+                  title="复制 DOI"
+                  onClick={() => void copyIdentifier(doi, "DOI")}
+                >
+                  <Icon name="copy" />
+                </button>
+              ) : null}
+            </dd>
+          </dl>
+          {codeHref && projectHref ? null : (
+            <p className="ef-missing" data-saved-change={mark("codeUrl") || mark("projectPage")}>
+              未提供{[codeHref ? null : "代码仓库", projectHref ? null : "项目主页"].filter(Boolean).join("、")}
+            </p>
+          )}
+          <BiblioLookup paper={paper} disabled={Boolean(active.length)} />
+          <div className="ef-details-group">
+            <details ref={detailsMotion} className="ef-metadata-details" data-saved-change={mark("authors")}>
+              <summary>
+                <Icon name="right" />
+                <span>作者与机构</span>
+                <span className="ef-details-value">{authorCount ? `${authorCount} 人` : "待补充"}</span>
+              </summary>
+              <div className="ef-details-body ef-author-details">
               {prose ? (
                 <p>{prose.authors || "作者信息待补充"}</p>
               ) : paper.authors.length ? (
@@ -1849,163 +2057,112 @@ function ContextPanel({
               ) : (
                 <p>作者信息待补充</p>
               )}
-              <SourceBadge source={paper.fieldSources?.authors} provider={paper.fieldProviders?.authors} detail={badgeDetail(paper, "作者")} />
-              <p data-saved-change={mark("doi")}>
-                DOI
-                <SourceBadge source={paper.fieldSources?.doi} provider={paper.fieldProviders?.doi} detail={badgeDetail(paper, "DOI")} />
-                <br />
-                <span className="ef-identifier-value">
-                  {doiUrl(doi) ? (
-                    <button type="button" className="mono ef-id-link" onClick={() => void openExternal(doiUrl(doi))}>
-                      {doi}
-                    </button>
-                  ) : (
-                    <span className="mono">{doi || "未提供"}</span>
-                  )}
-                  {doi ? (
-                    <button
-                      type="button"
-                      className="ef-id-copy"
-                      aria-label="复制 DOI"
-                      title="复制 DOI"
-                      onClick={() => void copyIdentifier(doi, "DOI")}
-                    >
-                      <Icon name="copy" />
-                    </button>
+              </div>
+            </details>
+            <details ref={detailsMotion} className="ef-metadata-details">
+              <summary>
+                <Icon name="right" />
+                <span>开源状态</span>
+                <SaveMark id={`open:${paper.id}`} />
+                <span className="ef-details-value">{openSourceLabel}</span>
+              </summary>
+              <div className="ef-details-body">
+            <Segmented
+              label="开源状态"
+              value={paper.codeOpenSource}
+              options={OPEN_SOURCE_CHOICES}
+              onChange={(value) => void setOpenSource(value, paper.id).catch(() => {})}
+            />
+              </div>
+            </details>
+            {sources.length || (parseDone && paper.mineruProvider) ? (
+              <details ref={detailsMotion} className="ef-metadata-details">
+                <summary>
+                  <Icon name="right" />
+                  <span>信息来源</span>
+                </summary>
+                <dl className="ef-details-body ef-facts">
+                  {sources.map(([field, label]) => (
+                    <Fragment key={field}>
+                      <dt>{label}</dt>
+                      <dd>
+                        <SourceBadge source={paper.fieldSources?.[field]} provider={paper.fieldProviders?.[field]} detail={badgeDetail(paper, label)} />
+                      </dd>
+                    </Fragment>
+                  ))}
+                  {parseDone && paper.mineruProvider ? (
+                    <>
+                      <dt>全文</dt>
+                      <dd>MinerU · {providerLabel(paper.mineruProvider)}</dd>
+                    </>
                   ) : null}
-                </span>
-              </p>
-            </div>
-          </details>
-          {/* 解析状态小卡：状态 / 来源 / 失败原因合并呈现；失败时给出下一步动作。 */}
-          {paper.pdfPath ? (
-            <div className={`ef-parse-card${parseFailed ? " is-failed" : ""}`} role="group" aria-label="解析状态">
-              <p className="ef-parse-head">
-                <b>MinerU 解析</b>
-                <span className={`ef-parse-state${parseFailed ? " is-error" : parseDone ? " is-ok" : ""}`}>{parseLabel}</span>
-                {paper.mineruProvider ? (
-                  <span className="ef-parse-provider">· 上次用 {providerLabel(paper.mineruProvider)}</span>
-                ) : null}
-              </p>
-              {paper.mineruError ? <p className="ef-parse-reason">{paper.mineruError}</p> : null}
-              {parseRunning && liveParse ? (
-                <p className="ef-parse-live" aria-live="polite">
-                  {PARSE_STAGE_LABELS[liveParse.stage]}
-                  {liveParse.pages ? ` · 第 ${liveParse.pages.done} / ${liveParse.pages.total} 页` : ""}
-                  {liveParse.provider ? ` · ${providerLabel(liveParse.provider)}` : ""}
-                  <Button type="button" size="sm" variant="text" onClick={() => setJobsOpen(true)}>
-                    查看作业面板
-                  </Button>
-                </p>
-              ) : null}
-              {parseFailed ? (
-                <p className="ef-parse-next">
-                  下次将用：
-                  {mineru.configured
-                    ? effectiveProvider
-                      ? providerLabel(effectiveProvider)
-                      : "暂无可用解析源"
-                    : "尚未配置解析源"}
-                </p>
-              ) : null}
-              <div className="ef-parse-actions">
-                {!mineru.configured ? (
-                  <Button type="button" variant="link" onClick={() => void setMode("system")}>
-                    配置 MinerU 解析源
-                    <Icon name="right" />
-                  </Button>
-                ) : paper.mineruStatus !== "queued" &&
-                  paper.mineruStatus !== "submitted" &&
-                  paper.mineruStatus !== "parsing" &&
-                  paper.mineruStatus !== "done" ? (
-                  <Button type="button" onClick={() => void retryMineru(paper.id)}>
-                    {paper.mineruStatus === "error" || paper.mineruStatus === "cancelled" ? "重新解析" : "发送到 MinerU 解析"}
-                  </Button>
-                ) : null}
-                {parseFailed && mineru.configured ? (
-                  <Button type="button" variant="link" onClick={() => openSystemCard("mineru")}>
-                    去设置测试连接
-                    <Icon name="right" />
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-          <BiblioCacheRow paper={paper} />
-        </ContextBlock>
-
-        <ContextBlock id="toc" title="本页目录">
-          <nav className="ef-toc" aria-label="本页目录">
-            <a
-              href="#abstract"
-              className={activeSection === "abstract" ? "is-active" : ""}
-              onClick={(e) => {
-                e.preventDefault();
-                onJump("abstract");
-              }}
-            >
-              摘要
-            </a>
-            <a
-              href="#fulltext"
-              className={activeSection === "fulltext" ? "is-active" : ""}
-              onClick={(e) => {
-                e.preventDefault();
-                onJump("fulltext");
-              }}
-            >
-              解析全文
-            </a>
-            {visibleHeadings.length ? (
-              <div className="ef-toc-sections">
-                {visibleHeadings.map((heading) => (
-                  <div className="ef-toc-section-row" key={heading.id}>
-                    <a
-                      href={`#${heading.id}`}
-                      className={activeSection === heading.id ? "is-active" : ""}
-                      title={`跳到 §${heading.number} ${heading.text}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        onJump(heading.id);
-                      }}
-                    >
-                      <span className="mono">{heading.number}</span>
-                      {heading.text}
-                    </a>
-                    <button
-                      type="button"
-                      className="ef-toc-copy"
-                      aria-label={`复制引用：§${heading.number} ${heading.text}`}
-                      title="复制「论文+小节」引用"
-                      onClick={() => void copySectionCitation(heading)}
-                    >
-                      <Icon name="copy" />
-                    </button>
-                  </div>
-                ))}
-                {fulltextHeadings.length > TOC_SECTION_LIMIT ? (
-                  <p className="ef-toc-more">另有 {fulltextHeadings.length - TOC_SECTION_LIMIT} 节</p>
-                ) : null}
-              </div>
+                </dl>
+              </details>
             ) : null}
-            {noteOrder.map((kind) => (
-              <a
-                key={kind}
-                href={`#note-${kind}`}
-                className={activeSection === `note-${kind}` ? "is-active" : ""}
-                onClick={(e) => {
-                  e.preventDefault();
-                  onJump(`note-${kind}`);
-                }}
-              >
-                {NOTE_LABELS[kind].zh}
-              </a>
-            ))}
-          </nav>
+          </div>
         </ContextBlock>
 
-        <section className="ef-context-block">
-          <h2 className="ef-context-title">阅读外观</h2>
+        <ContextBlock id="ai" title="AI 助手" icon="spark" className="ef-ai-context" note={aiReady ? undefined : "未配置"}>
+          <div className="ef-ai-buttons">
+            <AiGateButton
+              gated={!hasUsableProvider(settings) || Boolean(active.length)}
+              reason={
+                !hasUsableProvider(settings)
+                  ? "尚未配置可用的 AI 服务：需要启用提供商并填写 API Key（免 Key 本地服务也可以）。"
+                  : "这篇论文有 AI 作业正在进行：等它结束或取消后再发起新的。"
+              }
+              showConfigure={!hasUsableProvider(settings)}
+              action={() => {
+                // AI 不会静默覆盖：手动改过的论文信息先经确认对话框选择保留或覆盖。
+                if (paper.userMetaTouched) {
+                  openDialog("confirm-meta", paper.id);
+                  return;
+                }
+                // 干跑开关：先查询与生成，预览确认后才写库。
+                void runPrepareMeta(paper.id, false, false, previewFirst ? { dryRun: true } : undefined);
+              }}
+            >
+              <Icon name="file" />
+              补全论文信息
+            </AiGateButton>
+            <DraftNotesControls paper={paper} disabled={Boolean(active.length)} previewFirst={previewFirst} />
+            <Switch
+              label="先预览再写入"
+              title="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
+              checked={previewFirst}
+              onChange={(on) => {
+                setPreviewFirst(on);
+                savePreviewFirst(on);
+              }}
+            />
+          </div>
+          {aiReady ? (
+            <details ref={detailsMotion} className="ef-metadata-details">
+              <summary>
+                <Icon name="right" />
+                <span>使用的模型</span>
+              </summary>
+              <div className="ef-details-body">
+                <AiChainPlan settings={settings} />
+              </div>
+            </details>
+          ) : null}
+          {hasUsableProvider(settings) ? null : (
+            <div ref={section}>
+              <AiOnboardingCard />
+              <Button type="button" variant="link" onClick={() => void setMode("system")}>
+                更多服务
+                <Icon name="right" />
+              </Button>
+            </div>
+          )}
+        </ContextBlock>
+
+        <ContextBlock
+          id="appearance"
+          title="阅读外观"
+          note={`字号${FONT_STEP_LABELS[appearance.fontStep]} · 行宽${WIDTH_STEP_LABELS[appearance.width]}`}
+        >
           <div className="ef-appearance">
             <div className="ef-appearance-row" role="group" aria-label="正文字号">
               <span className="ef-appearance-label">字号</span>
@@ -2055,86 +2212,6 @@ function ContextPanel({
               </button>
             </div>
           </div>
-        </section>
-
-        <ContextBlock id="ai" title="AI 助手" icon="spark" className="ef-ai-context">
-          <AiChainPlan settings={settings} />
-          <div className="ef-ai-buttons">
-            <div className="ef-ai-action">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={Boolean(active.length)}
-                title="只查文献库补著录（arXiv/DOI/年份/出处/摘要），不需要配置 AI Key；你手动改过的字段不会被覆盖"
-                onClick={() => void runRefreshLinks(paper.id)}
-              >
-                <Icon name="link" />
-                查询文献库
-              </Button>
-            </div>
-            <AiGateButton
-              gated={!hasUsableProvider(settings) || Boolean(active.length)}
-              reason={
-                !hasUsableProvider(settings)
-                  ? "尚未配置可用的 AI 服务：需要启用提供商并填写 API Key（免 Key 本地服务也可以）。"
-                  : "这篇论文有 AI 作业正在进行：等它结束或取消后再发起新的。"
-              }
-              showConfigure={!hasUsableProvider(settings)}
-              action={() => {
-                // AI 不会静默覆盖：手动改过的论文信息先经确认对话框选择保留或覆盖。
-                if (paper.userMetaTouched) {
-                  openDialog("confirm-meta", paper.id);
-                  return;
-                }
-                // 干跑开关：先查询与生成，预览确认后才写库。
-                void runPrepareMeta(paper.id, false, false, previewFirst ? { dryRun: true } : undefined);
-              }}
-            >
-              <Icon name="file" />
-              补全论文信息
-            </AiGateButton>
-            <Switch
-              label="先预览再写入"
-              title="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
-              checked={previewFirst}
-              onChange={(on) => {
-                setPreviewFirst(on);
-                savePreviewFirst(on);
-              }}
-            />
-            {lookupHint?.paperId === paper.id && lookupHint.notices.length ? (
-              <div ref={section} className="ef-lookup-hint">
-                {lookupHint.notices.map((notice) => (
-                  <p key={`${notice.source}-${notice.code}`}>{notice.message}</p>
-                ))}
-                <button type="button" onClick={() => void setMode("system")}>
-                  设置 → 文献库
-                </button>
-              </div>
-            ) : null}
-            {lookupOutcome?.paperId === paper.id && !lookupOutcome.found ? <LookupRetryForm paper={paper} rootSection={section} /> : null}
-            <DraftNotesControls paper={paper} disabled={Boolean(active.length)} previewFirst={previewFirst} />
-          </div>
-          {active.map((job) => (
-            <div ref={section} key={job.id} className="ef-job-row">
-              <span>
-                {job.status === "running" ? <i className="ef-pulse" aria-hidden="true" /> : null}
-                {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
-              </span>
-              <Button type="button" size="sm" onClick={() => void cancelJob(job.id)}>
-                取消
-              </Button>
-            </div>
-          ))}
-          {hasUsableProvider(settings) ? null : (
-            <div ref={section}>
-              <AiOnboardingCard />
-              <Button type="button" variant="link" onClick={() => void setMode("system")}>
-                更多服务
-                <Icon name="right" />
-              </Button>
-            </div>
-          )}
         </ContextBlock>
       </ScrollArea>
     </aside>

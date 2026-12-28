@@ -129,6 +129,7 @@ async function markReadingStatus(page) {
   await page.getByRole("status").filter({ hasText: "阅读状态已更新为已读" }).waitFor();
   await statusStrip(page).filter({ hasText: /已读\s*2\s*\/\s*4/ }).waitFor();
   // 复读区出现（#59 去掉了「文库记录」小字，持久化由下面的重载检查证明）。
+  await page.locator(".ef-context .ef-reread summary").click();
   await page.getByRole("textbox", { name: "复读备注" }).waitFor();
   const rereadNote = "二刷验证消融实验";
   await page.getByRole("textbox", { name: "复读备注" }).fill(rereadNote);
@@ -144,6 +145,7 @@ async function markReadingStatus(page) {
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).click();
+  await page.locator(".ef-context .ef-reread summary").click();
   await page.locator(".ef-reread-list").filter({ hasText: rereadNote }).waitFor();
 }
 
@@ -231,6 +233,8 @@ async function readingHolds(page, capture) {
   await page.getByText("AI 服务设置已保存（已启用 1 个提供商）。").waitFor();
   await clickMode(page, "阅读");
   await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
+  // AI 助手默认收起。
+  await page.getByRole("button", { name: "展开AI 助手" }).click();
   await page.getByRole("button", { name: "起草阅读笔记" }).click();
   const draft = page.locator(".ef-draft-controls");
   await draft.waitFor();
