@@ -14,6 +14,7 @@ import {
   formatElapsed,
   formatEta,
   formatSpan,
+  jobTaskState,
   providerName,
   summarizeDomains,
   type ActiveJobView,
@@ -43,6 +44,7 @@ import { useField } from "../store";
 import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
+import { TaskGlyph } from "./TaskGlyph";
 import { Button, Icon, Segmented, Switch } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
@@ -713,7 +715,7 @@ function JobCard({
     >
       <div className="ef-jobcard-top">
         <span className="ef-jobcard-type">
-          <Icon name={isMineru ? "file" : "spark"} />
+          <TaskGlyph state={jobTaskState(job.type, job.status, job.stage)} />
           {job.typeLabel}
         </span>
         {job.auto ? <span className="ef-jobcard-tag">解析后自动</span> : null}
@@ -919,6 +921,7 @@ function QueueList({
             return (
               <li key={item.paperId} className={`ef-queue-row${index === 0 && !item.waiting ? " is-next" : ""}`}>
                 <span className="ef-queue-index mono">{pad2(index + 1)}</span>
+                <TaskGlyph state="wait" />
                 <button
                   type="button"
                   className="ef-queue-title"

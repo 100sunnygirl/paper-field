@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { getActivity, subscribeActivity, type JobStage } from "../lib/activity";
+import { jobTaskState } from "../lib/jobsView";
 import { currentKeymap, eventMatchesBinding } from "../lib/keymap";
 import {
   FONT_STEPS,
@@ -100,6 +101,7 @@ import { announce } from "./Announcer";
 import { GateButton, GateGroup } from "./GateCard";
 import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
+import { TaskGlyph } from "./TaskGlyph";
 import { Bone, ContextSkeleton, PaperPageSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
 import {
@@ -1814,7 +1816,7 @@ function ContextPanel({
           {active.map((job) => (
             <div ref={section} key={job.id} className="ef-job-row">
               <span>
-                {job.status === "running" ? <i className="ef-pulse" aria-hidden="true" /> : null}
+                <TaskGlyph state={jobTaskState(job.type, job.status, activity.jobs[job.id]?.stage)} />
                 {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
               </span>
               <Button type="button" size="sm" onClick={() => void cancelJob(job.id)}>

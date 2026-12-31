@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { getActivity, subscribeActivity } from "../lib/activity";
 import { splitAuthorList } from "../lib/authorList";
 import { activePaperJobs, intakeBoard, looksLikeTitle } from "../lib/intake";
-import { jobStageLine } from "../lib/jobsView";
+import { jobStageLine, jobTaskState } from "../lib/jobsView";
 import { openLocalPdf } from "../lib/mineru";
 import { classifyParseError, parseErrorSummary } from "../lib/parseErrors";
 import { FIELD_SOURCE_LABELS, JOB_TYPE_LABELS, type Author, type PaperDetail, type PaperListItem } from "../lib/types";
@@ -11,6 +11,7 @@ import { useField } from "../store";
 import { stageMotion, useSection } from "./motion";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { ScrollArea } from "./ScrollArea";
+import { TaskGlyph } from "./TaskGlyph";
 import { Button, Icon } from "./ui";
 
 interface Fields {
@@ -64,9 +65,7 @@ function sourceLine(paper: PaperDetail, pageTitle: string | null): string {
   return [...bySource].map(([source, labels]) => `${labels.join("、")}：${source}`).join("；");
 }
 
-function rowState(paper: PaperListItem): string {
-  return paper.firstAuthor || paper.venue || paper.year != null ? "信息已找到，待确认" : "要手动填";
-}
+const hasInfo = (paper: PaperListItem) => Boolean(paper.firstAuthor || paper.venue || paper.year != null);
 
 /**
  * 入库：左边是要核对的论文，中间是 PDF 首页，右边是要核对的信息，一篇一篇往下过。
@@ -160,8 +159,9 @@ export function IntakeView() {
                     void selectPaper(row.id).catch(() => undefined);
                   }}
                 >
+                  <TaskGlyph state={done ? "done" : hasInfo(row) ? "confirm" : "fill"} />
                   <span>{paperName(row)}</span>
-                  <small>{done ? "已核对" : rowState(row)}</small>
+                  <small>{done ? "已核对" : hasInfo(row) ? "信息已找到，待确认" : "要手动填"}</small>
                 </button>
               </li>
             );
@@ -417,12 +417,27 @@ function IntakeTray({ idle }: { idle: boolean }) {
   ].filter(Boolean);
   if (!summary.length) return null;
   const open = choice ?? idle;
+  const workState = (paper: PaperListItem) => {
+    const job = active.get(paper.id);
+    if (job) return jobTaskState(job.type, job.status, activity.jobs[job.id]?.stage);
+    return paper.mineruStatus === "queued" ? "wait" : "parse";
+  };
+  // 收起时只放一个：有在跑的就放它，不放还在排队的。
+  const lead = working.map(workState).sort((a, b) => Number(a === "wait") - Number(b === "wait"))[0];
   const ids = (papers: PaperListItem[]) => papers.map((paper) => paper.id);
 
   return (
     <div className="ef-intake-tray">
       <button type="button" className="ef-intake-tray-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
-        <span>{summary.join(" · ")}</span>
+        {lead && !open ? <TaskGlyph state={lead} /> : null}
+        <span>
+          {summary.map((part, index) => (
+            <Fragment key={part}>
+              {index ? " · " : ""}
+              <span>{part}</span>
+            </Fragment>
+          ))}
+        </span>
         <Icon name={open ? "down" : "up"} />
       </button>
       {open ? (
@@ -450,6 +465,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
                 const reason = classifyParseError(paper.mineruError);
                 return (
                   <li key={paper.id}>
+                    <TaskGlyph state="fail" />
                     <b>{paperName(paper)}</b>
                     <small className="is-error" data-tip={paper.mineruError ?? undefined}>
                       {reason.label}：{parseErrorSummary(paper.mineruError)}
@@ -493,6 +509,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
             >
               {importFailures.map((entry) => (
                 <li key={entry.path}>
+                  <TaskGlyph state="fail" />
                   <b>{entry.name}</b>
                   <small className="is-error">{entry.message}</small>
                   <span>
@@ -523,6 +540,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
                 const job = active.get(paper.id);
                 return (
                   <li key={paper.id}>
+                    <TaskGlyph state={workState(paper)} />
                     {job ? (
                       <button type="button" className="is-title" onClick={() => highlightJob(job.id)}>
                         {paperName(paper)}
@@ -567,6 +585,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
             >
               {unparsed.map((paper) => (
                 <li key={paper.id}>
+                  <TaskGlyph state="idle" />
                   <b>{paperName(paper)}</b>
                 </li>
               ))}
