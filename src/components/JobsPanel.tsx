@@ -14,6 +14,7 @@ import {
   formatElapsed,
   formatEta,
   formatSpan,
+  jobProgress,
   jobTaskState,
   leadTask,
   providerName,
@@ -46,6 +47,7 @@ import { useField } from "../store";
 import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
+import { JobSilk } from "./JobSilk";
 import { TaskGlyph } from "./TaskGlyph";
 import { Button, Icon, Segmented, Switch } from "./ui";
 
@@ -729,7 +731,20 @@ function JobCard({
           llmChain.length > 1 ? ` · 失败时回退其余 ${llmChain.length - 1} 个` : ""
         }`
       : null;
-  const pagePct = job.pages ? Math.round((job.pages.done / job.pages.total) * 100) : null;
+  const what = (
+    <>
+      <button type="button" className="ef-jobcard-title" onClick={() => void onJump(job.paperId, job.domainId)}>
+        {job.title}
+      </button>
+      {job.domainName || job.batch || via ? (
+        <p className="ef-jobcard-meta">
+          {[job.domainName, job.batch ? `本批第 ${job.batch.index}/${job.batch.total} 篇` : null, via]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      ) : null}
+    </>
+  );
   return (
     <article
       ref={cardRef}
@@ -749,20 +764,7 @@ function JobCard({
           取消
         </Button>
       </div>
-      <button
-        type="button"
-        className="ef-jobcard-title"
-        onClick={() => void onJump(job.paperId, job.domainId)}
-      >
-        {job.title}
-      </button>
-      {job.domainName || job.batch || via ? (
-        <p className="ef-jobcard-meta">
-          {[job.domainName, job.batch ? `本批第 ${job.batch.index}/${job.batch.total} 篇` : null, via]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      ) : null}
+      {job.status === "running" ? <JobSilk progress={jobProgress(job.type, job.status, job)}>{what}</JobSilk> : what}
 
       <ol className="ef-steps" aria-label="作业阶段">
         {job.steps.map((step, i) => (
@@ -785,30 +787,12 @@ function JobCard({
         ))}
       </ol>
 
-      <div className="ef-jobcard-progress">
-        {job.pages && pagePct !== null ? (
-          <div
-            className="ef-progress"
-            role="progressbar"
-            aria-label="解析页进度"
-            aria-valuemin={0}
-            aria-valuemax={job.pages.total}
-            aria-valuenow={job.pages.done}
-          >
-            <i style={{ width: `${pagePct}%` }} />
-          </div>
-        ) : job.status === "running" ? (
-          <div className="pf-sweep" aria-hidden="true" />
-        ) : (
-          <div className="ef-progress is-idle" aria-hidden="true" />
-        )}
-        <p className="ef-jobcard-hint">
-          <span>{job.stageHint}</span>
-          {job.stageElapsedMs !== null ? (
-            <span className="mono">本阶段 {formatElapsed(job.stageElapsedMs)}</span>
-          ) : null}
-        </p>
-      </div>
+      <p className="ef-jobcard-hint">
+        <span>{job.stageHint}</span>
+        {job.stageElapsedMs !== null ? (
+          <span className="mono">本阶段 {formatElapsed(job.stageElapsedMs)}</span>
+        ) : null}
+      </p>
     </article>
   );
 }

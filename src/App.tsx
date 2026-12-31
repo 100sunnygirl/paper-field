@@ -20,6 +20,7 @@ import { MergeDomainDialog } from "./components/MergeDomainDialog";
 import { AiDiffDialog, MetaPreviewDialog, NotePreviewDialog } from "./components/AiAudit";
 import { ReadingStage } from "./components/Dossier";
 import { PaperNav } from "./components/FieldView";
+import { SilkDefs } from "./components/JobSilk";
 import { JobsPanel } from "./components/JobsPanel";
 import { BrandAvatar, Dock, Rail, StatusStrip } from "./components/Shell";
 import { SystemView } from "./components/SystemView";
@@ -338,6 +339,7 @@ export default function App() {
           />
         </>
       )}
+      <SilkDefs />
       <StatusStrip />
       {/* 作业面板：从状态条「作业」入口上拉的非模态浮层，层级低于对话框、高于列表抽屉。 */}
       <JobsPanel />

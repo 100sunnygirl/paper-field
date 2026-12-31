@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { getActivity, subscribeActivity, type JobStage } from "../lib/activity";
-import { jobTaskState } from "../lib/jobsView";
+import { jobProgress, jobTaskState } from "../lib/jobsView";
 import { currentKeymap, eventMatchesBinding } from "../lib/keymap";
 import {
   FONT_STEPS,
@@ -101,6 +101,7 @@ import { announce } from "./Announcer";
 import { GateButton, GateGroup } from "./GateCard";
 import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
+import { JobSilk } from "./JobSilk";
 import { TaskGlyph } from "./TaskGlyph";
 import { Bone, ContextSkeleton, PaperPageSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
@@ -1815,10 +1816,18 @@ function ContextPanel({
           </section>
           {active.map((job) => (
             <div ref={section} key={job.id} className="ef-job-row">
-              <span>
-                <TaskGlyph state={jobTaskState(job.type, job.status, activity.jobs[job.id]?.stage)} />
-                {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
-              </span>
+              {job.status === "running" ? (
+                <JobSilk className="is-row" progress={jobProgress(job.type, job.status, activity.jobs[job.id])}>
+                  <TaskGlyph state={jobTaskState(job.type, job.status, activity.jobs[job.id]?.stage)} />
+                  <b>{JOB_TYPE_LABELS[job.type]}</b>
+                  <small>{JOB_STATUS_LABELS[job.status]}</small>
+                </JobSilk>
+              ) : (
+                <span>
+                  <TaskGlyph state={jobTaskState(job.type, job.status, activity.jobs[job.id]?.stage)} />
+                  {JOB_TYPE_LABELS[job.type]} · {JOB_STATUS_LABELS[job.status]}
+                </span>
+              )}
               <Button type="button" size="sm" onClick={() => void cancelJob(job.id)}>
                 取消
               </Button>
