@@ -60,10 +60,17 @@ function persist(ids: string[]): void {
   }
 }
 
+/**
+ * 队列里还要读的部分：已读的不算。它们的记录留着，撤销「标为已读」时回到队列；
+ * 用户下次改动队列时才真正去掉（下面几个函数的 isLive）。
+ */
+type IsLive = (paperId: string) => boolean;
+const everything: IsLive = () => true;
+
 /** 加入队列（已存在保持原位，不重复加入）；返回新队列。 */
-export function readNextAdd(paperId: string): string[] {
+export function readNextAdd(paperId: string, isLive: IsLive = everything): string[] {
   if (!paperId) return readNextList();
-  const current = readNextList();
+  const current = readNextList().filter(isLive);
   if (current.includes(paperId)) return current;
   const ids = [...current, paperId].slice(-READ_NEXT_LIMIT);
   persist(ids);
@@ -78,8 +85,8 @@ export function readNextRemove(paperId: string): string[] {
 }
 
 /** 调整顺序：to = top / up / down；非法移动原样返回。 */
-export function readNextMove(paperId: string, to: "top" | "up" | "down"): string[] {
-  const ids = readNextList();
+export function readNextMove(paperId: string, to: "top" | "up" | "down", isLive: IsLive = everything): string[] {
+  const ids = readNextList().filter(isLive);
   const at = ids.indexOf(paperId);
   if (at < 0) return ids;
   const target = to === "top" ? 0 : to === "up" ? at - 1 : at + 1;

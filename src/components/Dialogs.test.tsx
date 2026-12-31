@@ -976,17 +976,17 @@ describe("DomainPickerDialog · 移动的去向选择", () => {
     return movePaper;
   }
 
-  it("移动对话框提供「跟随到目标领域 / 留在当前领域」选择并传给 movePaper", async () => {
+  it("移动对话框提供「留在原处 / 去目标领域」选择并传给 movePaper", async () => {
     localStorage.removeItem("paper-field.move-follow");
     const movePaper = await renderMoving();
-    // 默认跟随
+    // 默认留在原处
     fireEvent.click(screen.getByText("领域乙"));
-    expect(movePaper).toHaveBeenCalledWith("d-2", "p1", { follow: true });
-    // 切到留在当前领域：选择随本机记忆
-    fireEvent.click(screen.getByRole("radio", { name: "留在当前领域" }));
+    expect(movePaper).toHaveBeenCalledWith("d-2", "p1", { follow: false });
+    // 切到去目标领域：选择随本机记忆
+    fireEvent.click(screen.getByRole("radio", { name: "去目标领域" }));
     fireEvent.click(screen.getByText("领域乙"));
-    expect(movePaper).toHaveBeenLastCalledWith("d-2", "p1", { follow: false });
-    expect(localStorage.getItem("paper-field.move-follow")).toBe("stay");
+    expect(movePaper).toHaveBeenLastCalledWith("d-2", "p1", { follow: true });
+    expect(localStorage.getItem("paper-field.move-follow")).toBe("follow");
     localStorage.removeItem("paper-field.move-follow");
   });
 
@@ -1089,7 +1089,7 @@ describe("DomainPickerDialog · 搜索、最近置顶与键盘选择", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(movePaper).toHaveBeenCalledTimes(1);
     // 合并语义：键盘选择与点击同走 pick()，同样带上「移动后去向」偏好（默认跟随）。
-    expect(movePaper).toHaveBeenCalledWith("d-2", "p-9", { follow: true });
+    expect(movePaper).toHaveBeenCalledWith("d-2", "p-9", { follow: false });
   });
 
   it("重新打开时清空搜索词并重置高亮", () => {
@@ -1138,7 +1138,7 @@ describe("DomainPickerDialog · 移动模式就地新建领域并移入", () => 
     fireEvent.change(input, { target: { value: " 世界模型 " } });
     fireEvent.click(screen.getByRole("button", { name: "创建并移入" }));
     await waitFor(() => expect(createDomainAndMove).toHaveBeenCalledTimes(1));
-    expect(createDomainAndMove).toHaveBeenCalledWith("世界模型", "p-9");
+    expect(createDomainAndMove).toHaveBeenCalledWith("世界模型", "p-9", { follow: false });
   });
 
   it("输入框内 Enter 同样提交；名称为空给出中文提示且不调用", () => {
@@ -1151,7 +1151,7 @@ describe("DomainPickerDialog · 移动模式就地新建领域并移入", () => 
     expect(createDomainAndMove).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "世界模型" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(createDomainAndMove).toHaveBeenCalledWith("世界模型", "p-9");
+    expect(createDomainAndMove).toHaveBeenCalledWith("世界模型", "p-9", { follow: false });
   });
 
   it("搜索无匹配时 Enter 把搜索词带进新建输入，再 Enter 完成创建", async () => {
@@ -1164,7 +1164,7 @@ describe("DomainPickerDialog · 移动模式就地新建领域并移入", () => 
     const input = screen.getByLabelText("新领域名称");
     expect(input).toHaveValue("具身智能");
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(createDomainAndMove).toHaveBeenCalledWith("具身智能", "p-9"));
+    await waitFor(() => expect(createDomainAndMove).toHaveBeenCalledWith("具身智能", "p-9", { follow: false }));
   });
 
   it("创建失败时显示错误信息，输入与展开状态保留", async () => {
@@ -1250,7 +1250,7 @@ describe("DomainPickerDialog · 批量移动（move-checked）", () => {
     });
     act(() => useField.getState().openDialog("move-checked"));
     render(<DomainPickerDialog />);
-    expect(screen.getByText("移动选中论文到其他领域")).toBeInTheDocument();
+    expect(screen.getByText("移动选中论文到领域")).toBeInTheDocument();
     expect(screen.getByText("已选 2 篇")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /指令对齐/ }));
     expect(moveCheckedPapers).toHaveBeenCalledTimes(1);
@@ -1417,7 +1417,7 @@ describe("DomainPickerDialog · 领域行显示论文数、已读进度与最近
   });
 });
 
-describe("DomainDialog · 删除确认升级（数量清单 / 先导出 / 迁移后删除）", () => {
+describe("DomainDialog · 删除确认升级（数量清单 / 先导出 / 合并）", () => {
   beforeEach(() => {
     vi.mocked(repo.domainCensus).mockReset();
     vi.mocked(repo.domainCensus).mockResolvedValue([]);
@@ -1448,33 +1448,30 @@ describe("DomainDialog · 删除确认升级（数量清单 / 先导出 / 迁移
     void rerender;
   });
 
-  it("提供「先导出为 Markdown」与「迁移到其他领域后删除」；迁移选目标后执行并关闭", async () => {
+  it("写明进回收站和 PDF 的去处；可先导出，也可改为合并到其他领域", async () => {
     vi.mocked(repo.domainDeletionStats).mockResolvedValue({ papers: 2, notes: 5, read: 1 });
-    const migrateDomainThenDelete = vi.fn(async () => undefined);
     const exportPapers = vi.fn(async () => undefined);
-    useField.setState({ migrateDomainThenDelete, exportPapers });
+    useField.setState({ exportPapers });
     openEditDomain();
     fireEvent.click(screen.getByRole("button", { name: "删除领域…" }));
     const exportBtn = await screen.findByRole("button", { name: "先导出为 Markdown 再删除" });
     // 数量清单是异步的。按钮在统计回来之前是禁用的，点下去不会调用导出。
     await waitFor(() => expect(exportBtn).toBeEnabled());
+    const copy = document.querySelector(".ef-domain-delete-review")?.textContent ?? "";
+    expect(copy).toContain("回收站，30 天内");
+    expect(copy).toContain("你原来的 PDF 文件不受影响");
     fireEvent.click(exportBtn);
     expect(exportPapers).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "迁移到其他领域后删除…" }));
-    const select = screen.getByLabelText("迁入领域");
-    fireEvent.change(select, { target: { value: "d-2" } });
-    fireEvent.click(screen.getByRole("button", { name: "迁移并删除领域" }));
-    await waitFor(() => expect(migrateDomainThenDelete).toHaveBeenCalledWith("d-2"));
+    fireEvent.click(screen.getByRole("button", { name: "保留论文，合并到其他领域…" }));
+    expect(useField.getState().dialog).toBe("merge-domain");
   });
 
-  it("未选迁移目标时「迁移并删除领域」禁用；空领域导出按钮禁用", async () => {
+  it("空领域导出按钮禁用", async () => {
     vi.mocked(repo.domainDeletionStats).mockResolvedValue({ papers: 0, notes: 0, read: 0 });
     openEditDomain();
     fireEvent.click(screen.getByRole("button", { name: "删除领域…" }));
     expect(await screen.findByRole("button", { name: "先导出为 Markdown 再删除" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "迁移到其他领域后删除…" }));
-    expect(screen.getByRole("button", { name: "迁移并删除领域" })).toBeDisabled();
   });
 });
 
@@ -1667,7 +1664,7 @@ describe("DomainPickerDialog · 移动时论文所在的领域", () => {
     expect(current).toBeDisabled();
     expect(current).toHaveTextContent("当前");
     fireEvent.keyDown(screen.getByLabelText("搜索领域"), { key: "Enter" });
-    expect(movePaper).toHaveBeenCalledWith("d-2", "p-9", { follow: true });
+    expect(movePaper).toHaveBeenCalledWith("d-2", "p-9", { follow: false });
   });
 });
 

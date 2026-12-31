@@ -86,19 +86,21 @@ export function IntakeView() {
   const [reviewed, setReviewed] = useState<PaperListItem[]>([]);
   // 查文献库会先存标题，论文随即不再「待核对」：确认之前仍把它留在队列里。
   const [held, setHeld] = useState<string[]>([]);
+  // 核对过又删掉的不留在队列里；撤销删除后会自己回来。
+  const reviewedLive = reviewed.filter((row) => intake.some((item) => item.id === row.id));
   const formRef = useRef<HTMLFormElement>(null);
   const [pageTitles, setPageTitles] = useState<Record<string, string>>({});
   // 核对过的论文只有点开才再显示；全部核对完时右边是收尾，不停在最后一篇上。
   const [reopened, setReopened] = useState<string | null>(null);
   const [focusFor, setFocusFor] = useState<string | null>(null);
 
-  const reviewedIds = new Set(reviewed.map((row) => row.id));
+  const reviewedIds = new Set(reviewedLive.map((row) => row.id));
   const waiting = intake.filter(
     (row) =>
       !reviewedIds.has(row.id) &&
       (board.review.includes(row) || held.includes(row.id) || (drafts.has(row.id) && row.readingStatus !== "read")),
   );
-  const rows = [...waiting, ...reviewed];
+  const rows = [...waiting, ...reviewedLive];
   const selected = rows.find((row) => row.id === selectedPaperId) ?? null;
   const current = selected && (!reviewedIds.has(selected.id) || reopened === selected.id) ? selected : null;
   const firstId = waiting[0]?.id ?? null;
@@ -139,7 +141,7 @@ export function IntakeView() {
           <h1>入库</h1>
           {rows.length ? (
             <span role="status">
-              已核对 {reviewed.length} / {rows.length}
+              已核对 {reviewedLive.length} / {rows.length}
             </span>
           ) : null}
           <Button type="button" size="sm" className="ef-intake-jobs" onClick={() => setJobsOpen(true)}>
@@ -203,7 +205,7 @@ export function IntakeView() {
         </>
       ) : waiting.length ? null : (
         <section className="ef-intake-done">
-          <h2>{reviewed.length ? `${reviewed.length} 篇都核对完了` : "没有要核对的论文"}</h2>
+          <h2>{reviewedLive.length ? `${reviewedLive.length} 篇都核对完了` : "没有要核对的论文"}</h2>
           <Button type="button" variant="primary" onClick={() => void setMode("next")}>
             去接下来读
           </Button>
@@ -242,6 +244,7 @@ function ReviewForm({
   onConfirmed: (title: string) => Promise<void>;
 }) {
   const domains = useField((s) => s.domains);
+  const openDialog = useField((s) => s.openDialog);
   const savePaperPatch = useField((s) => s.savePaperPatch);
   const saveAuthors = useField((s) => s.saveAuthors);
   const runRefreshLinks = useField((s) => s.runRefreshLinks);
@@ -318,6 +321,10 @@ function ReviewForm({
               打开 PDF
             </Button>
           ) : null}
+          <Button type="button" size="sm" variant="text" onClick={() => openDialog("delete-paper", paper.id)}>
+            <Icon name="trash" />
+            删除…
+          </Button>
         </div>
         <label className="ef-field">
           <span>标题</span>

@@ -33,6 +33,28 @@ fn library_file_name(stored: &str) -> Option<&str> {
     valid.then_some(rest)
 }
 
+/// 删除文库里的 PDF 副本：一个删不掉不影响其余的，最后一并报错；已经不在的算删掉了。
+pub fn delete_copies(config_dir: &Path, stored: &[String]) -> Result<(), String> {
+    let library = config_dir.join(LIBRARY_DIR);
+    let mut failed = Vec::new();
+    for item in stored {
+        let Some(name) = library_file_name(item) else {
+            failed.push(format!("{item}：不是文库里的文件"));
+            continue;
+        };
+        match std::fs::remove_file(library.join(name)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => failed.push(format!("{item}：{e}")),
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("；"))
+    }
+}
+
 /// 网络共享 / 设备 / verbatim 路径：`\\server\share`、`//server/share`、`\\?\`、`\\.\`、`\??\`。
 /// 所有平台一律拒绝：Windows 上一碰（is_file / 打开）就会向对方 SMB 服务器认证，泄露 NTLM 哈希；
 /// 恢复来的数据库里可能就写着这种路径。
@@ -301,6 +323,24 @@ mod tests {
         let dir = crate::test_util::unique_temp_dir(&format!("pf-library-{name}"));
         fs::create_dir_all(dir.join(LIBRARY_DIR)).unwrap();
         dir
+    }
+
+    #[test]
+    fn deletes_only_library_copies() {
+        let config = dir("delete");
+        let copy = config.join(LIBRARY_DIR).join("a.pdf");
+        let outside = config.join("mine.pdf");
+        fs::write(&copy, b"%PDF").unwrap();
+        fs::write(&outside, b"%PDF").unwrap();
+        let names = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        delete_copies(&config, &names(&["library/a.pdf", "library/gone.pdf"])).unwrap();
+        assert!(!copy.exists());
+
+        let outside_abs = outside.to_string_lossy().into_owned();
+        assert!(delete_copies(&config, &names(&["library/../mine.pdf", &outside_abs])).is_err());
+        assert!(outside.exists());
+        fs::remove_dir_all(&config).ok();
     }
 
     #[test]

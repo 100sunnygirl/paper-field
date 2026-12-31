@@ -2813,12 +2813,12 @@ export function ReadingStage({
             论文标题从下方滑入，标题离开视口时工具条仍保留「正在读哪篇」。 */}
         <span className="ef-toolbar-label">
           <span className="ef-toolbar-crumb">
-            {/* 面包屑上的领域名即「移动到其他领域」的直达入口（高频动作不再藏进 ⋯ 菜单）。 */}
+            {/* 面包屑上的领域名即「移动到领域」的直达入口（高频动作不再藏进 ⋯ 菜单）。 */}
             <button
               type="button"
               className="ef-crumb-domain"
-              data-tip={`移动到其他领域（当前：${paper.domain.name}）`}
-              aria-label={`移动到其他领域：${paper.domain.name}`}
+              data-tip={`移动到领域（当前：${paper.domain.name}）`}
+              aria-label={`移动到领域：${paper.domain.name}`}
               onClick={() => openDialog("move-paper", paper.id)}
             >
               {paper.domain.name}
@@ -2926,7 +2926,7 @@ export function ReadingStage({
             </button>
             <button type="button" role="menuitem" tabIndex={-1} onClick={() => runMenuAction("move-paper")}>
               <Icon name="inbox" />
-              移动到其他领域
+              移动到领域
             </button>
             <button type="button" role="menuitem" tabIndex={-1} className="danger" onClick={() => runMenuAction("delete-paper")}>
               <Icon name="trash" />

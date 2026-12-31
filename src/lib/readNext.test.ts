@@ -31,6 +31,13 @@ describe("readNext · 接下来读短队列（本机）", () => {
     expect(readNextMove("a", "up")).toEqual(["a", "c", "b"]);
   });
 
+  it("读完的不占位置：编辑队列时剔除，上移只在看得见的几篇之间换", () => {
+    for (const id of ["a", "read", "b"]) readNextAdd(id);
+    const isLive = (id: string) => id !== "read";
+    expect(readNextMove("b", "up", isLive).filter(isLive)).toEqual(["b", "a"]);
+    expect(readNextAdd("c", isLive).filter(isLive)).toEqual(["b", "a", "c"]);
+  });
+
   it(`上限 ${READ_NEXT_LIMIT}：超出裁最旧`, () => {
     for (let i = 0; i < READ_NEXT_LIMIT + 3; i += 1) readNextAdd(`p${i}`);
     const ids = readNextList();

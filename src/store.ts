@@ -86,17 +86,18 @@ import { domainSpotOf, saveDomainSpot } from "./lib/domainSpot";
 import { hasStructuredQuery, parseSearchQuery } from "./lib/searchQuery";
 import { deferPaper, deferredPaperIds, undeferPaper } from "./lib/deferredPapers";
 import { intakeBoard } from "./lib/intake";
-import { repo } from "./lib/repo";
+import { repo, type MergeUndo, type TrashedPaper } from "./lib/repo";
 import { cancelChat, completeChat, hasUsableProvider, loadSettings, readLlmSettings, saveSettings, type LlmSaveInput } from "./lib/settings";
 import { loadAutoBackfill } from "./lib/aiPrefs";
 import { log } from "./lib/logger";
 import {
+  clearDeleteUndo,
   DELETE_UNDO_TOAST_MS,
   saveDeleteUndo,
   takeDeleteUndo,
   type DeleteUndoEntry,
 } from "./lib/deleteUndo";
-import { dismissAll, dismissError, endProgress, notify, type ToastAction } from "./toasts";
+import { dismiss, dismissAll, dismissError, endProgress, getToasts, notify, type ToastAction } from "./toasts";
 import { pushNotice, resolveNotice, type NoticeAction, type NoticeInput } from "./notices";
 import type {
   AppMode,
@@ -127,6 +128,8 @@ interface Flash {
   tone: "ok" | "warn" | "error";
   text: string;
   action?: ToastAction;
+  /** 排在 action 前面的次要按钮（如移动后的「去看看」）。 */
+  secondary?: ToastAction;
   /** 本条通知的停留时长（毫秒）；缺省按 tone，带按钮的 8 秒。限时撤销（删除/移动）用 10 秒。 */
   durationMs?: number;
   /** 同 key 就地替换（进行中 → 结果）；不同 key 各自独立，各带各的撤销。 */
@@ -429,8 +432,6 @@ interface FieldState {
   /** 领域手动排序：把新顺序（id 数组）写回 sort_order 并同步 store 里的领域列表。 */
   applyDomainOrder: (orderedIds: string[]) => Promise<void>;
   deleteDomain: () => Promise<void>;
-  /** 迁移后删除：把该领域全部论文移入目标领域，再删除空的旧领域。 */
-  migrateDomainThenDelete: (toDomainId: string) => Promise<void>;
   /** 领域合并预览：两边论文数与同名条目。 */
   previewDomainMerge: (fromDomainId: string, intoDomainId: string) => Promise<{
     fromName: string;
@@ -447,6 +448,10 @@ interface FieldState {
   restoreTrashedDomain: (id: string) => Promise<void>;
   /** 领域回收站彻底删除：快照不可再恢复。 */
   purgeTrashedDomain: (id: string) => Promise<void>;
+  /** 回收站里单独删除的论文。 */
+  listTrashedPapers: () => Promise<TrashedPaper[]>;
+  restoreTrashedPapers: (ids: string[]) => Promise<void>;
+  purgeTrashedPapers: (ids: string[]) => Promise<void>;
   importPdfs: (
     paths: string[],
     onProgress?: (done: number, total: number, current: string) => void,
@@ -528,12 +533,12 @@ interface FieldState {
   clearPaperReReads: (paperId: string) => Promise<void>;
   movePaper: (domainId: string, paperId?: string, options?: { follow?: boolean }) => Promise<void>;
   /** 「撤销移回」的落点：移回原领域并带着用户回去（不再二次提供撤销）。 */
-  movePaperBack: (originDomainId: string, paperId: string) => Promise<void>;
+  movePaperBack: (originDomainId: string, paperId: string, options?: { follow?: boolean }) => Promise<void>;
   /** 为已有论文关联 / 替换本机 PDF（编辑对话框与拖入正文舞台共用）。 */
   /** relink：现有文件打不开时重新关联，选回同一个原文件也重新复制一份进文库。 */
   attachPaperPdf: (paperId: string, path: string, options?: { relink?: boolean }) => Promise<void>;
   /** 移动对话框内就地新建领域并把目标论文移入：一次完成「建领域 + 移动」。 */
-  createDomainAndMove: (name: string, paperId?: string) => Promise<void>;
+  createDomainAndMove: (name: string, paperId?: string, options?: { follow?: boolean }) => Promise<void>;
   deletePaper: (paperId?: string) => Promise<void>;
   /** 撤销一次删除（论文 / 批量 / 领域；缺省最近一次）：缓冲里的快照原样回插；窗口已过则提示。 */
   undoDelete: (undoId?: string) => Promise<void>;
@@ -720,6 +725,12 @@ async function snapshotForUndo(capture: () => Promise<DeleteUndoEntry> | undefin
 }
 
 /** 删除通知：有快照就带「撤销删除」（10 秒窗口），并且只撤销这一次删除（undoId）。 */
+/** 从回收站恢复或彻底删除后，还开着的「撤销删除」不再成立：再点会改动刚处理好的内容。其余删除仍可从回收站恢复。 */
+function retireDeleteUndo(): void {
+  clearDeleteUndo();
+  for (const toast of getToasts()) if (toast.key?.startsWith("delete:")) dismiss(toast.id);
+}
+
 function deletedFlash(text: string, undoId: string | null): Flash {
   if (undoId === null) return { tone: "ok", text };
   return {
@@ -1051,6 +1062,7 @@ export const useField = create<FieldState>((set, get) => ({
       notify(flash.tone, flash.text, {
         ...(flash.durationMs !== undefined ? { durationMs: flash.durationMs } : {}),
         ...(flash.action ? { action: flash.action } : {}),
+        ...(flash.secondary ? { secondary: flash.secondary } : {}),
         ...(flash.key !== undefined ? { key: flash.key } : {}),
         ...(flash.progress ? { progress: true } : {}),
       });
@@ -1711,9 +1723,9 @@ export const useField = create<FieldState>((set, get) => ({
         undoId = saveDeleteUndo(entry);
       }
       await reloadAfterWrite();
-      const kept = trashed && paperIds.length ? " 回收站保留 30 天，可在设置里恢复。" : "";
+      const kept = trashed ? "，回收站保留 30 天" : "";
       get().setFlash(
-        deletedFlash(`已删除领域「${domainName}」${paperIds.length ? `与 ${paperIds.length} 篇论文` : ""}。${kept}`, undoId),
+        deletedFlash(`已删除领域「${domainName}」${paperIds.length ? `与 ${paperIds.length} 篇论文` : ""}${kept}。`, undoId),
       );
     } catch (err) {
       get().setFlash({ tone: "error", text: `删除领域失败：${errText(err)}，数据未改动。` });
@@ -1731,7 +1743,8 @@ export const useField = create<FieldState>((set, get) => ({
     try {
       // 与删除域同一口径：先取消在途作业，再整体迁移并删除来源域。
       await forgetPapers(await repo.paperIdsInDomain(fromDomainId));
-      const moved = await repo.mergeDomains(fromDomainId, intoDomainId);
+      const undo = await repo.mergeDomains(fromDomainId, intoDomainId);
+      const moved = undo.paperIds.length;
       const domains = await repo.listDomains();
       const target = domains.find((domain) => domain.id === intoDomainId);
       selectionEpoch += 1;
@@ -1747,6 +1760,9 @@ export const useField = create<FieldState>((set, get) => ({
         text: target
           ? `已把 ${moved} 篇论文并入「${target.name}」，来源领域已删除。`
           : `已并入 ${moved} 篇论文，来源领域已删除。`,
+        key: `merge:${fromDomainId}`,
+        durationMs: MOVE_UNDO_TOAST_MS,
+        action: { label: "撤销", run: () => void undoMerge(undo, wasSelected) },
       });
     } catch (err) {
       get().setFlash({ tone: "error", text: `合并领域失败：${errText(err)}，数据未改动。` });
@@ -1761,6 +1777,7 @@ export const useField = create<FieldState>((set, get) => ({
   restoreTrashedDomain: async (id) => {
     try {
       const papers = await repo.restoreTrashedDomain(id);
+      retireDeleteUndo();
       await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: `已从回收站恢复领域，找回 ${papers} 篇论文。` });
     } catch (err) {
@@ -1769,42 +1786,31 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
+  listTrashedPapers: async () => repo.listTrashedPapers(),
+
+  restoreTrashedPapers: async (ids) => {
+    try {
+      const count = await repo.restoreTrashedPapers(ids);
+      retireDeleteUndo();
+      await reloadAfterWrite();
+      get().setFlash({ tone: "ok", text: `已从回收站恢复 ${count} 篇论文。` });
+    } catch (err) {
+      get().setFlash({ tone: "error", text: `恢复失败：${errText(err)}，数据未改动。` });
+      throw err;
+    }
+  },
+
+  purgeTrashedPapers: async (ids) => {
+    await repo.purgeTrashedPapers(ids);
+    retireDeleteUndo();
+    get().setFlash({ tone: "ok", text: `已彻底删除 ${ids.length} 篇论文。` });
+  },
+
   /** 回收站彻底删除：快照不可再恢复（二次确认在设置页）。 */
   purgeTrashedDomain: async (id) => {
     await repo.purgeTrashedDomain(id);
-    get().setFlash({ tone: "ok", text: "已彻底删除该快照。" });
-  },
-
-  migrateDomainThenDelete: async (toDomainId) => {
-    const from = get().selectedDomainId;
-    if (!from || from === toDomainId) return;
-    try {
-      const ids = await repo.paperIdsInDomain(from);
-      // 先取消在途作业再迁移：论文换域后旧队列项不再命中它们。
-      await forgetPapers(ids);
-      const moved = await repo.migrateDomainPapers(from, toDomainId);
-      await repo.deleteDomain(from);
-      const domains = await repo.listDomains();
-      const target = domains.find((domain) => domain.id === toDomainId);
-      selectionEpoch += 1;
-      set({
-        selectedDomainId: toDomainId,
-        dialog: null,
-        selectedPaperId: null,
-        paper: null,
-        domains,
-      });
-      await reloadAfterWrite();
-      get().setFlash({
-        tone: "ok",
-        text: target
-          ? `已把 ${moved} 篇论文迁入「${target.name}」，旧领域已删除。`
-          : `已迁移 ${moved} 篇论文，旧领域已删除。`,
-      });
-    } catch (err) {
-      get().setFlash({ tone: "error", text: `迁移后删除失败：${errText(err)}，数据未改动。` });
-      throw err;
-    }
+    retireDeleteUndo();
+    get().setFlash({ tone: "ok", text: "已彻底删除这个领域。" });
   },
 
   importPdfs: async (paths, onProgress, targetDomainId, options) => {
@@ -1855,6 +1861,7 @@ export const useField = create<FieldState>((set, get) => ({
     try {
       // 逐篇入库以回报真实进度（n/总数 · 当前文件）；单篇失败不中断整批。
       const created: PaperListItem["id"][] = [];
+      let firstDomainId: string | null = null;
       const settled: string[] = [];
       let skippedCount = 0;
       let done = 0;
@@ -1866,6 +1873,7 @@ export const useField = create<FieldState>((set, get) => ({
         try {
           const result = await repo.importLocalPdfs(entry.domainId, [entry.path]);
           for (const paper of result.created) created.push(paper.id);
+          if (result.created.length) firstDomainId ??= entry.domainId;
           skippedCount += result.skipped.length;
           // 成功入库与确认重复都算落定：从失败清单（如有）移出。
           settled.push(entry.path);
@@ -1907,7 +1915,13 @@ export const useField = create<FieldState>((set, get) => ({
       // 入库发起：留在入库页，不打断正在核对的那篇；其他页面发起：到阅读页选中新导入的第一篇。
       if (!fromIntake) {
         if (created[0]) selectionEpoch += 1;
-        set({ selectedPaperId: created[0] ?? get().selectedPaperId, mode: "field" });
+        // 第一篇进了别的领域：列表跟着换过去，不让左边的列表和右边的论文分属两个领域。
+        const elsewhere = firstDomainId !== null && firstDomainId !== get().selectedDomainId;
+        set({
+          selectedPaperId: created[0] ?? get().selectedPaperId,
+          mode: "field",
+          ...(elsewhere ? { selectedDomainId: firstDomainId, papers: [], search: "", importTargetDomainId: null } : {}),
+        });
       }
       await reloadAfterWrite();
       for (const f of failed) log.warn("store", `PDF 导入失败：${f.name}`, f.message);
@@ -1945,6 +1959,10 @@ export const useField = create<FieldState>((set, get) => ({
             },
           }
         : undefined;
+      // 没有解析就没人替换文件名标题：直接带去核对。
+      const reviewAction = fromIntake
+        ? readFirstAction
+        : { label: `去核对 ${created.length} 篇`, run: () => void get().setMode("intake") };
       if (!created.length) {
         if (failed.length || left) await report(failed.length ? "error" : "warn", "");
         else await finishTask(task, { tone: "warn", text: "这些 PDF 已在库中。", key: toastKey }, inDialog);
@@ -1952,7 +1970,7 @@ export const useField = create<FieldState>((set, get) => ({
       }
       // 「只入库」：不提交解析也不占用解析源判断，论文留在待解析队列，随时可续跑。
       if ((options?.mode ?? "parse-meta") === "library") {
-        await report("ok", "，未提交解析", readFirstAction);
+        await report("ok", "，未提交解析", reviewAction);
         return outcome;
       }
       // 生效源判断：探测结果可能过期，无结果时先重探一次再下结论。
@@ -1964,7 +1982,7 @@ export const useField = create<FieldState>((set, get) => ({
         await report(
           "warn",
           "。当前没有可用的 MinerU 解析源，论文已入库但未解析",
-          readFirstAction ?? { label: "去设置", run: () => get().openSystemCard("mineru") },
+          reviewAction,
         );
         return outcome;
       }
@@ -1984,7 +2002,8 @@ export const useField = create<FieldState>((set, get) => ({
   },
 
   createManualPaper: async (input) => {
-    const domainId = get().selectedDomainId;
+    // 与 PDF 导入同一个目标：对话框顶部「将导入到」选的领域，没选过就是当前领域。
+    const domainId = get().importTargetDomainId ?? get().selectedDomainId;
     if (!domainId) throw new Error("请先选择一个领域，再创建论文。");
     const title = input.title.trim();
     if (!title) throw new Error("标题必填");
@@ -2002,7 +2021,14 @@ export const useField = create<FieldState>((set, get) => ({
         doi,
         userOwned: true,
       });
-      set({ dialog: null, selectedPaperId: paper.id, mode: "field" });
+      const elsewhere = domainId !== get().selectedDomainId;
+      selectionEpoch += 1;
+      set({
+        dialog: null,
+        selectedPaperId: paper.id,
+        mode: "field",
+        ...(elsewhere ? { selectedDomainId: domainId, papers: [], search: "", importTargetDomainId: null } : {}),
+      });
       await reloadAfterWrite();
       // arXiv / DOI / title lookup runs even when there is no PDF and no API key.
       void lookupNewPaper(
@@ -2267,6 +2293,7 @@ export const useField = create<FieldState>((set, get) => ({
 
   savePaperPatch: async (paperId, patch, options) => {
     try {
+      const from = patch.domainId ? ((await repo.getPaper(paperId))?.domainId ?? null) : null;
       await repo.updatePaper(paperId, patch, true);
       const fields = stageFieldsInPatch(patch);
       const fresh = fields.length ? await repo.getPaper(paperId) : null;
@@ -2275,6 +2302,10 @@ export const useField = create<FieldState>((set, get) => ({
         set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, fields) } });
       }
       await reloadAfterWrite();
+      if (patch.domainId && from && from !== patch.domainId) {
+        recordDomainVisit(patch.domainId);
+        get().setFlash(movedFlash(paperId, from, patch.domainId, false));
+      }
     } catch (err) {
       log.error("store", "保存论文信息失败", err);
       if (!options?.inline) get().setFlash({ tone: "error", text: `保存论文信息失败：${errText(err)}，数据未改动。` });
@@ -2591,7 +2622,7 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  createDomainAndMove: async (name, paperId) => {
+  createDomainAndMove: async (name, paperId, options) => {
     if (createMoveFlight) return createMoveFlight;
     createMoveFlight = (async () => {
       const trimmed = name.trim();
@@ -2600,7 +2631,7 @@ export const useField = create<FieldState>((set, get) => ({
       if (!id) throw new Error("没有锁定的论文");
       const domain = await repo.createDomain({ name: trimmed, code: "" });
       await reloadAfterWrite();
-      await get().movePaper(domain.id, id);
+      await get().movePaper(domain.id, id, options);
     })().finally(() => {
       createMoveFlight = null;
     });
@@ -2628,8 +2659,8 @@ export const useField = create<FieldState>((set, get) => ({
   movePaper: async (domainId, paperId, options) => {
     const id = paperId ?? get().dialogPaperId ?? get().selectedPaperId;
     if (!id) return;
-    // 去向选择：跟随到目标领域（默认，保持既有行为）或留在原领域继续看原列表。
-    const follow = options?.follow !== false;
+    // 默认留在原处继续看原来的列表；选了「去目标领域」才切过去。
+    const follow = options?.follow === true;
     // 先改界面：关对话框、换到目标领域（或把它从本列表移走），列表随后读出来。
     const before = get();
     const shown = shownPaper(before, id);
@@ -2646,6 +2677,9 @@ export const useField = create<FieldState>((set, get) => ({
         mode: "field",
         ...(elsewhere ? { papers: [], pendingView: "domain" as const } : {}),
       });
+    } else if (before.mode !== "field" || hasStructuredQuery(before.search) || before.selectedDomainId === domainId) {
+      // 这份列表不按领域分（接下来读、归档、入库、跨领域检索）：论文还在里面，选中不动。
+      set({ dialog: null, dialogPaperId: null });
     } else {
       // 留在原领域：论文已不在本列表，选中回落到第一篇（refresh 兜底）。
       const papers = before.papers.filter((row) => row.id !== id);
@@ -2668,23 +2702,7 @@ export const useField = create<FieldState>((set, get) => ({
       // 移入的目标领域同样算一次「最近使用」：下次切换时置顶。
       recordDomainVisit(domainId);
       await reloadAfterWrite();
-      const domain = get().domains.find((d) => d.id === domainId);
-      const originName = get().domains.find((d) => d.id === originDomainId)?.name;
-      const flash: Flash = {
-        tone: "ok",
-        key: `move:${id}`,
-        text: originName && !follow
-          ? `论文已移动到「${domain?.name ?? "新领域"}」，你仍留在「${originName}」。`
-          : domain
-            ? `论文已移动到「${domain.name}」。`
-            : "论文已移动到新领域。",
-      };
-      // 限时撤销移回（真的跨领域才给）：短窗口内一键带回原领域。
-      if (originDomainId && originDomainId !== domainId) {
-        flash.action = { label: "撤销移回", run: () => void get().movePaperBack(originDomainId, id) };
-        flash.durationMs = MOVE_UNDO_TOAST_MS;
-      }
-      get().setFlash(flash);
+      get().setFlash(movedFlash(id, originDomainId, domainId, follow));
     } catch (err) {
       edit.failed();
       // 用户没有再去别处：把离开前的列表、选中与正文原样放回，再重读一次。
@@ -2712,14 +2730,18 @@ export const useField = create<FieldState>((set, get) => ({
     }
   },
 
-  movePaperBack: async (originDomainId, paperId) => {
+  movePaperBack: async (originDomainId, paperId, options) => {
     try {
       await repo.updatePaper(paperId, { domainId: originDomainId });
-      selectionEpoch += 1;
-      set({ selectedPaperId: paperId, selectedDomainId: originDomainId, mode: "field" });
+      // 跟着论文去了目标领域的，跟着它回来；留在原处的仍留在原处，只在看得见它时重新选中。
+      const state = get();
+      if (options?.follow || (state.mode === "field" && state.selectedDomainId === originDomainId)) {
+        selectionEpoch += 1;
+        set({ selectedPaperId: paperId, selectedDomainId: originDomainId, mode: "field" });
+      }
       await reloadAfterWrite();
       const domain = get().domains.find((d) => d.id === originDomainId);
-      get().setFlash({ tone: "ok", text: domain ? `已移回「${domain.name}」。` : "已移回原领域。" });
+      get().setFlash({ tone: "ok", key: `move:${paperId}`, text: domain ? `已移回「${domain.name}」。` : "已移回原领域。" });
     } catch (err) {
       get().setFlash({ tone: "error", text: `撤销移动失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -2798,7 +2820,7 @@ export const useField = create<FieldState>((set, get) => ({
         ...(wasSelected ? { selectedPaperId: null, paper: null } : {}),
       });
       await reloadAfterWrite();
-      get().setFlash(deletedFlash(`${label}已删除。`, undoId));
+      get().setFlash(deletedFlash(`${label}已删除，回收站保留 30 天。`, undoId));
     } catch (err) {
       get().setFlash({ tone: "error", text: `删除论文失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -2808,7 +2830,7 @@ export const useField = create<FieldState>((set, get) => ({
   undoDelete: async (undoId) => {
     const entry = takeDeleteUndo(undoId);
     if (!entry) {
-      get().setFlash({ tone: "warn", text: "撤销窗口已过，删除已定型，无法恢复。" });
+      get().setFlash({ tone: "warn", text: "撤销时间已过，可到「设置 → 导出与备份」的回收站恢复。" });
       return;
     }
     try {
@@ -2821,9 +2843,10 @@ export const useField = create<FieldState>((set, get) => ({
         }
       }
       selectionEpoch += 1;
+      // 在入库、接下来读、归档里删的，撤销后还在那一页。
+      const stay = entry.kind === "papers" && ["intake", "next", "archive"].includes(get().mode);
       set({
-        mode: "field",
-        selectedDomainId: entry.domainId || get().selectedDomainId,
+        ...(stay ? {} : { mode: "field" as const, selectedDomainId: entry.domainId || get().selectedDomainId }),
         selectedPaperId: entry.paperIds[0] ?? null,
         paper: null,
         dialog: null,
@@ -2899,7 +2922,7 @@ export const useField = create<FieldState>((set, get) => ({
         paper: null,
       });
       await reloadAfterWrite();
-      get().setFlash(deletedFlash(`已删除 ${ids.length} 篇论文。`, undoId));
+      get().setFlash(deletedFlash(`已删除 ${ids.length} 篇论文，回收站保留 30 天。`, undoId));
     } catch (err) {
       get().setFlash({ tone: "error", text: `批量删除失败：${errText(err)}，数据未改动。` });
       throw err;
@@ -4094,6 +4117,50 @@ function reportSettingsLoad(errors: FieldState["settingsLoadError"]): void {
   });
 }
 
+/** 改领域之后的提示：各入口同一句话，没跟过去时给「去看看」，都能撤销。 */
+function movedFlash(paperId: string, from: string | null, to: string, followed: boolean): Flash {
+  const name = useField.getState().domains.find((d) => d.id === to)?.name;
+  const flash: Flash = {
+    tone: "ok",
+    key: `move:${paperId}`,
+    text: name ? `论文已移动到「${name}」。` : "论文已移动到新领域。",
+  };
+  if (!from || from === to) return flash;
+  flash.durationMs = MOVE_UNDO_TOAST_MS;
+  flash.action = {
+    label: "撤销",
+    run: () => void useField.getState().movePaperBack(from, paperId, { follow: followed }).catch(() => {}),
+  };
+  if (!followed) {
+    flash.secondary = {
+      label: "去看看",
+      run: () =>
+        void (async () => {
+          await useField.getState().selectDomain(to);
+          await useField.getState().selectPaper(paperId);
+        })().catch(() => {}),
+    };
+  }
+  return flash;
+}
+
+async function undoMerge(undo: MergeUndo, returnThere: boolean): Promise<void> {
+  const { setFlash } = useField.getState();
+  const key = `merge:${String(undo.domain.id)}`;
+  try {
+    const count = await repo.undoMerge(undo);
+    // 合并时从来源领域被带到目标领域、现在还在那里的，带回去。
+    if (returnThere && useField.getState().selectedDomainId === undo.intoDomainId) {
+      selectionEpoch += 1;
+      useField.setState({ selectedDomainId: String(undo.domain.id), selectedPaperId: null, paper: null, papers: [] });
+    }
+    await reloadAfterWrite();
+    setFlash({ tone: "ok", key, text: `已撤销合并：恢复领域「${String(undo.domain.name)}」，移回 ${count} 篇论文。` });
+  } catch (err) {
+    setFlash({ tone: "error", key, text: `撤销合并失败：${errText(err)}，数据未改动。` });
+  }
+}
+
 /** 撤销批量移动：各回各的原领域；之后又被移走的论文保持现状。 */
 async function undoBatchMove(origins: Map<string, string>, movedTo: string, key: string): Promise<void> {
   const { setFlash, refresh } = useField.getState();
@@ -4253,7 +4320,13 @@ async function moveBatch(ids: string[], domainId: string): Promise<void> {
       text: domain ? `已将 ${ids.length} 篇论文移动到「${domain.name}」。` : `已将 ${ids.length} 篇论文移动到新领域。`,
       key,
       ...(origins.size
-        ? { durationMs: MOVE_UNDO_TOAST_MS, action: { label: "撤销移回", run: () => void undoBatchMove(origins, domainId, key) } }
+        ? {
+            durationMs: MOVE_UNDO_TOAST_MS,
+            action: { label: "撤销", run: () => void undoBatchMove(origins, domainId, key) },
+            ...(useField.getState().mode === "field" && useField.getState().selectedDomainId === domainId
+              ? {}
+              : { secondary: { label: "去看看", run: () => void useField.getState().selectDomain(domainId).catch(() => {}) } }),
+          }
         : {}),
     });
   } catch (err) {

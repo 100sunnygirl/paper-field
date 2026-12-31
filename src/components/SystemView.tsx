@@ -42,7 +42,7 @@ import { openExternal } from "../lib/urls";
 import { formatDate, isTauri, modLabel, pad2, uid } from "../lib/util";
 import { useField, type ExportFormat } from "../store";
 import { LogPanel } from "./LogPanel";
-import { DomainTrashCard } from "./DomainTrashCard";
+import { TrashCard } from "./TrashCard";
 import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
@@ -190,7 +190,7 @@ const SYSTEM_CARDS = [
   },
   { id: "export", page: "data", title: "数据导出", keywords: ["导出", "Markdown", "JSON", "BibTeX", "分享", "md", "json", "bib"] },
   { id: "backup", page: "data", title: "备份与恢复", keywords: ["备份", "恢复", "zip", "原数据", "文库"] },
-  { id: "domain-trash", page: "data", title: "领域回收站", keywords: ["回收站", "领域", "恢复", "删除", "误删", "快照"] },
+  { id: "domain-trash", page: "data", title: "回收站", keywords: ["回收站", "论文", "领域", "恢复", "删除", "误删", "快照"] },
   { id: "shortcuts", page: "keys", title: "快捷键", keywords: ["快捷键", "键盘", "⌘", "shortcut"] },
   {
     id: "secrets",
@@ -412,7 +412,7 @@ export function SystemView() {
               <div hidden={!show("export")}><ExportBlock focused={focusedCard === "export"} /></div>
               {/* 回收站为空时不显示任何东西：搜到它时把备份一起带出来。 */}
               <div hidden={!show("backup") && !show("domain-trash")}><BackupBlock focused={focusedCard === "backup"} /></div>
-              <div hidden={!show("backup") && !show("domain-trash")}><DomainTrashCard /></div>
+              <div hidden={!show("backup") && !show("domain-trash")}><TrashCard /></div>
               <div hidden={!show("shortcuts")}><ShortcutsBlock focused={focusedCard === "shortcuts"} /></div>
               <div hidden={!show("secrets")}><SecretsOverview focused={focusedCard === "secrets"} /></div>
               <div hidden={!show("update")}><UpdateBlock focused={focusedCard === "update"} /></div>

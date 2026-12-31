@@ -1,10 +1,10 @@
-import { getEngine } from "./engine";
+import { getEngine, type BatchStep } from "./engine";
 import type { NoteKind } from "./types";
 
 /**
  * 删除的限时撤销（先软删除）：删除前把论文（或整个领域）连同笔记、解析、作者关联、
  * 作业历史做一份应用层快照存进 localStorage（限时缓冲）；超时未撤销即丢弃快照——
- * 数据库里的真实级联清理在删除那一刻已经完成，快照只是这几秒的后悔药。撤销则按行
+ * 之后仍可从回收站恢复（30 天，见 repo.ts）。这份快照多带作业历史和未保存草稿。撤销按行
  * 原样回插（INSERT OR REPLACE，主键即原主键），笔记、关联与解析全部原样恢复。
  *
  * 缓冲只在应用层，不进数据库，因此不需要改 schema.ts。
@@ -196,8 +196,8 @@ export function clearDeleteUndo(): void {
   writeStored([]);
 }
 
-/** 按行原样回插：领域 → 作者 → 论文 → 关联 → 笔记 → 解析 → 作业，一个事务完成。 */
-export async function restoreDeleteUndo(entry: DeleteUndoEntry): Promise<void> {
+/** 按行原样回插：领域 → 作者 → 论文 → 关联 → 笔记 → 解析 → 作业，一个事务完成；extra 是同一事务里的附加语句。 */
+export async function restoreDeleteUndo(entry: DeleteUndoEntry, extra: BatchStep[] = []): Promise<void> {
   const engine = await getEngine();
   const order: TableSnapshot[] = [];
   if (entry.data.domain) order.push(entry.data.domain);
@@ -213,7 +213,7 @@ export async function restoreDeleteUndo(entry: DeleteUndoEntry): Promise<void> {
   if (entry.data.spots) order.push(entry.data.spots);
   if (entry.data.readNext) order.push(entry.data.readNext);
   if (entry.data.corrections) order.push(entry.data.corrections);
-  const steps = order.flatMap((snapshot) =>
+  const steps: BatchStep[] = order.flatMap((snapshot) =>
     snapshot.rows.map((row) => ({
       sql: `INSERT OR REPLACE INTO "${snapshot.table}" (${snapshot.columns
         .map((col) => `"${col}"`)
@@ -221,5 +221,6 @@ export async function restoreDeleteUndo(entry: DeleteUndoEntry): Promise<void> {
       params: row,
     })),
   );
+  steps.push(...extra);
   if (steps.length) await engine.batch(steps);
 }

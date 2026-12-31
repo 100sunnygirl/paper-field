@@ -1210,6 +1210,58 @@ describe("领域回收站（app_meta 快照）", () => {
   });
 });
 
+describe("论文回收站（app_meta 快照）", () => {
+  const age = (id: string, days: number) =>
+    holder.engine!.execute("UPDATE app_meta SET value = json_set(value, '$.deletedAt', ?) WHERE key = ?", [
+      new Date(Date.now() - days * 86_400_000).toISOString(),
+      `paper-trash:${id}`,
+    ]);
+
+  it("单篇和批量删除都进回收站；可逐篇恢复笔记、作者与全文", async () => {
+    const d = await makeDomain();
+    const a = await repo.createPaper({ domainId: d, title: "A" });
+    const b = await repo.createPaper({ domainId: d, title: "B" });
+    await repo.updateNote(a.id, "summary", "我的总结", "manual", true);
+    await repo.saveParsedMarkdown(a.id, "# 全文");
+    await repo.replaceAuthors(a.id, [{ name: "Someone" }], true);
+    await repo.deletePapers([a.id, b.id]);
+    const listed = await repo.listTrashedPapers();
+    expect(listed.map((row) => row.title).sort()).toEqual(["A", "B"]);
+    expect(new Set(listed.map((row) => row.deletedAt)).size).toBe(1);
+    expect(listed[0]!.daysLeft).toBe(30);
+
+    expect(await repo.restoreTrashedPapers([a.id])).toBe(1);
+    const back = await repo.getPaper(a.id);
+    expect(back?.notes.summary.content).toBe("我的总结");
+    expect(back?.parsedMarkdown).toContain("全文");
+    expect(back?.authors.map((author) => author.name)).toEqual(["Someone"]);
+    expect((await repo.listTrashedPapers()).map((row) => row.id)).toEqual([b.id]);
+  });
+
+  it("原领域已经删掉时，恢复论文会把领域一起建回来", async () => {
+    const d = await makeDomain("GONE");
+    const paper = await repo.createPaper({ domainId: d, title: "A" });
+    await repo.deletePaper(paper.id);
+    await repo.deleteDomain(d);
+    await repo.restoreTrashedPapers([paper.id]);
+    expect((await repo.getDomain(d))?.code).toBe("GONE");
+    expect((await repo.getPaper(paper.id))?.domainId).toBe(d);
+  });
+
+  it("彻底删除后不能恢复；超过 30 天的在启动时清掉，没到期的留着", async () => {
+    const d = await makeDomain();
+    const [x, old, recent] = await Promise.all(["x", "old", "recent"].map((title) => repo.createPaper({ domainId: d, title })));
+    for (const paper of [x!, old!, recent!]) await repo.deletePaper(paper.id);
+    await repo.purgeTrashedPapers([x!.id]);
+    await age(old!.id, 31);
+    await age(recent!.id, 29);
+    await repo.init();
+    expect((await repo.listTrashedPapers()).map((row) => row.id)).toEqual([recent!.id]);
+    const keys = await holder.engine!.select<{ key: string }>("SELECT key FROM app_meta WHERE key LIKE 'paper-trash:%'");
+    expect(keys.map((row) => row.key)).toEqual([`paper-trash:${recent!.id}`]);
+  });
+});
+
 describe("领域合并（mergePreview / mergeDomains）", () => {
   it("mergePreview 列出两边论文数与同名论文；mergeDomains 迁移并删除来源域", async () => {
     const d1 = await makeDomain("MM-01");
@@ -1224,12 +1276,28 @@ describe("领域合并（mergePreview / mergeDomains）", () => {
     expect(preview?.intoCount).toBe(2);
     expect(preview?.duplicates).toEqual([{ title: "Same" }]);
 
-    const moved = await repo.mergeDomains(d1, d2);
-    expect(moved).toBe(2);
+    const undo = await repo.mergeDomains(d1, d2);
+    expect(undo.paperIds).toHaveLength(2);
     expect(await repo.getDomain(d1)).toBeNull();
     // 同名论文合并后共存（预览里已提示，由用户自行处理）。
     const papers = await repo.listPapers(d2);
     expect(papers.map((p) => p.title).sort()).toEqual(["Only A", "Only B", "Same", "Same"]);
+  });
+
+  it("undoMerge 恢复来源领域，只移回并过去、现在还在目标领域的论文", async () => {
+    const d1 = await makeDomain("MM-01");
+    const d2 = await makeDomain("AL-02");
+    const d3 = await makeDomain("XX-03");
+    const back = await repo.createPaper({ domainId: d1, title: "移回" });
+    const gone = await repo.createPaper({ domainId: d1, title: "又被移走" });
+    const local = await repo.createPaper({ domainId: d2, title: "原本就在" });
+    const undo = await repo.mergeDomains(d1, d2);
+    await repo.updatePaper(gone.id, { domainId: d3 });
+    expect(await repo.undoMerge(undo)).toBe(1);
+    expect((await repo.getDomain(d1))?.code).toBe("MM-01");
+    expect((await repo.getPaper(back.id))?.domainId).toBe(d1);
+    expect((await repo.getPaper(gone.id))?.domainId).toBe(d3);
+    expect((await repo.getPaper(local.id))?.domainId).toBe(d2);
   });
 
   it("mergePreview 领域不存在时返回 null", async () => {

@@ -118,6 +118,20 @@ describe("入库 · 逐篇核对", () => {
     expect(setMode).toHaveBeenCalledWith("next");
   });
 
+  it("可以直接删除当前这篇；删掉的不留在核对进度里", async () => {
+    const openDialog = vi.fn();
+    seed([paper("x1"), paper("x2")], { openDialog });
+    render(<IntakeView />);
+    await title();
+    fireEvent.click(screen.getByRole("button", { name: "删除…" }));
+    expect(openDialog).toHaveBeenCalledWith("delete-paper", "x1");
+    await type("标题", "Kept for a moment");
+    fireEvent.click(screen.getByRole("button", { name: "确认，下一篇" }));
+    expect(await screen.findByText("已核对 1 / 2")).toBeInTheDocument();
+    act(() => useField.setState({ intake: useField.getState().intake.filter((row) => row.id !== "x1") }));
+    expect(screen.getByText("已核对 0 / 1")).toBeInTheDocument();
+  });
+
   it("输入法选字的回车不提交", async () => {
     seed([paper("c1")]);
     render(<IntakeView />);

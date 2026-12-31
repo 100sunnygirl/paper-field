@@ -239,9 +239,10 @@ async function readingHolds(page, capture) {
   }
 
   await page.getByRole("button", { name: "更多操作" }).click();
-  await page.getByRole("menuitem", { name: "移动到其他领域", exact: true }).click();
-  const move = page.getByRole("dialog", { name: "移动到其他领域" });
+  await page.getByRole("menuitem", { name: "移动到领域", exact: true }).click();
+  const move = page.getByRole("dialog", { name: "移动到领域" });
   const createRow = move.getByRole("button", { name: "新建领域并移入" });
+  await move.getByRole("radio", { name: "去目标领域" }).click();
   if (await createRow.count()) await createRow.click();
   await move.getByRole("textbox", { name: "新领域名称" }).fill("对齐验收");
   await move.getByRole("button", { name: "创建并移入" }).click();
@@ -255,7 +256,7 @@ async function readingHolds(page, capture) {
       new KeyboardEvent("keydown", { key: "r", ctrlKey: true, bubbles: true, cancelable: true }),
     );
   });
-  const marked = page.getByRole("status").filter({ hasText: `已将「${FILENAME_TITLE}」标为已读。` });
+  const marked = page.locator(".ef-toast").filter({ hasText: `已将「${FILENAME_TITLE}」标为已读。` });
   await marked.waitFor();
   await marked.getByRole("button", { name: "撤销", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "已撤销标记已读。" }).waitFor();

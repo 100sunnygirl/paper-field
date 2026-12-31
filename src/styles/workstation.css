@@ -2289,7 +2289,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-intake-fields { overflow: auto; padding: var(--pf-space-6); }
 .ef-intake-form-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: var(--pf-space-4); }
-.ef-intake-form-head h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h2); font-weight: 600; }
+.ef-intake-form-head h2 { margin: 0 auto 0 0; color: var(--pf-ink); font-size: var(--pf-fs-h2); font-weight: 600; }
 .ef-intake-form .ef-field textarea { min-height: 88px; resize: none; }
 .ef-intake-form .ef-field.is-row {
   display: grid;
@@ -2529,7 +2529,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   white-space: nowrap;
 }
 .ef-toolbar-crumb .ef-ico { width: 16px; height: 16px; }
-/* 面包屑领域名：可点的「移动到其他领域」直达入口（安静文字样式 + 悬停下划线，右箭头悬停才现身）。 */
+/* 面包屑领域名：可点的「移动到领域」直达入口（安静文字样式 + 悬停下划线，右箭头悬停才现身）。 */
 .ef-crumb-domain {
   display: inline-flex;
   align-items: center;
@@ -7461,7 +7461,7 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 .ef-domain-delete-actions { display: flex; flex-wrap: wrap; gap: var(--pf-space-2); }
 .ef-domain-delete-migrate { margin-top: var(--pf-space-1); }
 
-/* 领域回收站（设置页）：整域快照 30 天内可恢复。 */
+/* 回收站（设置页）：删掉的论文和领域 30 天内可恢复。 */
 .ef-trash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--pf-space-2); }
 .ef-trash-list li {
   display: flex;
@@ -7474,6 +7474,17 @@ mark.ef-ft-hit.is-current { background: #f3cf57; }
 .ef-trash-main small { color: var(--pf-muted); }
 .ef-trash-meta { flex: 1; font-size: var(--pf-fs-caption); color: var(--pf-secondary); }
 .ef-trash-actions { display: inline-flex; align-items: center; gap: var(--pf-space-2); }
+.ef-trash-main strong { overflow-wrap: anywhere; }
+.ef-system .ef-trash-list .ef-trash-papers { flex-basis: 100%; list-style: none; margin: 0; padding: 0; }
+.ef-system .ef-trash-list .ef-trash-papers li {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-3);
+  min-height: 0;
+  padding: var(--pf-space-2) 0;
+}
+.ef-trash-papers li > span { flex: 1; min-width: 0; }
+.ef-trash-papers small { color: var(--pf-secondary); }
 .ef-trash-warn { font-size: var(--pf-fs-caption); color: var(--pf-danger); }
 /* 合并领域对话框：来源/目标两列选择 + 预览。 */
 .ef-merge-selects { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pf-space-3); }
