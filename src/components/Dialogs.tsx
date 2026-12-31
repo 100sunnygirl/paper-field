@@ -807,7 +807,7 @@ export function DomainDialog() {
   const createDomain = useField((s) => s.createDomain);
   const updateDomain = useField((s) => s.updateDomain);
   const deleteDomain = useField((s) => s.deleteDomain);
-  const migrateDomainThenDelete = useField((s) => s.migrateDomainThenDelete);
+  const openDialog = useField((s) => s.openDialog);
   const exportPapers = useField((s) => s.exportPapers);
   const domains = useField((s) => s.domains);
   const selectedDomainId = useField((s) => s.selectedDomainId);
@@ -822,10 +822,8 @@ export function DomainDialog() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   useRoomResize(bodyRef, String(confirmDelete), ":scope > *");
-  // 删除确认升级：损失清单（论文/笔记数）+ 先导出 + 迁移后删除三选一。
+  // 删除确认升级：损失清单（论文/笔记数）+ 先导出，或改为合并到其他领域（论文留下）。
   const [deletionStats, setDeletionStats] = useState<{ papers: number; notes: number; read: number } | null>(null);
-  const [migrateMode, setMigrateMode] = useState(false);
-  const [migrateTarget, setMigrateTarget] = useState("");
   const open = dialog === "domain" || dialog === "edit-domain";
   const [busy, setBusy] = useState(false);
   /** 删除类失败由 store 的通知说明；新建 / 修改失败写在表单里。 */
@@ -857,8 +855,6 @@ export function DomainDialog() {
     }
     setError(null);
     setConfirmDelete(false);
-    setMigrateMode(false);
-    setMigrateTarget("");
   });
   useEffect(() => {
     if (open) resetForm();
@@ -896,21 +892,9 @@ export function DomainDialog() {
             <Button type="button" onClick={closeDialog}>
               取消
             </Button>
-            {migrateMode ? (
-              <Button
-                type="button"
-                variant="primary"
-                busy={busy}
-                disabled={!migrateTarget}
-                onClick={() => void runBusy(() => migrateDomainThenDelete(migrateTarget), false)}
-              >
-                迁移并删除领域
-              </Button>
-            ) : (
-              <Button type="button" className="ef-btn-danger-solid" busy={busy} onClick={() => void runBusy(deleteDomain, false)}>
-                确认删除领域
-              </Button>
-            )}
+            <Button type="button" className="ef-btn-danger-solid" busy={busy} onClick={() => void runBusy(deleteDomain, false)}>
+              确认删除领域
+            </Button>
           </>
         ) : (
           <>
@@ -947,43 +931,25 @@ export function DomainDialog() {
           {deletionStats ? (
             <p>
               将删除「{current?.name}」里的 <strong>{deletionStats.papers}</strong> 篇论文（已读{" "}
-              {deletionStats.read} 篇）与 <strong>{deletionStats.notes}</strong> 条笔记。删除后 10
-              秒内可「撤销删除」；整域快照也会进回收站保留 30 天。
+              {deletionStats.read} 篇）与 <strong>{deletionStats.notes}</strong> 条笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。
             </p>
           ) : (
-            <p>将删除「{current?.name}」及其中全部论文与笔记。删除后 10 秒内可「撤销删除」，超时后不可恢复。</p>
+            <p>将删除「{current?.name}」及其中全部论文与笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。</p>
           )}
-          {!migrateMode ? (
-            <div className="ef-domain-delete-actions">
-              <Button
-                type="button"
-                size="sm"
-                disabled={!deletionStats?.papers}
-                onClick={() => void exportPapers({ scope: "current", format: "folders", include: { notes: true, abstract: true, parsedText: false } })}
-              >
-                先导出为 Markdown 再删除
-              </Button>
-              <Button type="button" size="sm" disabled={(domains.length ?? 0) < 2} onClick={() => setMigrateMode(true)}>
-                迁移到其他领域后删除…
-              </Button>
-              {deletionStats && !deletionStats.papers ? <small>这个领域没有论文可导出。</small> : null}
-            </div>
-          ) : (
-            <div className="ef-domain-delete-migrate">
-              <Field label="迁入领域">
-                <select value={migrateTarget} onChange={(e) => setMigrateTarget(e.target.value)}>
-                  <option value="">选择要迁入的领域…</option>
-                  {domains
-                    .filter((domain) => domain.id !== current?.id)
-                    .map((domain) => (
-                      <option key={domain.id} value={domain.id}>
-                        {domain.name}（{domain.code}）
-                      </option>
-                    ))}
-                </select>
-              </Field>
-            </div>
-          )}
+          <div className="ef-domain-delete-actions">
+            <Button
+              type="button"
+              size="sm"
+              disabled={!deletionStats?.papers}
+              onClick={() => void exportPapers({ scope: "current", format: "folders", include: { notes: true, abstract: true, parsedText: false } })}
+            >
+              先导出为 Markdown 再删除
+            </Button>
+            <Button type="button" size="sm" disabled={domains.length < 2} onClick={() => openDialog("merge-domain")}>
+              保留论文，合并到其他领域…
+            </Button>
+            {deletionStats && !deletionStats.papers ? <small>这个领域没有论文可导出。</small> : null}
+          </div>
         </div>
       ) : (
         <>
@@ -1125,14 +1091,14 @@ function onSwatchKeyDown(event: React.KeyboardEvent<HTMLElement>) {
   next?.click();
 }
 
-/** 移动后去向的本机偏好（跟随到目标领域 / 留在原领域）；存不进时按会话内选择走。 */
+/** 移动后去向的本机偏好（留在原处，默认 / 去目标领域）；存不进时按会话内选择走。 */
 const MOVE_FOLLOW_KEY = "paper-field.move-follow";
 
 function loadMoveFollow(): boolean {
   try {
-    return (typeof localStorage !== "undefined" ? localStorage.getItem(MOVE_FOLLOW_KEY) : null) !== "stay";
+    return (typeof localStorage !== "undefined" ? localStorage.getItem(MOVE_FOLLOW_KEY) : null) === "follow";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -1281,7 +1247,7 @@ export function DomainPickerDialog() {
     setCreateBusy(true);
     try {
       // 成功后 movePaper 会关掉对话框；失败保留输入与就地展开的状态。
-      await createDomainAndMove(name, dialogPaperId ?? undefined);
+      await createDomainAndMove(name, dialogPaperId ?? undefined, { follow });
     } catch (err) {
       setCreateBusy(false);
       setCreateError(err instanceof Error ? err.message : String(err));
@@ -1329,7 +1295,7 @@ export function DomainPickerDialog() {
   return (
     <Dialog
       open={open}
-      title={moving ? "移动到其他领域" : movingChecked ? "移动选中论文到其他领域" : "切换研究领域"}
+      title={moving ? "移动到领域" : movingChecked ? "移动选中论文到领域" : "切换研究领域"}
       onClose={closeDialog}
       footer={
         moving || movingChecked ? (
@@ -1370,8 +1336,8 @@ export function DomainPickerDialog() {
             label="移动后的去向"
             value={follow ? "follow" : "stay"}
             options={[
-              { value: "follow", label: "跟随到目标领域" },
-              { value: "stay", label: "留在当前领域" },
+              { value: "stay", label: "留在原处" },
+              { value: "follow", label: "去目标领域" },
             ]}
             onChange={(next) => chooseFollow(next === "follow")}
           />
@@ -1568,7 +1534,7 @@ export function DeletePaperDialog() {
       <p>
         <strong>{paper?.titleZh || paper?.title}</strong>
       </p>
-      <p>将删除这篇论文及其全部笔记。删除后 10 秒内可「撤销删除」，超时后不可恢复。</p>
+      <p>将删除这篇论文及其全部笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。</p>
     </Dialog>
   );
 }
@@ -1610,7 +1576,7 @@ export function DeleteCheckedPapersDialog() {
       }
     >
       <p>
-        将删除选中的 <strong>{checkedPaperIds.length}</strong> 篇论文及其全部笔记。删除后 10 秒内可「撤销删除」，超时后不可恢复。
+        将删除选中的 <strong>{checkedPaperIds.length}</strong> 篇论文及其全部笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。
       </p>
     </Dialog>
   );
@@ -2496,6 +2462,7 @@ function metaDraftOf(paper: PaperDetail) {
     codeUrl: paper.codeUrl ?? "",
     projectPage: paper.projectPage ?? "",
     tags: paper.tags.join(", "),
+    domainId: paper.domainId,
   };
 }
 
@@ -2532,9 +2499,11 @@ function MetaEditor({
     codeUrl?: string | null;
     projectPage?: string | null;
     tags?: string[];
+    domainId?: string;
   }) => Promise<void> | void;
 }) {
   const section = useSection();
+  const domains = useField((s) => s.domains);
   const [draft, setDraft] = useState(() => metaDraftOf(paper));
   const [saving, setSaving] = useState(false);
   const dirtyRef = useRef(new Set<MetaDraftKey>());
@@ -2618,6 +2587,7 @@ function MetaEditor({
         .map((t) => t.trim())
         .filter(Boolean);
     }
+    if (dirtyFields.has("domainId") && draft.domainId !== paper.domainId) patch.domainId = draft.domainId;
     setSaving(true);
     setSaveError(null);
     try {
@@ -2696,6 +2666,15 @@ function MetaEditor({
           <input value={draft.projectPage} onChange={(e) => edit("projectPage", e.target.value)} />
         </Field>
       </div>
+      <Field label="领域">
+        <select value={draft.domainId} onChange={(e) => edit("domainId", e.target.value)}>
+          {domains.map((domain) => (
+            <option key={domain.id} value={domain.id}>
+              {domain.name}
+            </option>
+          ))}
+        </select>
+      </Field>
       <Field label="标签" group>
         <input value={draft.tags} onChange={(e) => edit("tags", e.target.value)} />
       </Field>

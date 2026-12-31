@@ -54,7 +54,7 @@ describe("删除论文的限时撤销", () => {
 
     expect(await repo.getPaper(id)).toBeNull();
     const flash = useField.getState().flash;
-    expect(flash?.text).toBe("「Visual Instruction Tuning」已删除。");
+    expect(flash?.text).toBe("「Visual Instruction Tuning」已删除，回收站保留 30 天。");
     expect(flash?.action?.label).toBe("撤销删除");
 
     await useField.getState().undoDelete();
@@ -77,7 +77,7 @@ describe("删除论文的限时撤销", () => {
     await useField.getState().deletePaper(b);
 
     const undos = getToasts().filter((toast) => toast.action?.label === "撤销删除");
-    expect(undos.map((toast) => toast.text)).toEqual(["「先删的」已删除。", "「后删的」已删除。"]);
+    expect(undos.map((toast) => toast.text)).toEqual(["「先删的」已删除，回收站保留 30 天。", "「后删的」已删除，回收站保留 30 天。"]);
 
     undos[0]!.action!.run();
     await vi.waitFor(async () => expect((await repo.getPaper(a))?.title).toBe("先删的"));
@@ -152,7 +152,71 @@ describe("删除论文的限时撤销", () => {
 
     await useField.getState().undoDelete();
     expect(await repo.getPaper(id)).toBeNull();
-    expect(useField.getState().flash?.text).toContain("撤销窗口已过");
+    expect(useField.getState().flash?.text).toContain("回收站恢复");
+  });
+
+  it("撤销领域删除后回收站不留旧快照：之后删掉的论文不会随它复活", async () => {
+    const kept = await makePaper("留下", domainB);
+    const later = await makePaper("之后删", domainB);
+    useField.setState({ mode: "field", selectedDomainId: domainB });
+    await useField.getState().deleteDomain();
+    await useField.getState().undoDelete();
+    expect(await repo.listTrashedDomains()).toEqual([]);
+    await repo.deletePaper(later);
+    await repo.purgeTrashedPapers([later]);
+    useField.setState({ mode: "field", selectedDomainId: domainB });
+    await useField.getState().deleteDomain();
+    await repo.restoreTrashedDomain(domainB);
+    expect(await repo.getPaper(kept)).not.toBeNull();
+    expect(await repo.getPaper(later)).toBeNull();
+  });
+
+  it("撤销删除论文后回收站里也没有它", async () => {
+    const id = await makePaper("来回", domainA);
+    useField.setState({ mode: "field", selectedDomainId: domainA, selectedPaperId: id });
+    await useField.getState().deletePaper(id);
+    expect(await repo.listTrashedPapers()).toHaveLength(1);
+    await useField.getState().undoDelete();
+    expect(await repo.listTrashedPapers()).toEqual([]);
+  });
+
+  it("彻底删除后，还开着的「撤销删除」一起收起，不会带回没有 PDF 的论文", async () => {
+    const id = await makePaper("彻底删", domainA);
+    useField.setState({ mode: "field", selectedDomainId: domainA, selectedPaperId: id });
+    await useField.getState().deletePaper(id);
+    await useField.getState().purgeTrashedPapers([id]);
+    expect(getToasts().some((toast) => toast.action?.label === "撤销删除")).toBe(false);
+    await useField.getState().undoDelete();
+    expect(await repo.getPaper(id)).toBeNull();
+  });
+
+  it("手动添加：放进选定的目标领域并切过去", async () => {
+    useField.setState({ mode: "field", selectedDomainId: domainA, importTargetDomainId: domainB });
+    await useField.getState().createManualPaper({ title: "手动的" });
+    expect((await repo.listPapers(domainB)).map((paper) => paper.title)).toEqual(["手动的"]);
+    expect(useField.getState().selectedDomainId).toBe(domainB);
+    expect(useField.getState().papers.map((paper) => paper.title)).toEqual(["手动的"]);
+  });
+
+  it("编辑信息改领域：提示和移动一样，可以撤销", async () => {
+    const id = await makePaper("改领域", domainA);
+    useField.setState({ mode: "field", selectedDomainId: domainA, selectedPaperId: id });
+    await useField.getState().savePaperPatch(id, { domainId: domainB });
+    expect((await repo.getPaper(id))?.domainId).toBe(domainB);
+    const { flash } = useField.getState();
+    expect([flash?.secondary?.label, flash?.action?.label]).toEqual(["去看看", "撤销"]);
+    flash!.action!.run();
+    await vi.waitFor(async () => expect((await repo.getPaper(id))?.domainId).toBe(domainA));
+  });
+
+  it("合并领域可撤销", async () => {
+    const id = await makePaper("并过去", domainA);
+    useField.setState({ mode: "field", selectedDomainId: domainA });
+    await useField.getState().mergeDomains(domainA, domainB);
+    expect((await repo.getPaper(id))?.domainId).toBe(domainB);
+    useField.getState().flash!.action!.run();
+    await vi.waitFor(async () => expect((await repo.getPaper(id))?.domainId).toBe(domainA));
+    expect((await repo.getDomain(domainA))?.name).toBe("领域甲");
   });
 
   it("删除领域可整域撤销：领域、论文与笔记一并恢复并回到该领域", async () => {
@@ -173,15 +237,16 @@ describe("删除论文的限时撤销", () => {
 });
 
 describe("移动论文的撤销移回与去向选择", () => {
-  it("默认跟随到目标领域；提示带「撤销移回」，点击后论文回到原领域", async () => {
+  it("选择「去目标领域」：提示只带「撤销」，点击后论文回到原领域", async () => {
     const id = await makePaper("要移动的论文", domainA);
     useField.setState({ mode: "field", selectedDomainId: domainA, selectedPaperId: id });
 
-    await useField.getState().movePaper(domainB, id);
+    await useField.getState().movePaper(domainB, id, { follow: true });
     expect((await repo.getPaper(id))?.domainId).toBe(domainB);
     expect(useField.getState().selectedDomainId).toBe(domainB);
     expect(useField.getState().flash?.text).toBe("论文已移动到「领域乙」。");
-    expect(useField.getState().flash?.action?.label).toBe("撤销移回");
+    expect(useField.getState().flash?.action?.label).toBe("撤销");
+    expect(useField.getState().flash?.secondary).toBeUndefined();
 
     useField.getState().flash!.action!.run();
     await vi.waitFor(async () => {
@@ -191,14 +256,14 @@ describe("移动论文的撤销移回与去向选择", () => {
     expect(useField.getState().selectedDomainId).toBe(domainA);
   });
 
-  it("选择「留在原领域」：论文移走后用户仍看原领域列表，撤销同样成立", async () => {
+  it("默认留在原处：论文移走后用户仍看原领域列表，可以去看看，撤销同样成立", async () => {
     const id = await makePaper("留在原领域", domainA);
     useField.setState({ mode: "field", selectedDomainId: domainA, selectedPaperId: id });
 
-    await useField.getState().movePaper(domainB, id, { follow: false });
+    await useField.getState().movePaper(domainB, id);
     expect((await repo.getPaper(id))?.domainId).toBe(domainB);
     expect(useField.getState().selectedDomainId).toBe(domainA);
-    expect(useField.getState().flash?.text).toContain("你仍留在「领域甲」");
+    expect(useField.getState().flash?.secondary?.label).toBe("去看看");
 
     useField.getState().flash!.action!.run();
     // 等「已移回」提示出现：movePaperBack 的刷新与选中都已落地（不留悬挂的异步链）。

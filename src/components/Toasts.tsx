@@ -117,19 +117,21 @@ function ToastRow({ toast, held }: { toast: ToastItem; held: boolean }) {
       {toast.progress ? <i className="ef-pulse" aria-hidden="true" /> : null}
       <span className="sr-only">{toast.progress ? "进行中" : TONE_PREFIX[toast.tone]}：</span>
       <span>{toast.text}</span>
-      {toast.action ? (
-        <button
-          type="button"
-          className="ef-toast-action"
-          onClick={() => {
-            const { run } = toast.action!;
-            close(focused.current);
-            run();
-          }}
-        >
-          {toast.action.label}
-        </button>
-      ) : null}
+      {[toast.secondary, toast.action].map((action) =>
+        action ? (
+          <button
+            key={action.label}
+            type="button"
+            className="ef-toast-action"
+            onClick={() => {
+              close(focused.current);
+              action.run();
+            }}
+          >
+            {action.label}
+          </button>
+        ) : null,
+      )}
       <button type="button" className="ef-toast-close" aria-label="关闭通知" onClick={() => close(focused.current)}>
         ×
       </button>

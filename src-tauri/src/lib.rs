@@ -131,6 +131,16 @@ fn import_pdf_locked(
     })
 }
 
+/// 彻底删除论文时清理文库里的 PDF 副本。只认 `library/<文件名>`，文库外的文件碰不到。
+#[tauri::command]
+async fn delete_library_pdfs(app: tauri::AppHandle, names: Vec<String>) -> Result<(), String> {
+    let config = app_config_dir(&app)?;
+    let _guard = restore::OP_LOCK.lock().await;
+    tauri::async_runtime::spawn_blocking(move || library::delete_copies(&config, &names))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
 /// Copies `src` to `library/<base>.pdf` without ever replacing an existing
 /// file: two imports with the same name in the same millisecond (a batch of
 /// same-named PDFs from different folders) used to overwrite each other.
@@ -427,7 +437,8 @@ pub fn run() {
             platform::reveal_pre_restore,
             platform::reveal_app_data_dir,
             platform::reveal_premigrate_backup,
-            import_pdf_to_library
+            import_pdf_to_library,
+            delete_library_pdfs
         ])
         .build(context)
         .expect("error while running Paper Field")

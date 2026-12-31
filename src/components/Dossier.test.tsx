@@ -759,12 +759,12 @@ describe("ReadingStage · 工作台无障碍", () => {
   });
 });
 
-describe("ReadingStage · 面包屑直达「移动到其他领域」", () => {
+describe("ReadingStage · 面包屑直达「移动到领域」", () => {
   it("点击工具条面包屑上的领域名直接打开移动对话框（目标锁定当前论文）", () => {
     const openDialog = vi.fn();
     useField.setState({ mode: "field", paper: paper({}), openDialog });
     renderStage();
-    const crumb = screen.getByRole("button", { name: "移动到其他领域：多模态" });
+    const crumb = screen.getByRole("button", { name: "移动到领域：多模态" });
     expect(crumb).toBeInTheDocument();
     fireEvent.click(crumb);
     expect(openDialog).toHaveBeenCalledWith("move-paper", "p1");

@@ -24,6 +24,8 @@ export interface ToastItem {
   /** 停留计时的重置次数：去重刷新时 +1，UI 据此重播倒计时条。 */
   rev?: number;
   action?: ToastAction;
+  /** 次要按钮，排在 action 前面。 */
+  secondary?: ToastAction;
   /** 同 key 的后一条就地替换前一条；带 key 的通知不参与 (tone,text) 去重。 */
   key?: string;
   /** 进行中：转圈、不倒计时，等同 key 的结果来替换。 */
@@ -172,6 +174,8 @@ export interface NotifyOptions {
   scope?: string;
   /** 一个可点的操作按钮（如「撤销」）；没指定时长时停留 ACTION_TOAST_MS。 */
   action?: ToastAction;
+  /** 次要按钮，排在 action 前面。 */
+  secondary?: ToastAction;
   /** 这条通知的身份：同 key 就地替换；不同 key 即使文字相同也各自独立（各自的撤销）。 */
   key?: string;
   /** 进行中的通知：不自动消退，由同 key 的下一条变成结果。 */
@@ -215,6 +219,7 @@ export function notify(tone: ToastTone, text: string, options?: NotifyOptions): 
       ...(durationMs !== undefined ? { durationMs } : {}),
       ...(options?.scope ? { scope: options.scope } : {}),
       ...(options?.action ? { action: options.action } : {}),
+      ...(options?.secondary ? { secondary: options.secondary } : {}),
       ...(options?.progress ? { progress: true } : {}),
     };
     items = items.map((item) => (item.id === existing.id ? next : item));
@@ -235,6 +240,7 @@ export function notify(tone: ToastTone, text: string, options?: NotifyOptions): 
             rev: (item.rev ?? 0) + 1,
             ...(durationMs !== undefined ? { durationMs } : {}),
             ...(options?.action ? { action: options.action } : {}),
+            ...(options?.secondary ? { secondary: options.secondary } : {}),
           }
         : item,
     );
@@ -252,6 +258,7 @@ export function notify(tone: ToastTone, text: string, options?: NotifyOptions): 
     ...(durationMs !== undefined ? { durationMs } : {}),
     ...(options?.scope ? { scope: options.scope } : {}),
     ...(options?.action ? { action: options.action } : {}),
+    ...(options?.secondary ? { secondary: options.secondary } : {}),
     ...(options?.progress ? { progress: true } : {}),
   };
   nextId += 1;

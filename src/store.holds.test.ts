@@ -49,7 +49,7 @@ describe("reading holds on the store", () => {
   });
 
   it("creates a domain and moves the locked paper into it", async () => {
-    await useField.getState().createDomainAndMove("对齐");
+    await useField.getState().createDomainAndMove("对齐", undefined, { follow: true });
     const paper = (await repo.getPaper(paperId))!;
     const domains = await repo.listDomains();
     const created = domains.find((domain) => domain.name === "对齐");

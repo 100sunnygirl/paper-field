@@ -178,6 +178,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   // archive 是筛选 / 搜索之后的结果；「库里有没有已读」看总数，筛空了工具行也留在原处。
   const hasArchive = useField((s) => s.archive.length > 0 || s.stats.read > 0);
   const unread = useField((s) => s.unread);
+  const intake = useField((s) => s.intake);
   const selectedPaperId = useField((s) => s.selectedPaperId);
   const selectPaper = useField((s) => s.selectPaper);
   const openDialog = useField((s) => s.openDialog);
@@ -252,14 +253,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   // 「接下来读」个人短队列（第 8 版起存在文库 read_next 表；version 触发重读缓存）。
   const [readNextVersion, setReadNextVersion] = useState(0);
   void readNextVersion;
-  const readNextIds = mode === "next" ? readNextList() : [];
+  // 已读的不再占位置；搜索只筛上面的列表，队列照旧完整。
+  const readNextById = new Map([...intake, ...unread].filter((p) => p.readingStatus !== "read").map((p) => [p.id, p]));
+  const isLive = (id: string) => readNextById.has(id);
+  const readNextIds = mode === "next" ? readNextList().filter(isLive) : [];
   const bumpReadNext = () => setReadNextVersion((v) => v + 1);
   // 下一篇建议：已解析完成里最早导入的一篇（先导入先读）；已在队列里的不再重复推荐。
   const readNextSuggestion =
     [...unread]
       .filter((p) => p.mineruStatus === "done" && !readNextIds.includes(p.id))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null;
-  const readNextById = new Map(unread.map((p) => [p.id, p]));
 
   if (mode === "field" && selectedDomainId && !search.trim() && !listPending) {
     domainCensus = { domainId: selectedDomainId, items: papers };
@@ -404,7 +407,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           type="button"
           className="ef-row-domain-open"
           onClick={() => {
-            readNextAdd(paper.id);
+            readNextAdd(paper.id, isLive);
             bumpReadNext();
           }}
         >
@@ -987,7 +990,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                           data-tip="置顶"
                           disabled={index === 0}
                           onClick={() => {
-                            readNextMove(id, "top");
+                            readNextMove(id, "top", isLive);
                             bumpReadNext();
                           }}
                         >
@@ -999,7 +1002,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                           data-tip="上移"
                           disabled={index === 0}
                           onClick={() => {
-                            readNextMove(id, "up");
+                            readNextMove(id, "up", isLive);
                             bumpReadNext();
                           }}
                         >

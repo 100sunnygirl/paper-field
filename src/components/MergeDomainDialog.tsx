@@ -169,6 +169,7 @@ onClick={() => {
       ) : wantsPreview ? (
         <LineSkeleton rows={2} shown={slow} />
       ) : null}
+      <p className="ef-field-hint">合并后论文和笔记都保留，只是换了领域。完成后 10 秒内可以撤销。</p>
       {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );

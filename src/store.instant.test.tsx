@@ -86,7 +86,7 @@ describe("单篇：马上变，失败退回", () => {
 
   it("移动失败：回到原领域和原来那篇，通知里可以重试", async () => {
     vi.spyOn(repo, "updatePaper").mockRejectedValueOnce(new Error("数据库被锁定"));
-    const moving = field().movePaper(b, first);
+    const moving = field().movePaper(b, first, { follow: true });
     expect(field().selectedDomainId).toBe(b);
     await moving.catch(() => {});
     expect(field()).toMatchObject({ selectedDomainId: a, selectedPaperId: first });

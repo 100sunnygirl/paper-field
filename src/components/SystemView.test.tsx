@@ -789,15 +789,22 @@ describe("SystemView · 设置页顺序与 MinerU 高级项", () => {
     localStorage.clear();
   });
 
-  it("每一类只显示自己的设置，MinerU 连接字段默认收起", () => {
+  it("每一类只显示自己的设置，MinerU 连接字段默认收起", async () => {
+    useField.setState({
+      listTrashedDomains: async () => [
+        { id: "d-9", name: "旧领域", code: "D-09", deletedAt: "2026-10-20T00:00:00.000Z", papers: 3, daysLeft: 10 },
+      ],
+      listTrashedPapers: async () => [],
+    });
     useField.setState({ mineru: mineruState() });
     render(<SystemView />);
+    await waitFor(() => expect(document.getElementById("settings-domain-trash")).not.toBeNull());
     const pages: Array<[string, string[]]> = [
       ["上手清单", ["上手清单"]],
       ["AI 服务", ["AI 服务设置"]],
       ["PDF 解析", ["MinerU 解析源"]],
       ["文献库", ["文献库"]],
-      ["导出与备份", ["数据导出", "备份与恢复", "领域回收站"]],
+      ["导出与备份", ["数据导出", "备份与恢复", "回收站"]],
       ["快捷键", ["快捷键"]],
       ["密钥与令牌", ["密钥与令牌"]],
       ["更新与日志", ["软件更新", "运行日志"]],
@@ -850,8 +857,15 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
     localStorage.clear();
   });
 
-  it("目录按分类列出，点击切换到那一类并标为当前项", () => {
+  it("目录按分类列出，点击切换到那一类并标为当前项", async () => {
+    useField.setState({
+      listTrashedDomains: async () => [
+        { id: "d-9", name: "旧领域", code: "D-09", deletedAt: "2026-10-20T00:00:00.000Z", papers: 3, daysLeft: 10 },
+      ],
+      listTrashedPapers: async () => [],
+    });
     render(<SystemView />);
+    await waitFor(() => expect(document.getElementById("settings-domain-trash")).not.toBeNull());
     const nav = screen.getByRole("navigation", { name: "设置目录" });
     expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual([
       "上手清单",

@@ -28,7 +28,7 @@ Edges say what an element is: a region ends in one visible line; a thing you can
 - **Jobs panel (作业面板):** click the strip's job segment or press ⌘J to see what is running — batch progress, per-job stage and page progress, the queue and recent results
 - Search and Markdown export of a domain
 - Keyboard: ↑↓ list, ⌘N 添加论文, ⌘R 标记已读, ⌘K 搜索
-- Move paper across domains via 工具条「⋯ 更多操作」→ 移动到其他领域; delete requires a confirm dialog
+- Move paper across domains via 工具条「⋯ 更多操作」→ 移动到领域 (stays where you are by default; the toast offers 去看看 / 撤销). Deleted papers and domains stay in 设置 → 导出与备份 → 回收站 for 30 days; purging also removes the library PDF copy, never the original file
 
 ## Run from source
 
