@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useField } from "../store";
 import { repo } from "../lib/repo";
 import { SIDEBAR_WIDTH, getSidebar, setSidebar } from "../lib/sidebarPrefs";
-import type { Domain, DomainCensus } from "../lib/types";
+import type { Domain, DomainCensus, PaperListItem } from "../lib/types";
 import { Rail } from "./Shell";
 
 vi.mock("../lib/repo", () => ({ repo: { domainCensus: vi.fn() } }));
@@ -42,7 +42,27 @@ describe("Rail · 展开的侧边栏", () => {
     await waitFor(() => expect(button("多模态")).toHaveAccessibleDescription("5"));
     expect(button("指令对齐")).toHaveAccessibleDescription("0");
     expect(button("归档")).toHaveAccessibleDescription("2");
-    expect(button("入库")).toHaveAccessibleDescription("3");
+    expect(button("接下来读")).toHaveAccessibleDescription("3");
+    expect(button("入库")).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("入库的数字只数要动手的：核对标题、解析失败、没导进来", async () => {
+    const paper = (id: string, extra: object) =>
+      ({ id, title: id, readingStatus: "unread", pdfPath: `/x/${id}.pdf`, mineruStatus: "done", ...extra }) as PaperListItem;
+    useField.setState({
+      intake: [
+        paper("ready", {}),
+        paper("title", { fieldSources: { title: "file" } }),
+        paper("both", { fieldSources: { title: "file" }, mineruStatus: "error" }),
+        paper("failed", { mineruStatus: "error" }),
+        paper("later", { mineruStatus: "error" }),
+        paper("busy", { fieldSources: { title: "file" }, mineruStatus: "parsing" }),
+      ],
+      deferredParses: ["later"],
+      importFailures: [{ path: "/x/bad.pdf", name: "bad.pdf", domainId: "a", message: "磁盘已满", at: 1 }],
+    });
+    render(<Rail mode="field" open />);
+    await waitFor(() => expect(button("入库")).toHaveAccessibleDescription("4"));
   });
 
   it("读不到统计时照样能切换，只是没有数字", async () => {
@@ -95,10 +115,11 @@ describe("Rail · 展开的侧边栏", () => {
   });
 });
 
-it("收起时只剩四个入口和展开按钮", () => {
+it("收起时只剩五个入口和展开按钮", () => {
   render(<Rail mode="field" open={false} />);
   expect(screen.getAllByRole("button").map((el) => el.getAttribute("aria-label") ?? el.querySelector("span")?.textContent)).toEqual([
     "阅读",
+    "接下来读",
     "归档",
     "入库",
     "设置",

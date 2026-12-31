@@ -49,13 +49,20 @@ async function readingShell(page) {
     throw new Error("归档 listed a paper that is still 在读");
   }
 
-  await clickMode(page, "入库");
-  await page.getByRole("heading", { name: "入库", exact: true }).waitFor();
+  await clickMode(page, "接下来读");
+  await page.getByRole("heading", { name: "接下来读", exact: true }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(INSTRUCT_TITLE) }).waitFor();
   await paperList(page).getByRole("button", { name: new RegExp(CLIP_TITLE) }).waitFor();
   if (await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).count()) {
-    throw new Error("入库 listed a paper already marked 已读");
+    throw new Error("接下来读 listed a paper already marked 已读");
   }
+
+  // 入库只留没准备好的：标题还是文件名的那一篇。
+  await clickMode(page, "入库");
+  await page.getByRole("heading", { name: "入库", exact: true }).waitFor();
+  const queue = page.getByRole("list", { name: "要核对的论文" }).getByRole("button");
+  await queue.filter({ hasText: FILENAME_TITLE }).waitFor();
+  if ((await queue.count()) !== 1) throw new Error("入库 listed papers that need no review");
 
   await clickMode(page, "设置");
   await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
@@ -83,6 +90,28 @@ async function paperListAndNotes(page) {
   await page.getByRole("button", { name: "保存笔记" }).click();
   await page.locator("#note-summary").filter({ hasText: sentence }).waitFor();
   await page.locator("#note-summary").filter({ hasText: "手动笔记" }).waitFor();
+}
+
+/** 入库：照着首页填标题，确认后离开队列，论文带着新标题回到阅读。 */
+async function intakeReview(page) {
+  await openWorkstation(page);
+  await clickMode(page, "入库");
+  const title = page.getByRole("textbox", { name: "标题" });
+  const confirm = page.getByRole("button", { name: "确认", exact: true });
+  await title.waitFor();
+  if ((await title.inputValue()) !== "") throw new Error("入库 prefilled a file name that does not read like a title");
+  if (await confirm.isEnabled()) throw new Error("入库 let an empty title through");
+  await title.fill("Visual Instruction Tuning, Revisited");
+  await page.getByRole("textbox", { name: "作者" }).fill("Haotian Liu, Chunyuan Li");
+  await page.getByRole("textbox", { name: "年份" }).fill("2023");
+  await title.press("Enter");
+  await page.getByRole("heading", { name: "1 篇都核对完了" }).waitFor();
+  await page.getByRole("button", { name: "去接下来读" }).click();
+  await page.getByRole("heading", { name: "接下来读", exact: true }).waitFor();
+  await paperList(page).getByRole("button", { name: /Visual Instruction Tuning, Revisited/ }).click();
+  await page.getByRole("heading", { name: "Visual Instruction Tuning, Revisited", level: 1 }).waitFor();
+  await clickMode(page, "入库");
+  await page.getByRole("heading", { name: "没有要核对的论文" }).waitFor();
 }
 
 /** 一块笔记开着时，按住鼠标点另一块的「写…」：按下引起的收起不能让按钮从指针底下移走。 */
@@ -477,10 +506,17 @@ async function sidebar(page, capture) {
 export const journeys = [
   {
     name: "reading-shell",
-    entry: "主导航：阅读、归档、入库、设置",
-    proves: "四个模式可切换，状态栏计数正确，归档只列已读论文",
+    entry: "主导航：阅读、接下来读、归档、入库、设置",
+    proves: "五个页面可切换，状态栏计数正确，归档只列已读论文，入库只列要核对的论文",
     sources: ["src/App.tsx", "src/components/Shell.tsx", "src/components/FieldView.tsx", "src/lib/seed.ts"],
     run: readingShell,
+  },
+  {
+    name: "intake-review",
+    entry: "入库 → 填标题 → 确认",
+    proves: "核对一篇后离开队列，标题、作者、年份存进文库",
+    sources: ["src/components/IntakeView.tsx", "src/lib/intake.ts", "src/App.tsx"],
+    run: intakeReview,
   },
   {
     name: "sidebar",

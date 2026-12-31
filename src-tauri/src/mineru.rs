@@ -1674,6 +1674,17 @@ pub async fn open_pdf(app: AppHandle, path: String) -> Result<(), String> {
     platform::open_pdf(&app, &canon)
 }
 
+/// 入库核对时在应用里显示首页：把授权过的 PDF 原样交给界面。
+#[tauri::command]
+pub async fn read_pdf(app: AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    let canon = authorized_pdf(&app, &path)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || fs::read(canon))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("PDF 无法读取：{e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

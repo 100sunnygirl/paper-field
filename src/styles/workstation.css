@@ -171,6 +171,8 @@
   --pf-t-crawl: 900ms linear;
   /* 占位条上的亮带扫过一遍。 */
   --pf-t-band: 1200ms linear;
+  /* 任务状态小动画走一轮；每段的快慢写在关键帧里。 */
+  --pf-t-glyph: 2600ms linear;
   /* 模式切换：第一帧即可读，只做不超过 150ms 的轻微透明过渡。 */
   --pf-t-mode: 150ms var(--pf-ease-out);
   /* Press geometry: :active sinks 1px. */
@@ -619,6 +621,169 @@ kbd {
   50% { opacity: 0.35; }
 }
 
+/* ---- 任务状态小动画 ----
+   同一套画法：细线加一个圆点（TaskGlyph.tsx）。颜色跟着所在的文字走，墨底的行里自然是白的。
+   不加动画时停在哪里由基础样式决定，那就是减少动态效果时的画面。滚到看不见时浏览器不再计算。 */
+.ef-glyph {
+  display: block;
+  flex: none;
+  width: 28px;
+  height: 20px;
+  overflow: hidden;
+  content-visibility: auto;
+}
+.ef-glyph svg {
+  display: block;
+  width: 28px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ef-glyph .is-dot { fill: currentColor; stroke: none; }
+.ef-glyph .is-faint { opacity: 0.35; }
+.ef-glyph .is-grid { opacity: 0.45; stroke-width: 2; }
+.ef-glyph[data-state="fail"] { color: var(--pf-danger); }
+
+.ef-glyph[data-state="fill"] .is-ink { stroke-dasharray: 100; animation: glyph-write var(--pf-t-glyph) infinite; }
+.ef-glyph[data-state="fill"] .is-dot { transform: translate(25px, 9px); animation: glyph-pen var(--pf-t-glyph) infinite, glyph-cycle var(--pf-t-glyph) infinite; }
+@keyframes glyph-write {
+  0%, 5% { stroke-dashoffset: 100; opacity: 1; }
+  65%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  97%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes glyph-pen {
+  0%, 5% { transform: translate(3px, 14px); }
+  18.05% { transform: translate(7px, 4px); }
+  30.69% { transform: translate(10px, 14px); }
+  41.53% { transform: translate(14px, 6px); }
+  51.88% { transform: translate(17px, 14px); }
+  58.94% { transform: translate(20px, 9px); }
+  65%, 100% { transform: translate(25px, 9px); }
+}
+/* 圆点在一轮的首尾淡入淡出，跳回起点时看不见。 */
+@keyframes glyph-cycle {
+  0%, 97%, 100% { opacity: 0; }
+  5%, 88% { opacity: 1; }
+}
+
+.ef-glyph[data-state="confirm"] :is(.is-ring, .is-dot) { transform-origin: 14px 10px; }
+.ef-glyph[data-state="confirm"] .is-ring { animation: glyph-inhale var(--pf-t-loop) infinite; }
+.ef-glyph[data-state="confirm"] .is-dot { animation: glyph-exhale var(--pf-t-loop) infinite; }
+@keyframes glyph-inhale {
+  50% { transform: scale(1.16); }
+}
+@keyframes glyph-exhale {
+  50% { transform: scale(0.6); }
+}
+
+.ef-glyph .is-wave { opacity: 0.35; animation: glyph-wave var(--pf-t-loop) infinite; }
+.ef-glyph .is-wave:nth-of-type(2) { animation-delay: var(--pf-t-late); }
+.ef-glyph .is-wave:nth-of-type(3) { animation-delay: calc(2 * var(--pf-t-late)); }
+@keyframes glyph-wave {
+  0%, 60%, 100% { opacity: 0.2; }
+  20% { opacity: 1; }
+}
+
+.ef-glyph[data-state="submit"] .is-dot { transform: translate(13px, 5.75px); animation: glyph-fly var(--pf-t-glyph) infinite, glyph-cycle var(--pf-t-glyph) infinite; }
+.ef-glyph[data-state="submit"] .is-ring { transform-origin: 22px 13px; animation: glyph-catch var(--pf-t-glyph) infinite; }
+@keyframes glyph-fly {
+  0%, 8% { transform: translate(4px, 14px); }
+  14.5% { transform: translate(6.25px, 10.48px); }
+  21% { transform: translate(8.5px, 7.94px); }
+  27.5% { transform: translate(10.75px, 6.36px); }
+  34% { transform: translate(13px, 5.75px); }
+  40.5% { transform: translate(15.25px, 6.11px); }
+  47% { transform: translate(17.5px, 7.44px); }
+  53.5% { transform: translate(19.75px, 9.73px); }
+  60%, 100% { transform: translate(22px, 13px); }
+}
+@keyframes glyph-catch {
+  0%, 57%, 76%, 100% { transform: scale(1); }
+  64% { transform: scale(1.2); }
+}
+
+.ef-glyph[data-state="parse"] .is-dot { transform: translate(14px, 10px); animation: glyph-scan var(--pf-t-glyph) infinite; }
+.ef-glyph[data-state="parse"] .is-ink { transform-origin: 5px 0; animation: glyph-line-1 var(--pf-t-glyph) infinite; }
+.ef-glyph[data-state="parse"] .is-ink:nth-of-type(5) { transform: scaleX(0.5); animation-name: glyph-line-2; }
+.ef-glyph[data-state="parse"] .is-ink:nth-of-type(6) { transform: scaleX(0); animation-name: glyph-line-3; }
+@keyframes glyph-scan {
+  0% { transform: translate(5px, 4px); }
+  28% { transform: translate(23px, 4px); }
+  32% { transform: translate(5px, 10px); }
+  60% { transform: translate(23px, 10px); }
+  64% { transform: translate(5px, 16px); }
+  92% { transform: translate(23px, 16px); }
+  100% { transform: translate(5px, 4px); }
+}
+@keyframes glyph-line-1 {
+  0% { transform: scaleX(0); opacity: 1; }
+  28%, 92% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes glyph-line-2 {
+  0%, 32% { transform: scaleX(0); opacity: 1; }
+  60%, 92% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes glyph-line-3 {
+  0%, 64% { transform: scaleX(0); opacity: 1; }
+  92% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+
+.ef-glyph[data-state="save"] .is-dot { transform: translate(14px, 12.5px); animation: glyph-drop var(--pf-t-glyph) infinite, glyph-cycle var(--pf-t-glyph) infinite; }
+.ef-glyph[data-state="save"] .is-lid { transform: scaleX(0); transform-origin: 7px 0; animation: glyph-lid var(--pf-t-glyph) infinite; }
+@keyframes glyph-drop {
+  0%, 10% { transform: translate(14px, 2.5px); animation-timing-function: ease-in; }
+  35% { transform: translate(14px, 14.5px); animation-timing-function: ease-out; }
+  44% { transform: translate(14px, 11.5px); animation-timing-function: ease-in; }
+  53%, 100% { transform: translate(14px, 12.5px); }
+}
+@keyframes glyph-lid {
+  0%, 55% { transform: scaleX(0); opacity: 1; animation-timing-function: var(--pf-ease-snap); }
+  70%, 88% { transform: scaleX(1); opacity: 1; }
+  97%, 100% { transform: scaleX(1); opacity: 0; }
+}
+
+.ef-glyph .is-orbit { transform-origin: 14px 10px; animation: glyph-orbit var(--pf-t-band) infinite; }
+@keyframes glyph-orbit {
+  to { transform: rotate(360deg); }
+}
+
+.ef-glyph[data-state="search"] .is-dot { transform: translate(19px, 10px); animation: glyph-roam var(--pf-t-glyph) infinite, glyph-cycle var(--pf-t-glyph) infinite; }
+.ef-glyph[data-state="search"] .is-ring { transform-origin: 19px 10px; animation: glyph-found var(--pf-t-glyph) infinite; }
+@keyframes glyph-roam {
+  0%, 8% { transform: translate(4px, 16px); animation-timing-function: var(--pf-ease-direct); }
+  20%, 24% { transform: translate(9px, 4px); animation-timing-function: var(--pf-ease-direct); }
+  36%, 40% { transform: translate(14px, 16px); animation-timing-function: var(--pf-ease-direct); }
+  54%, 100% { transform: translate(19px, 10px); }
+}
+@keyframes glyph-found {
+  0%, 54% { transform: scale(0.5); opacity: 0; animation-timing-function: var(--pf-ease-out); }
+  66%, 88% { transform: scale(1); opacity: 1; }
+  97%, 100% { transform: scale(1); opacity: 0; }
+}
+
+.ef-glyph[data-state="idle"] .is-dot { animation: breathe var(--pf-t-loop) infinite; }
+
+/* 失败的不会自己好：撞一下就停住，歇够了再来一次。 */
+.ef-glyph[data-state="fail"] .is-dot { transform: translate(13px, 10px); animation: glyph-bounce var(--pf-t-glyph) infinite; }
+@keyframes glyph-bounce {
+  0%, 55% { transform: translate(13px, 10px); animation-timing-function: var(--pf-ease-direct); }
+  70% { transform: translate(4px, 10px); animation-timing-function: ease-in; }
+  82% { transform: translate(17.75px, 10px); animation-timing-function: ease-out; }
+  91% { transform: translate(11.5px, 10px); animation-timing-function: ease-in-out; }
+  100% { transform: translate(13px, 10px); }
+}
+
+.ef-glyph[data-state="done"] .is-ink { stroke-dasharray: 100; animation: glyph-check var(--pf-t-draw); }
+@keyframes glyph-check {
+  from { stroke-dashoffset: 100; }
+}
+
 /* ---- Shell ---- */
 .ef-shell {
   height: 100%;
@@ -634,7 +799,7 @@ kbd {
   position: relative;
   --pf-side-cols: calc(var(--pf-rail-width) + var(--pf-paper-list-width) + var(--pf-jobs-col, 0px));
 }
-.ef-shell[data-mode="system"],
+.ef-shell:is([data-mode="system"], [data-mode="intake"]),
 .ef-shell.is-focus {
   grid-template-columns: var(--pf-rail-width) minmax(0, 1fr);
   grid-template-areas:
@@ -718,7 +883,7 @@ kbd {
     "rail read jobs"
     "status status status";
 }
-.ef-shell[data-mode="system"].is-jobs-pinned {
+.ef-shell:is([data-mode="system"], [data-mode="intake"]).is-jobs-pinned {
   grid-template-columns: var(--pf-rail-width) minmax(0, 1fr) var(--pf-jobs-col);
   grid-template-areas:
     "dock read jobs"
@@ -1036,11 +1201,6 @@ kbd {
   border-bottom: var(--pf-edge);
   background: var(--pf-surface);
   position: relative;
-}
-.ef-nav-head .ef-import-retry {
-  margin-block: var(--pf-space-4) calc(-1 * var(--pf-space-2));
-  padding-top: var(--pf-space-4);
-  border-top: var(--pf-hair);
 }
 .ef-nav-head .ef-progress > i { background: var(--pf-domain-accent); }
 .ef-domain-picker {
@@ -1405,7 +1565,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-nav-foot .ef-add-paper { justify-content: flex-start; }
 .ef-add-paper kbd { margin-left: auto; }
 
-/* 论文行：通栏，行与行之间一条分隔线。带次级操作的行（归档、入库、标题待确认）由外壳
+/* 论文行：通栏，行与行之间一条分隔线。带次级操作的行（归档、接下来读、标题待确认）由外壳
    .ef-row-shell 画线，操作和标题在同一行里。悬停出灰竖条，选中见文件末尾。 */
 .ef-row,
 .ef-row-shell {
@@ -1887,143 +2047,205 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: var(--pf-space-4) 0;
 }
 .ef-guide-actions { display: flex; gap: var(--pf-space-2); }
-/* 入库漏斗统计行：今日导入 / 解析中 / 排队 / 待读 / 失败，计数可点即筛选；
-   失败计数染危险色；「全库待处理 · 当前命中」并排说明筛选口径。 */
-.ef-intake-funnel {
-  margin-top: var(--pf-space-3);
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--pf-space-2) 0;
-  font-size: var(--pf-fs-tag);
-  color: var(--pf-secondary);
-}
-.ef-intake-funnel > :is(span, button):not(.ef-funnel-scope, .ef-btn) {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 0 0 0 var(--pf-space-2);
-  border: 0;
-  border-left: var(--pf-card);
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  white-space: nowrap;
-}
-.ef-intake-funnel > :first-child:first-child { padding-left: 0; border-left: 0; }
-.ef-intake-funnel b {
-  color: var(--pf-ink);
-  font-size: var(--pf-fs-title);
-  font-weight: 600;
-  line-height: var(--pf-lh-snug);
-}
-.ef-intake-funnel > button:not(.ef-btn) { cursor: pointer; }
-@media (hover: hover) {
-  .ef-intake-funnel > button:not(.ef-btn):hover,
-  .ef-intake-funnel > button:not(.ef-btn):hover b { color: var(--pf-accent); }
-}
-.ef-intake-funnel > .ef-btn { grid-column: 1 / -1; justify-self: start; }
-.ef-intake-funnel .ef-funnel-error { color: var(--pf-danger); }
-.ef-intake-funnel .ef-funnel-error b { color: var(--pf-danger); }
-.ef-funnel-scope {
-  color: var(--pf-muted);
-  font-size: var(--pf-fs-caption);
-  grid-column: 1 / -1;
-}
-/* 入库行组合状态标签：「解析流水线 · 补全流水线」一段弱化文本（PaperRow 附加操作区）。 */
+/* 「接下来读」行里的解析状态（PaperRow 附加操作区）。 */
 .ef-row-combo {
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
 }
-/* 「全部重试」影响预览清单：状态标注（失败/尚未提交）+ 标题 + 领域短码。 */
-.ef-retry-scroll { margin-top: var(--pf-space-2); }
-.ef-retry-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-height: 240px;
-  overflow: auto;
+/* ---- 入库 ----
+   三栏：要核对的论文、PDF 首页、要核对的信息。栏与栏之间一条线，栏里不再套框。 */
+.ef-intake {
+  grid-area: read;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 400px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ef-intake-queue {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  background: var(--pf-panel);
+  border-right: var(--pf-edge);
 }
-.ef-retry-list li {
+.ef-intake-head {
   display: flex;
-  align-items: baseline;
-  gap: var(--pf-space-2);
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-ink);
-  padding: var(--pf-space-1) 0;
-}
-.ef-retry-list li:last-child { border-bottom: none; }
-.ef-retry-list em {
-  flex: none;
-  font-style: normal;
-  font-size: var(--pf-fs-tag);
-  border-radius: var(--pf-radius);
-  color: var(--pf-muted);
-  padding: 0;
-}
-.ef-retry-list em.is-failed { color: var(--pf-danger); }
-.ef-retry-list .mono { margin-left: auto; color: var(--pf-muted); flex: none; }
-/* 失败行的行内原因副标题（40 字摘要 + 类别）。 */
-.ef-row-reason {
-  flex: 1 1 100%;
-  font-size: var(--pf-fs-tag);
-  color: var(--pf-danger);
-  line-height: var(--pf-lh-ui);
-}
-/* 失败原因聚类面板：漏斗行下方按根因分组展开。 */
-.ef-failure-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  margin-top: var(--pf-space-4);
-}
-.ef-failure-clusters {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  gap: var(--pf-space-4);
-}
-.ef-failure-cluster { display: flex; flex-direction: column; gap: var(--pf-space-2); }
-.ef-failure-cluster + .ef-failure-cluster {
-  padding-top: 0;
-}
-.ef-failure-cluster-head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pf-space-2);
+  gap: var(--pf-space-3);
+  flex: none;
+  height: var(--pf-dock-height);
+  padding: 0 var(--pf-nav-inset);
+  background: var(--pf-surface);
+  border-bottom: var(--pf-edge);
+  color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
-  color: var(--pf-ink);
+  font-variant-numeric: tabular-nums;
 }
-.ef-failure-cluster-head b { font-weight: 600; }
-.ef-failure-advice { margin: 0; font-size: var(--pf-fs-tag); color: var(--pf-muted); line-height: var(--pf-lh-ui); }
-.ef-failure-cluster ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* 窄屏没有状态条，作业面板从这里进。 */
+.ef-intake-jobs { display: none; }
+.ef-intake-head h1 { flex: 1; margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h2); font-weight: 600; }
+.ef-intake-fill { flex: 1; min-height: 0; }
+.ef-intake-rows { overflow: auto; margin: 0; padding: 0; list-style: none; }
+.ef-intake-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  gap: var(--pf-space-1) var(--pf-space-3);
+  width: 100%;
+  height: 64px;
+  padding: 0 var(--pf-nav-inset);
+  border: 0;
+  border-bottom: var(--pf-hair);
+  background: transparent;
+  color: var(--pf-ink);
+  font-size: var(--pf-fs-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.ef-intake-row > .ef-glyph { grid-row: span 2; }
+.ef-intake-row > :not(.ef-glyph) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--pf-lh-snug); }
+.ef-intake-row small { color: var(--pf-secondary); font-size: var(--pf-fs-caption); }
+.ef-intake-row:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .ef-intake-row:not([aria-current]):hover { background: var(--pf-hover-flat); }
+}
+.ef-intake-row[aria-current] { background: var(--pf-selected); color: var(--pf-on-dark); }
+.ef-intake-row[aria-current] small { color: inherit; }
+.ef-intake-row[aria-current]:focus-visible { outline-color: var(--pf-on-dark); }
+
+.ef-intake-tray { display: flex; flex-direction: column; flex: none; max-height: 60%; border-top: var(--pf-edge); background: var(--pf-surface); }
+.ef-intake-tray-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-3);
+  flex: none;
+  min-height: 48px;
+  padding: var(--pf-space-2) var(--pf-nav-inset);
+  border: 0;
+  background: transparent;
+  color: var(--pf-body);
+  font-size: var(--pf-fs-caption);
+  text-align: left;
+  cursor: pointer;
+}
+/* 换行只在两项之间，不把「没有解析 2」拆开。 */
+.ef-intake-tray-toggle > span { flex: 1; }
+.ef-intake-tray-toggle > span > span { white-space: nowrap; }
+.ef-intake-tray-toggle .ef-ico { flex: none; width: 16px; height: 16px; }
+.ef-intake-tray-toggle:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .ef-intake-tray-toggle:hover { background: var(--pf-hover-flat); }
+}
+.ef-intake-tray-scroll { display: flex; flex-direction: column; min-height: 0; border-top: var(--pf-hair); }
+.ef-intake-tray-body { overflow: auto; padding: 0 var(--pf-nav-inset); }
+.ef-intake-tray-note,
+.ef-intake-tray-group > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-2);
+  min-height: 32px;
+}
+.ef-intake-tray-note { padding: var(--pf-space-3) 0; font-size: var(--pf-fs-caption); }
+.ef-intake-tray-group { padding: var(--pf-space-3) 0; }
+.ef-intake-tray-note + .ef-intake-tray-group,
+.ef-intake-tray-group + .ef-intake-tray-group { border-top: var(--pf-edge); }
+.ef-intake-tray-group h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-ui); font-weight: 600; }
+.ef-intake-tray-group ul { margin: 0; padding: 0; list-style: none; }
+.ef-intake-tray-group li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--pf-space-1) var(--pf-space-3);
+  padding: var(--pf-space-2) 0;
+  font-size: var(--pf-fs-caption);
+}
+.ef-intake-tray-group li > :not(.ef-glyph) { grid-column: 2; }
+.ef-intake-tray-group li + li { border-top: var(--pf-hair); }
+.ef-intake-tray-group button.is-title { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) {
+  .ef-intake-tray-group button.is-title:hover { text-decoration: underline; }
+}
+.ef-intake-tray-group :is(b, button.is-title) { overflow: hidden; color: var(--pf-ink); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.ef-intake-tray-group small { color: var(--pf-muted); font-size: var(--pf-fs-caption); overflow-wrap: anywhere; }
+.ef-intake-tray-group small.is-error { color: var(--pf-danger); }
+.ef-intake-tray-group li > span { display: flex; gap: var(--pf-space-2); padding-top: var(--pf-space-1); }
+
+.ef-intake-page { min-width: 0; min-height: 0; background: var(--pf-fill-hover); }
+.ef-intake-page-scroll { height: 100%; }
+.ef-intake-page-view { overflow: auto; padding: var(--pf-space-8) var(--pf-space-6); }
+.ef-intake-page canvas {
+  display: block;
+  width: min(100%, 760px);
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: var(--pf-elev-2);
+}
+.ef-intake-page canvas[hidden] { display: none; }
+.ef-intake-page-empty {
   display: flex;
   flex-direction: column;
-  gap: var(--pf-space-1);
-  font-size: var(--pf-fs-tag);
+  align-items: center;
+  justify-content: center;
+  gap: var(--pf-space-4);
+  height: 100%;
+  padding: var(--pf-space-6);
   color: var(--pf-secondary);
+  font-size: var(--pf-fs-ui);
 }
-.ef-failure-cluster li { display: flex; gap: var(--pf-space-2); align-items: baseline; min-width: 0; }
-.ef-failure-cluster li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ef-failure-reason { margin-left: auto; color: var(--pf-muted); flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 入库作业行「就地展开」开关：弱化文本按钮，与面板入口同区。 */
-.ef-jobs-expand {
-  align-self: flex-start;
-  min-height: 24px;
-  color: var(--pf-muted);
-  padding: 0;
+.ef-intake-page-empty p { margin: 0; text-align: center; }
+
+.ef-intake-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  background: var(--pf-surface);
+  border-left: var(--pf-edge);
 }
-@media (hover: hover) {
-  .ef-jobs-expand:hover:not(:disabled) { color: var(--pf-ink); }
+.ef-intake-fields { overflow: auto; padding: var(--pf-space-6); }
+.ef-intake-form-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: var(--pf-space-4); }
+.ef-intake-form-head h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h2); font-weight: 600; }
+.ef-intake-form .ef-field textarea { min-height: 88px; resize: none; }
+.ef-intake-form .ef-field.is-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--pf-space-3);
+  margin-bottom: var(--pf-space-3);
 }
-/* 「接下来读」：下一篇建议 + 个人短队列（与技术解析队列分开展示）。 */
+.ef-intake-lookup { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pf-space-3); margin: var(--pf-space-5) 0 var(--pf-space-3); }
+.ef-intake-lookup small { color: var(--pf-muted); font-size: var(--pf-fs-caption); line-height: var(--pf-lh-ui); }
+.ef-intake-actions {
+  display: flex;
+  gap: var(--pf-space-2);
+  flex: none;
+  padding: var(--pf-space-4) var(--pf-space-6);
+  border-top: var(--pf-edge);
+}
+.ef-intake-actions .ef-btn-primary { flex: 1; }
+.ef-intake-done {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pf-space-4);
+  padding: var(--pf-space-12);
+  background: var(--pf-surface);
+}
+.ef-intake-done h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h1); font-weight: 600; line-height: var(--pf-lh-tight); }
+
+/* 窄一档先收窄两边；再窄就不显示首页（可以打开 PDF 对照），最后上下叠放。 */
+@media (max-width: 1399px) {
+  .ef-intake { grid-template-columns: 240px minmax(0, 1fr) 336px; }
+}
+@media (max-width: 1100px) {
+  .ef-intake { grid-template-columns: 240px minmax(0, 1fr); }
+  .ef-intake-page { display: none; }
+}
+
+/* 「接下来读」：下一篇建议 + 个人短队列。 */
 .ef-readnext {
   display: flex;
   flex-direction: column;
@@ -2100,115 +2322,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
 }
-/* 「暂缓处理」折叠区：失败论文放一放的次要区。 */
-.ef-deferred {
-  font-size: var(--pf-fs-caption);
-  margin: 0;
-  padding: var(--pf-space-2) var(--pf-nav-inset);
-  border-top: var(--pf-edge);
-}
-.ef-deferred summary {
-  color: var(--pf-muted);
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-1) 0;
-}
-.ef-deferred summary::before {
-  content: "▸";
-  transition: transform var(--pf-t-section);
-}
-.ef-deferred[open]:not([data-closing]) summary::before { transform: rotate(90deg); }
-@media (hover: hover) {
-  .ef-deferred summary:hover { color: var(--pf-ink); }
-}
-.ef-deferred ul {
-  margin: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-1) 0 0;
-}
-.ef-deferred li {
-  display: flex;
-  align-items: center;
-  gap: var(--pf-space-2);
-  min-width: 0;
-}
-.ef-deferred-title {
-  color: var(--pf-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1;
-}
-/* 首次导入引导卡与「队列已清空」完结时刻。 */
-.ef-intake-guide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: 0;
-  margin-top: var(--pf-space-4);
-}
-.ef-intake-guide p {
-  margin: 0;
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-secondary);
-  line-height: var(--pf-lh-ui);
-}
-.ef-intake-cleared .no-results { padding-bottom: var(--pf-space-1); }
-/* 入库空闲区的能力配置状态：解析 / 文献库 / 模型各自一行，未配置直链设置卡。 */
-.ef-idle-capabilities {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: 0;
-}
-.ef-idle-capability {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pf-space-1) var(--pf-space-2);
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-secondary);
-}
-.ef-idle-capability b { font-weight: 600; color: var(--pf-ink); }
-.ef-idle-dot {
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--pf-control-border);
-  background: transparent;
-  flex: none;
-  border-radius: 50%;
-}
-.ef-idle-dot.is-ok { background: var(--pf-success); border-color: var(--pf-success); }
-.ef-idle-detail { color: var(--pf-muted); flex: 1 1 auto; min-width: 0; }
-.ef-idle-capability button {
-  border: none;
-  background: transparent;
-  padding: 0;
-  font: inherit;
-  color: var(--pf-muted);
-  text-decoration: underline;
-  cursor: pointer;
-  flex: none;
-  font-size: var(--pf-fs-caption);
-}
-@media (hover: hover) {
-  .ef-idle-capability button:hover { color: var(--pf-ink); }
-}
-.ef-job-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-4) var(--pf-nav-inset);
-  border-bottom: var(--pf-edge);
-}
-.ef-job-list .ef-nav-sum { margin: 0; }
 .ef-job-row {
   display: flex;
   flex-wrap: wrap;
@@ -2219,38 +2332,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   padding: var(--pf-space-1) 0;
 }
-.ef-nav-head .ef-job-row {
-  margin-top: var(--pf-space-3);
-}
+.ef-job-row > span { display: flex; align-items: center; gap: var(--pf-space-2); }
 .ef-job-row .status-running { color: var(--pf-ink); font-weight: 600; }
 .ef-job-row .status-error { color: var(--pf-danger); font-weight: 600; }
 .ef-job-row .status-done { color: var(--pf-success); }
-/* 入库页作业行主体：标题 + 阶段一句话（与作业面板同口径），点击在面板里高亮对应卡。 */
-.ef-job-row-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--pf-space-1);
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.ef-job-row-main .status-queued,
-.ef-job-row-main .status-running { display: inline-flex; align-items: center; gap: var(--pf-space-1); }
-.ef-job-row-title {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  color: var(--pf-ink);
-}
-.ef-job-row-stage { color: var(--pf-muted); }
-/* 面板作业卡的互跳高亮：入库页点过来的那张卡用选中色描边。 */
+/* 面板作业卡的互跳高亮：点过来的那张卡用选中色描边。 */
 .ef-jobcard.is-highlight {
   outline: 2px solid var(--pf-accent);
   outline-offset: 6px;
@@ -4244,20 +4330,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   font-size: var(--pf-fs-caption);
 }
-/* INTAKE「导入待重试」清单：toast 上的重试入口会消失，这份清单长期常驻，
-   逐条展示失败原因，可整批「仅重试失败文件」或逐条放弃。 */
-.ef-import-retry {
-  margin: var(--pf-space-2) 0 var(--pf-space-1);
-  padding: 0;
-}
-.ef-import-retry-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--pf-space-2);
-  margin-bottom: var(--pf-space-1);
-  font-size: var(--pf-fs-caption);
-}
+/* 导入小结卡里的失败清单，逐条写明原因。 */
 .ef-import-retry-list {
   list-style: none;
   margin: 0;
@@ -4346,7 +4419,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-status-jobs.is-open button { background: var(--pf-surface); color: var(--pf-ink); }
 .ef-status-jobs button:focus-visible { outline-offset: -2px; }
-.ef-status-jobs .ef-pulse { margin-right: 0; }
 .ef-status-jobs .ef-ico { width: 12px; height: 12px; opacity: 0.75; }
 .ef-status-sep { color: var(--pf-muted); }
 /* 本批进度微表（只在批次进行中出现）。 */
@@ -4743,29 +4815,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   .ef-title-pending:hover { border-color: currentColor; }
 }
 .ef-read-title-line + .ef-btn { margin-top: var(--pf-space-3); }
-/* INTAKE 集中校对区标题行的补充说明（复用待重试清单的框架样式）。 */
-.ef-import-retry-actions {
-  display: inline-flex;
-  gap: var(--pf-space-1);
-  flex: none;
-}
-.ef-import-retry-link {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--pf-ink);
-  cursor: pointer;
-  text-align: left;
-}
-@media (hover: hover) {
-  .ef-import-retry-link:hover { text-decoration: underline; }
-}
-/* 批量导入小结卡：常驻列表栏头部（现场/入库页），失败清单可整批重试。 */
+/* 批量导入小结卡：常驻阅读页列表栏头部，失败清单可整批重试。 */
 .ef-import-summary {
   margin: var(--pf-space-2) 0 var(--pf-space-1);
   font-size: var(--pf-fs-caption);
@@ -5925,7 +5975,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-weight: 400;
 }
 .ef-jobs-state.is-busy { color: var(--pf-ink); }
-.ef-jobs-state .ef-pulse { width: 6px; height: 6px; }
+.ef-jobs-state .ef-glyph { margin-right: var(--pf-space-2); }
 .ef-jobs-spacer { flex: 1; }
 .ef-jobs-head .ef-icon-btn { width: 32px; min-height: 32px; }
 
@@ -6292,7 +6342,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   line-height: var(--pf-lh-ui);
   color: var(--pf-muted);
 }
-/* 阶段：已完成 = 墨底白勾、当前 = 信号黄底墨字、未到 = 浅灰。 */
+/* 阶段：已完成 = 墨底白勾、当前 = 信号黄底上的状态动画、未到 = 浅灰。 */
 .ef-steps {
   list-style: none;
   margin: var(--pf-space-3) 0 var(--pf-space-2);
@@ -6328,6 +6378,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-steps li.is-current { color: var(--pf-ink); font-weight: 600; }
 .ef-steps li.is-current .ef-step-mark {
+  width: 40px;
+  height: 28px;
   background: var(--pf-signal);
   color: var(--pf-ink);
 }
@@ -6529,7 +6581,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-top: var(--pf-space-1);
 }
 .ef-hist-actions .ef-btn .ef-ico { width: 12px; height: 12px; }
-.ef-jobs-link { align-self: flex-start; min-height: 28px; font-size: var(--pf-fs-caption); }
 
 /* 完成提醒偏好条：面板底部常驻（本机 localStorage，批次收尾即时生效）。 */
 .ef-jobs-notify {
@@ -6735,7 +6786,7 @@ html[data-receded] body { background: var(--pf-canvas); }
 @media (max-width: 1100px) {
   :root { --pf-paper-list-width: 272px; }
   .ef-shell,
-  .ef-shell[data-mode="system"],
+  .ef-shell:is([data-mode="system"], [data-mode="intake"]),
   .ef-shell.is-focus {
     grid-template-columns: var(--pf-rail-width) minmax(0, 1fr);
     grid-template-areas:
@@ -6774,7 +6825,7 @@ html[data-receded] body { background: var(--pf-canvas); }
   /* 底栏出现、侧轨消失时，行长不超过 701px 那一档。 */
   .ef-shell,
   .ef-shell.is-focus,
-  .ef-shell[data-mode="system"] {
+  .ef-shell:is([data-mode="system"], [data-mode="intake"]) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--pf-dock-height) minmax(0, 1fr) 64px;
     grid-template-areas:
@@ -6796,7 +6847,7 @@ html[data-receded] body { background: var(--pf-canvas); }
     z-index: 20;
     gap: var(--pf-space-2);
   }
-  /* 底栏：四个入口平分一行，领域列表、折叠、拖宽都不出现。 */
+  /* 底栏：五个入口平分一行，领域列表、折叠、拖宽都不出现。 */
   .ef-rail :is(.ef-rail-scroll, .ef-rail-view, .ef-rail-branch, .ef-rail-foot) { display: contents; }
   .ef-rail :is(.ef-rail-fold, .ef-rail-domains, .ef-rail-toggle, .ef-rail-edge, .ef-scroll-bar) { display: none; }
   .ef-mode { width: auto; flex: 1; min-height: 52px; gap: var(--pf-space-1); font-size: var(--pf-fs-tag); }
@@ -6855,6 +6906,12 @@ html[data-receded] body { background: var(--pf-canvas); }
   .ef-note-fold { margin-left: -12px; }
   .ef-note-head { margin-right: calc(-1 * var(--pf-space-2)); }
   .ef-fulltext summary .ef-ico { margin-left: calc(-1 * var(--pf-space-2)); }
+  /* 入库：队列在上，表单在下。 */
+  .ef-intake { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+  .ef-intake-jobs { display: inline-flex; }
+  .ef-intake-queue { border-right: 0; border-bottom: var(--pf-edge); }
+  .ef-intake-form { border-left: 0; }
+  .ef-intake-done { grid-column: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

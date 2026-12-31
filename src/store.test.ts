@@ -256,11 +256,20 @@ describe("refresh 在三种模式下的搜索接线", () => {
     expect(repo.listPapers).not.toHaveBeenCalledWith(expect.anything(), "关键词");
   });
 
-  it("intake 模式：listIntake 带搜索词、listArchive 不带", async () => {
+  it("接下来读：搜索只筛自己的列表，入库的待办照旧读全部", async () => {
+    vi.mocked(repo.listIntake).mockImplementation(async (search?: string) => (search ? [listItem("a")] : [listItem("a"), listItem("b")]));
+    useField.setState({ mode: "next", search: "关键词", archiveFilter: "all" });
+    await useField.getState().refresh();
+    expect(useField.getState().unread.map((p) => p.id)).toEqual(["a"]);
+    expect(useField.getState().intake.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(repo.listArchive).toHaveBeenCalledWith({ search: "", openSource: "all" });
+  });
+
+  it("入库页不搜索：留着的搜索词不影响待办", async () => {
+    vi.mocked(repo.listIntake).mockClear();
     useField.setState({ mode: "intake", search: "关键词", archiveFilter: "all" });
     await useField.getState().refresh();
-    expect(repo.listIntake).toHaveBeenCalledWith("关键词");
-    expect(repo.listArchive).toHaveBeenCalledWith({ search: "", openSource: "all" });
+    expect(repo.listIntake).not.toHaveBeenCalledWith("关键词");
   });
 
   it("field 模式：listPapers 带搜索词，两列表不带", async () => {

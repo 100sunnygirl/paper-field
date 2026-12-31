@@ -22,7 +22,8 @@ Edges say what an element is: a region ends in one visible line; a thing you can
 - Add-paper flow: title and/or arXiv/DOI/PDF path → create in domain → optional `prepareMeta` → optional `draftNotes`
 - User-supplied OpenAI-compatible API key (base URL + model + key). Real cancelable HTTP jobs. No key: full manual entry still works
 - **Reading-first IA:** the selected paper’s title, abstract, and **现场笔记** (总结 / 亮点 / 不足 / 启示 / 备注) live on a white document stage. Authors, DOI, links, reading status, TOC, and AI actions sit in the context rail. **打开 PDF** is the page primary. LLM never auto-marks read.
-- Modes: 现场 / 归档 / 入库 / 系统 — ARCHIVE and INTAKE keep the same navigator + stage shell; SYSTEM uses the remaining width
+- Modes: 阅读 / 接下来读 / 归档 / 入库 / 设置 — 接下来读 (every unread paper plus your own short queue) and 归档 keep the same navigator + stage shell; 设置 uses the remaining width
+- **入库** answers one question: which newly added papers are not ready, and what is needed from you. Papers whose title is still a file name are reviewed one at a time — queue on the left, PDF first page in the middle, title / authors / venue / year / domain on the right. Parsing in progress, failed parses, unparsed papers and files that failed to import sit in one line below the queue. Ready papers never appear here, and the number in the navigation counts only what needs you
 - Status strip with real counts (read x/y, open-source, LLM queue) — no design-contract chrome
 - **Jobs panel (作业面板):** click the strip's job segment or press ⌘J to see what is running — batch progress, per-job stage and page progress, the queue and recent results
 - Search and Markdown export of a domain
@@ -148,9 +149,17 @@ Windows notes: local doclib access requires a curl build with `--unix-socket` su
 - 每篇论文实际使用的来源记录在数据库中（资料栏「解析来源」行），重启后仍可继续轮询。
 
 
+## 入库核对 / Intake review
+
+- 标题来自文件名、后台也没有在处理的论文进入核对队列；文献库或 AI 补全了标题的论文自动离开，不用核对。
+- PDF 首页由 [pdf.js](https://github.com/mozilla/pdf.js)（Apache-2.0）在应用内画出，文件只在本机读取，不上传；不执行 PDF 里的脚本。首页文字里读得出题名时会先填好，来源写「PDF 首页」，仍要你确认。
+- 「确认，下一篇」把标题记为手动填写并换到下一篇，标题框里按回车也一样；「跳过」不保存，输入的内容在本次运行里保留。
+- 「按标题查文献库」先保存标题，再按它查作者、发表和年份，查完停在这一篇等你确认。
+- 解析失败的论文可以重试，也可以「直接去读」：之后不再催，仍列在「没有解析」里。
+
 ## 作业面板 / Jobs panel
 
-底部状态条的「作业运行中 / 作业等待 / 队列空闲」一格可以点击（或按 ⌘J），从状态条上拉出作业面板；入库页的作业区也有入口。面板是非模态浮层，打开时仍可继续阅读，Esc 或再按一次 ⌘J 收起。
+底部状态条的「作业运行中 / 作业等待 / 队列空闲」一格可以点击（或按 ⌘J），从状态条上拉出作业面板；入库页左下「正在处理」里点论文名也能打开并定位到那条作业（窄屏的入口在入库页标题旁）。面板是非模态浮层，打开时仍可继续阅读，Esc 或再按一次 ⌘J 收起。
 
 | 区块 | 展示什么 |
 |---|---|

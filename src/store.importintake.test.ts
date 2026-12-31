@@ -25,6 +25,8 @@ beforeEach(() => {
   importLocalPdfs.mockReset();
   useField.setState({
     selectedDomainId: "d-1",
+    selectedPaperId: "p-reviewing",
+    importSummary: null,
     mode: "intake",
     search: "",
     effectiveProvider: "local" as never,
@@ -33,15 +35,14 @@ beforeEach(() => {
   } as never);
 });
 
-describe("从入库页发起导入：留在入库页并定位新批次", () => {
-  it("不改 mode，选中新批次第一篇，通知带「开始阅读第一篇」动作", async () => {
+describe("从入库页发起导入：留在入库页，不打断正在核对的论文", () => {
+  it("不改页面和选中，通知带「开始阅读第一篇」动作", async () => {
     importLocalPdfs.mockResolvedValue({ created: [{ id: "p-new" }], skipped: [] });
     await useField.getState().importPdfs(["/x/new.pdf"]);
 
     expect(useField.getState().mode).toBe("intake");
-    expect(useField.getState().selectedPaperId).toBe("p-new");
+    expect(useField.getState().selectedPaperId).toBe("p-reviewing");
     const toast = getToasts().find((t) => t.tone === "ok")!;
-    expect(toast.text).toContain("已定位到本批第一篇");
     expect(toast.action?.label).toBe("开始阅读第一篇");
   });
 
@@ -53,7 +54,9 @@ describe("从入库页发起导入：留在入库页并定位新批次", () => {
     await useField.getState().importPdfs(["/x/ok.pdf", "/x/bad.pdf"]);
 
     expect(useField.getState().mode).toBe("intake");
-    expect(useField.getState().selectedPaperId).toBe("p-ok");
+    expect(useField.getState().selectedPaperId).toBe("p-reviewing");
+    // 没进来的文件列在入库页，不再另出一张小结卡。
+    expect(useField.getState().importSummary).toBeNull();
     // 失败原因在同页的「导入失败」清单里，短通知只报篇数。
     const toast = getToasts().at(-1)!;
     expect(toast.tone).toBe("warn");
@@ -70,7 +73,6 @@ describe("从入库页发起导入：留在入库页并定位新批次", () => {
     expect(useField.getState().mode).toBe("field");
     expect(useField.getState().selectedPaperId).toBe("p-f");
     const toast = getToasts().find((t) => t.tone === "ok")!;
-    expect(toast.text).not.toContain("已定位到本批第一篇");
     expect(toast.action).toBeUndefined();
   });
 });
