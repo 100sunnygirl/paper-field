@@ -222,6 +222,27 @@ export function jobTaskState(type: JobType, status: LlmJob["status"], stage?: Jo
   }
 }
 
+export interface JobProgress {
+  /** 走到哪里，0–1，只用来画。 */
+  front: number;
+  /** 有页进度时是百分比；没有就写第几步，不编造百分比。 */
+  label: string;
+  pages: PageProgress | null;
+}
+
+/** 解析占去绝大部分时间：提交和取回只占两头，中间留给页进度。 */
+export function jobProgress(type: JobType, status: LlmJob["status"], live?: Pick<JobLive, "stage" | "pages"> | null): JobProgress {
+  const stage = live?.stage ?? inferStage({ type, status });
+  const step = Math.max(0, stepsFor(type, stage).findIndex((item) => item.state === "current"));
+  const pages = stage === "parse" && live?.pages && live.pages.total > 0 ? live.pages : null;
+  const done = pages ? Math.min(1, pages.done / pages.total) : 0;
+  return {
+    front: pages ? 0.08 + done * 0.84 : [0.08, 0.5, 0.92][step]!,
+    label: pages ? `${Math.floor(done * 100)}%` : `${step + 1}/3`,
+    pages,
+  };
+}
+
 /** 一处只放得下一个动画时用哪个：有在跑的就放它，都在排队才放等待。 */
 export function leadTask(states: TaskState[]): TaskState | null {
   return states.find((state) => state !== "wait") ?? states[0] ?? null;

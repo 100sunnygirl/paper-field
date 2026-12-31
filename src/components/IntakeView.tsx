@@ -2,13 +2,14 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, t
 import { getActivity, subscribeActivity } from "../lib/activity";
 import { splitAuthorList } from "../lib/authorList";
 import { activePaperJobs, intakeBoard, looksLikeTitle } from "../lib/intake";
-import { jobStageLine, jobTaskState, leadTask } from "../lib/jobsView";
+import { jobProgress, jobStageLine, jobTaskState, leadTask } from "../lib/jobsView";
 import { openLocalPdf } from "../lib/mineru";
 import { classifyParseError, parseErrorSummary } from "../lib/parseErrors";
 import { FIELD_SOURCE_LABELS, JOB_TYPE_LABELS, type Author, type PaperDetail, type PaperListItem } from "../lib/types";
 import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { stageMotion, useSection } from "./motion";
+import { JobSilk } from "./JobSilk";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { ScrollArea } from "./ScrollArea";
 import { TaskGlyph } from "./TaskGlyph";
@@ -537,8 +538,9 @@ function IntakeTray({ idle }: { idle: boolean }) {
             <TrayGroup title={`正在处理 ${working.length}`}>
               {working.map((paper) => {
                 const job = active.get(paper.id);
-                return (
-                  <li key={paper.id}>
+                const live = job ? activity.jobs[job.id] : null;
+                const what = (
+                  <>
                     <TaskGlyph state={workState(paper)} />
                     {job ? (
                       <button type="button" className="is-title" onClick={() => highlightJob(job.id)}>
@@ -549,11 +551,22 @@ function IntakeTray({ idle }: { idle: boolean }) {
                     )}
                     <small>
                       {job
-                        ? `${JOB_TYPE_LABELS[job.type]} · ${jobStageLine(job.type, job.status, activity.jobs[job.id])}`
+                        ? `${JOB_TYPE_LABELS[job.type]} · ${jobStageLine(job.type, job.status, live)}`
                         : paper.mineruStatus === "queued"
                           ? "等待解析"
                           : "解析中"}
                     </small>
+                  </>
+                );
+                return (
+                  <li key={paper.id}>
+                    {job?.status === "running" ? (
+                      <JobSilk className="is-row" progress={jobProgress(job.type, job.status, live)}>
+                        {what}
+                      </JobSilk>
+                    ) : (
+                      what
+                    )}
                     {job ? (
                       <span>
                         <Button
