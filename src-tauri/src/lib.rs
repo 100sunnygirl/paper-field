@@ -291,11 +291,13 @@ fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
         .quit()
         .build()?;
     let field = MenuItemBuilder::with_id("mode-field", "FIELD 现场").build(app)?;
+    let next = MenuItemBuilder::with_id("mode-next", "NEXT 接下来读").build(app)?;
     let archive = MenuItemBuilder::with_id("mode-archive", "ARCHIVE 归档").build(app)?;
     let intake = MenuItemBuilder::with_id("mode-intake", "INTAKE 入库").build(app)?;
     let system = MenuItemBuilder::with_id("mode-system", "SYSTEM 系统").build(app)?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&field)
+        .item(&next)
         .item(&archive)
         .item(&intake)
         .item(&system)
@@ -394,6 +396,7 @@ pub fn run() {
             mineru::pick_pdf_files,
             mineru::pick_pdf_folder,
             mineru::open_pdf,
+            mineru::read_pdf,
             mineru::mineru_current_fingerprint,
             mineru::mineru_submit,
             mineru::mineru_parse_statuses,

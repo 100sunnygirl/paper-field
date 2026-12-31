@@ -94,7 +94,7 @@ import {
   veilMotion,
 } from "./motion";
 import { afterPress } from "../lib/press";
-import { useField } from "../store";
+import { currentList, useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { announce } from "./Announcer";
 import { GateButton, GateGroup } from "./GateCard";
@@ -2223,7 +2223,7 @@ export function ReadingStage({
   const drafts = useField((s) => s.drafts);
   const papers = useField((s) => s.papers);
   const archive = useField((s) => s.archive);
-  const intake = useField((s) => s.intake);
+  const unread = useField((s) => s.unread);
   const pendingView = useField((s) => s.pendingView);
   const viewError = useField((s) => s.viewError);
   // 正文还没到：先占位。「从第一篇论文开始」只在确认这个领域真的没有论文时出现。
@@ -2366,7 +2366,7 @@ export function ReadingStage({
     lastAnnouncedPaper.current = id;
     if (!id || !paper || !prev || prev === id) return;
     const state = useField.getState();
-    const list = state.mode === "archive" ? state.archive : state.mode === "intake" ? state.intake : state.papers;
+    const list = currentList(state);
     const index = list.findIndex((item) => item.id === id);
     const title = paper.titleZh || paper.title;
     setPaperAnnounce(
@@ -2697,7 +2697,7 @@ export function ReadingStage({
   const english = prose ? (prose.titleZh ? prose.title : "") : paper.titleZh ? paper.title : "";
   const fileTitle = paper.fieldSources?.title === "file";
   // 选中的论文只是被搜索或筛选挡在列表外时仍保持打开（不自动跳到别的论文），这里说明一下。
-  const visibleList = mode === "archive" ? archive : mode === "intake" ? intake : papers;
+  const visibleList = mode === "archive" ? archive : mode === "next" ? unread : papers;
   const outOfList = pendingView === null && mode !== "system" && !visibleList.some((item) => item.id === paper.id);
   const notesWritten = NOTE_DISPLAY_ORDER.filter((kind) => paper.notes[kind].content.trim()).length;
   const notesFull = notesWritten === NOTE_DISPLAY_ORDER.length;

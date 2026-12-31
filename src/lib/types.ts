@@ -46,7 +46,7 @@ export type JobType = "prepareMeta" | "draftNotes" | "refreshLinks" | "mineruPar
 export type MineruProviderKind = "local" | "ssh" | "api";
 export type MineruStatus = "pending" | "queued" | "submitted" | "parsing" | "done" | "error" | "cancelled";
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
-export type AppMode = "field" | "archive" | "intake" | "system";
+export type AppMode = "field" | "next" | "archive" | "intake" | "system";
 
 export const NOTE_DISPLAY_ORDER: NoteKind[] = [
   "summary",
@@ -295,9 +295,10 @@ export const NOTE_LABELS: Record<NoteKind, { zh: string; en: string }> = {
 
 export const MODE_LABELS: Record<AppMode, { zh: string; en: string; index: string }> = {
   field: { zh: "阅读", en: "FIELD", index: "01" },
-  archive: { zh: "归档", en: "ARCHIVE", index: "02" },
-  intake: { zh: "入库", en: "INTAKE", index: "03" },
-  system: { zh: "设置", en: "SYSTEM", index: "04" },
+  next: { zh: "接下来读", en: "NEXT", index: "02" },
+  archive: { zh: "归档", en: "ARCHIVE", index: "03" },
+  intake: { zh: "入库", en: "INTAKE", index: "04" },
+  system: { zh: "设置", en: "SYSTEM", index: "05" },
 };
 
 export const READING_STATUS_LABELS: Record<ReadingStatus, string> = {

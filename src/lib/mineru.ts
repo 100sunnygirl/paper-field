@@ -330,6 +330,12 @@ export async function openLocalPdf(path: string): Promise<void> {
   await invoke("open_pdf", { path });
 }
 
+/** 读出本地 PDF 的内容，在应用里显示首页用。 */
+export async function readLocalPdf(path: string): Promise<Uint8Array> {
+  if (!isTauri()) throw new Error("请在桌面应用中打开本地 PDF。");
+  return new Uint8Array(await invoke<ArrayBuffer>("read_pdf", { path }));
+}
+
 /** provider 省略 = 后端按 order 自动 fallback；提交成功即在 SubmitResult 里返回实际来源。 */
 export async function mineruSubmit(
   paperId: string,

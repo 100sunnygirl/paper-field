@@ -634,7 +634,7 @@ kbd {
   position: relative;
   --pf-side-cols: calc(var(--pf-rail-width) + var(--pf-paper-list-width) + var(--pf-jobs-col, 0px));
 }
-.ef-shell[data-mode="system"],
+.ef-shell:is([data-mode="system"], [data-mode="intake"]),
 .ef-shell.is-focus {
   grid-template-columns: var(--pf-rail-width) minmax(0, 1fr);
   grid-template-areas:
@@ -718,7 +718,7 @@ kbd {
     "rail read jobs"
     "status status status";
 }
-.ef-shell[data-mode="system"].is-jobs-pinned {
+.ef-shell:is([data-mode="system"], [data-mode="intake"]).is-jobs-pinned {
   grid-template-columns: var(--pf-rail-width) minmax(0, 1fr) var(--pf-jobs-col);
   grid-template-areas:
     "dock read jobs"
@@ -1036,11 +1036,6 @@ kbd {
   border-bottom: var(--pf-edge);
   background: var(--pf-surface);
   position: relative;
-}
-.ef-nav-head .ef-import-retry {
-  margin-block: var(--pf-space-4) calc(-1 * var(--pf-space-2));
-  padding-top: var(--pf-space-4);
-  border-top: var(--pf-hair);
 }
 .ef-nav-head .ef-progress > i { background: var(--pf-domain-accent); }
 .ef-domain-picker {
@@ -1405,7 +1400,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-nav-foot .ef-add-paper { justify-content: flex-start; }
 .ef-add-paper kbd { margin-left: auto; }
 
-/* 论文行：通栏，行与行之间一条分隔线。带次级操作的行（归档、入库、标题待确认）由外壳
+/* 论文行：通栏，行与行之间一条分隔线。带次级操作的行（归档、接下来读、标题待确认）由外壳
    .ef-row-shell 画线，操作和标题在同一行里。悬停出灰竖条，选中见文件末尾。 */
 .ef-row,
 .ef-row-shell {
@@ -1887,143 +1882,200 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding: var(--pf-space-4) 0;
 }
 .ef-guide-actions { display: flex; gap: var(--pf-space-2); }
-/* 入库漏斗统计行：今日导入 / 解析中 / 排队 / 待读 / 失败，计数可点即筛选；
-   失败计数染危险色；「全库待处理 · 当前命中」并排说明筛选口径。 */
-.ef-intake-funnel {
-  margin-top: var(--pf-space-3);
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--pf-space-2) 0;
-  font-size: var(--pf-fs-tag);
-  color: var(--pf-secondary);
-}
-.ef-intake-funnel > :is(span, button):not(.ef-funnel-scope, .ef-btn) {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 0 0 0 var(--pf-space-2);
-  border: 0;
-  border-left: var(--pf-card);
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  white-space: nowrap;
-}
-.ef-intake-funnel > :first-child:first-child { padding-left: 0; border-left: 0; }
-.ef-intake-funnel b {
-  color: var(--pf-ink);
-  font-size: var(--pf-fs-title);
-  font-weight: 600;
-  line-height: var(--pf-lh-snug);
-}
-.ef-intake-funnel > button:not(.ef-btn) { cursor: pointer; }
-@media (hover: hover) {
-  .ef-intake-funnel > button:not(.ef-btn):hover,
-  .ef-intake-funnel > button:not(.ef-btn):hover b { color: var(--pf-accent); }
-}
-.ef-intake-funnel > .ef-btn { grid-column: 1 / -1; justify-self: start; }
-.ef-intake-funnel .ef-funnel-error { color: var(--pf-danger); }
-.ef-intake-funnel .ef-funnel-error b { color: var(--pf-danger); }
-.ef-funnel-scope {
-  color: var(--pf-muted);
-  font-size: var(--pf-fs-caption);
-  grid-column: 1 / -1;
-}
-/* 入库行组合状态标签：「解析流水线 · 补全流水线」一段弱化文本（PaperRow 附加操作区）。 */
+/* 「接下来读」行里的解析状态（PaperRow 附加操作区）。 */
 .ef-row-combo {
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
 }
-/* 「全部重试」影响预览清单：状态标注（失败/尚未提交）+ 标题 + 领域短码。 */
-.ef-retry-scroll { margin-top: var(--pf-space-2); }
-.ef-retry-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-height: 240px;
-  overflow: auto;
+/* ---- 入库 ----
+   三栏：要核对的论文、PDF 首页、要核对的信息。栏与栏之间一条线，栏里不再套框。 */
+.ef-intake {
+  grid-area: read;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 400px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ef-intake-queue {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  background: var(--pf-panel);
+  border-right: var(--pf-edge);
 }
-.ef-retry-list li {
+.ef-intake-head {
   display: flex;
-  align-items: baseline;
-  gap: var(--pf-space-2);
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-ink);
-  padding: var(--pf-space-1) 0;
-}
-.ef-retry-list li:last-child { border-bottom: none; }
-.ef-retry-list em {
-  flex: none;
-  font-style: normal;
-  font-size: var(--pf-fs-tag);
-  border-radius: var(--pf-radius);
-  color: var(--pf-muted);
-  padding: 0;
-}
-.ef-retry-list em.is-failed { color: var(--pf-danger); }
-.ef-retry-list .mono { margin-left: auto; color: var(--pf-muted); flex: none; }
-/* 失败行的行内原因副标题（40 字摘要 + 类别）。 */
-.ef-row-reason {
-  flex: 1 1 100%;
-  font-size: var(--pf-fs-tag);
-  color: var(--pf-danger);
-  line-height: var(--pf-lh-ui);
-}
-/* 失败原因聚类面板：漏斗行下方按根因分组展开。 */
-.ef-failure-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  margin-top: var(--pf-space-4);
-}
-.ef-failure-clusters {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  gap: var(--pf-space-4);
-}
-.ef-failure-cluster { display: flex; flex-direction: column; gap: var(--pf-space-2); }
-.ef-failure-cluster + .ef-failure-cluster {
-  padding-top: 0;
-}
-.ef-failure-cluster-head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pf-space-2);
+  gap: var(--pf-space-3);
+  flex: none;
+  height: var(--pf-dock-height);
+  padding: 0 var(--pf-nav-inset);
+  background: var(--pf-surface);
+  border-bottom: var(--pf-edge);
+  color: var(--pf-secondary);
   font-size: var(--pf-fs-caption);
-  color: var(--pf-ink);
+  font-variant-numeric: tabular-nums;
 }
-.ef-failure-cluster-head b { font-weight: 600; }
-.ef-failure-advice { margin: 0; font-size: var(--pf-fs-tag); color: var(--pf-muted); line-height: var(--pf-lh-ui); }
-.ef-failure-cluster ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* 窄屏没有状态条，作业面板从这里进。 */
+.ef-intake-jobs { display: none; }
+.ef-intake-head h1 { flex: 1; margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h2); font-weight: 600; }
+.ef-intake-fill { flex: 1; min-height: 0; }
+.ef-intake-rows { overflow: auto; margin: 0; padding: 0; list-style: none; }
+.ef-intake-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--pf-space-1);
+  width: 100%;
+  height: 64px;
+  padding: 0 var(--pf-nav-inset);
+  border: 0;
+  border-bottom: var(--pf-hair);
+  background: transparent;
+  color: var(--pf-ink);
+  font-size: var(--pf-fs-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.ef-intake-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--pf-lh-snug); }
+.ef-intake-row small { color: var(--pf-secondary); font-size: var(--pf-fs-caption); }
+.ef-intake-row:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .ef-intake-row:not([aria-current]):hover { background: var(--pf-hover-flat); }
+}
+.ef-intake-row[aria-current] { background: var(--pf-selected); color: var(--pf-on-dark); }
+.ef-intake-row[aria-current] small { color: inherit; }
+.ef-intake-row[aria-current]:focus-visible { outline-color: var(--pf-on-dark); }
+
+.ef-intake-tray { display: flex; flex-direction: column; flex: none; max-height: 60%; border-top: var(--pf-edge); background: var(--pf-surface); }
+.ef-intake-tray-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-2);
+  flex: none;
+  min-height: 48px;
+  padding: var(--pf-space-2) var(--pf-nav-inset);
+  border: 0;
+  background: transparent;
+  color: var(--pf-body);
+  font-size: var(--pf-fs-caption);
+  text-align: left;
+  cursor: pointer;
+}
+.ef-intake-tray-toggle .ef-ico { flex: none; width: 16px; height: 16px; }
+.ef-intake-tray-toggle:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .ef-intake-tray-toggle:hover { background: var(--pf-hover-flat); }
+}
+.ef-intake-tray-scroll { display: flex; flex-direction: column; min-height: 0; border-top: var(--pf-hair); }
+.ef-intake-tray-body { overflow: auto; padding: 0 var(--pf-nav-inset); }
+.ef-intake-tray-note,
+.ef-intake-tray-group > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-2);
+  min-height: 32px;
+}
+.ef-intake-tray-note { padding: var(--pf-space-3) 0; font-size: var(--pf-fs-caption); }
+.ef-intake-tray-group { padding: var(--pf-space-3) 0; }
+.ef-intake-tray-note + .ef-intake-tray-group,
+.ef-intake-tray-group + .ef-intake-tray-group { border-top: var(--pf-edge); }
+.ef-intake-tray-group h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-ui); font-weight: 600; }
+.ef-intake-tray-group ul { margin: 0; padding: 0; list-style: none; }
+.ef-intake-tray-group li {
   display: flex;
   flex-direction: column;
   gap: var(--pf-space-1);
-  font-size: var(--pf-fs-tag);
-  color: var(--pf-secondary);
+  padding: var(--pf-space-2) 0;
+  font-size: var(--pf-fs-caption);
 }
-.ef-failure-cluster li { display: flex; gap: var(--pf-space-2); align-items: baseline; min-width: 0; }
-.ef-failure-cluster li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ef-failure-reason { margin-left: auto; color: var(--pf-muted); flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 入库作业行「就地展开」开关：弱化文本按钮，与面板入口同区。 */
-.ef-jobs-expand {
-  align-self: flex-start;
-  min-height: 24px;
-  color: var(--pf-muted);
-  padding: 0;
-}
+.ef-intake-tray-group li + li { border-top: var(--pf-hair); }
+.ef-intake-tray-group button.is-title { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 @media (hover: hover) {
-  .ef-jobs-expand:hover:not(:disabled) { color: var(--pf-ink); }
+  .ef-intake-tray-group button.is-title:hover { text-decoration: underline; }
 }
-/* 「接下来读」：下一篇建议 + 个人短队列（与技术解析队列分开展示）。 */
+.ef-intake-tray-group :is(b, button.is-title) { overflow: hidden; color: var(--pf-ink); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.ef-intake-tray-group small { color: var(--pf-muted); font-size: var(--pf-fs-caption); overflow-wrap: anywhere; }
+.ef-intake-tray-group small.is-error { color: var(--pf-danger); }
+.ef-intake-tray-group li > span { display: flex; gap: var(--pf-space-2); padding-top: var(--pf-space-1); }
+
+.ef-intake-page { min-width: 0; min-height: 0; background: var(--pf-fill-hover); }
+.ef-intake-page-scroll { height: 100%; }
+.ef-intake-page-view { overflow: auto; padding: var(--pf-space-8) var(--pf-space-6); }
+.ef-intake-page canvas {
+  display: block;
+  width: min(100%, 760px);
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: var(--pf-elev-2);
+}
+.ef-intake-page canvas[hidden] { display: none; }
+.ef-intake-page-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pf-space-4);
+  height: 100%;
+  padding: var(--pf-space-6);
+  color: var(--pf-secondary);
+  font-size: var(--pf-fs-ui);
+}
+.ef-intake-page-empty p { margin: 0; text-align: center; }
+
+.ef-intake-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  background: var(--pf-surface);
+  border-left: var(--pf-edge);
+}
+.ef-intake-fields { overflow: auto; padding: var(--pf-space-6); }
+.ef-intake-form-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: var(--pf-space-4); }
+.ef-intake-form-head h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h2); font-weight: 600; }
+.ef-intake-form .ef-field textarea { min-height: 88px; resize: none; }
+.ef-intake-form .ef-field.is-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--pf-space-3);
+  margin-bottom: var(--pf-space-3);
+}
+.ef-intake-lookup { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pf-space-3); margin: var(--pf-space-5) 0 var(--pf-space-3); }
+.ef-intake-lookup small { color: var(--pf-muted); font-size: var(--pf-fs-caption); line-height: var(--pf-lh-ui); }
+.ef-intake-actions {
+  display: flex;
+  gap: var(--pf-space-2);
+  flex: none;
+  padding: var(--pf-space-4) var(--pf-space-6);
+  border-top: var(--pf-edge);
+}
+.ef-intake-actions .ef-btn-primary { flex: 1; }
+.ef-intake-done {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pf-space-4);
+  padding: var(--pf-space-12);
+  background: var(--pf-surface);
+}
+.ef-intake-done h2 { margin: 0; color: var(--pf-ink); font-size: var(--pf-fs-h1); font-weight: 600; line-height: var(--pf-lh-tight); }
+
+/* 窄一档先收窄两边；再窄就不显示首页（可以打开 PDF 对照），最后上下叠放。 */
+@media (max-width: 1399px) {
+  .ef-intake { grid-template-columns: 240px minmax(0, 1fr) 336px; }
+}
+@media (max-width: 1100px) {
+  .ef-intake { grid-template-columns: 240px minmax(0, 1fr); }
+  .ef-intake-page { display: none; }
+}
+
+/* 「接下来读」：下一篇建议 + 个人短队列。 */
 .ef-readnext {
   display: flex;
   flex-direction: column;
@@ -2100,115 +2152,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-tag);
   color: var(--pf-muted);
 }
-/* 「暂缓处理」折叠区：失败论文放一放的次要区。 */
-.ef-deferred {
-  font-size: var(--pf-fs-caption);
-  margin: 0;
-  padding: var(--pf-space-2) var(--pf-nav-inset);
-  border-top: var(--pf-edge);
-}
-.ef-deferred summary {
-  color: var(--pf-muted);
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-1) 0;
-}
-.ef-deferred summary::before {
-  content: "▸";
-  transition: transform var(--pf-t-section);
-}
-.ef-deferred[open]:not([data-closing]) summary::before { transform: rotate(90deg); }
-@media (hover: hover) {
-  .ef-deferred summary:hover { color: var(--pf-ink); }
-}
-.ef-deferred ul {
-  margin: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-1) 0 0;
-}
-.ef-deferred li {
-  display: flex;
-  align-items: center;
-  gap: var(--pf-space-2);
-  min-width: 0;
-}
-.ef-deferred-title {
-  color: var(--pf-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1;
-}
-/* 首次导入引导卡与「队列已清空」完结时刻。 */
-.ef-intake-guide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: 0;
-  margin-top: var(--pf-space-4);
-}
-.ef-intake-guide p {
-  margin: 0;
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-secondary);
-  line-height: var(--pf-lh-ui);
-}
-.ef-intake-cleared .no-results { padding-bottom: var(--pf-space-1); }
-/* 入库空闲区的能力配置状态：解析 / 文献库 / 模型各自一行，未配置直链设置卡。 */
-.ef-idle-capabilities {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: 0;
-}
-.ef-idle-capability {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pf-space-1) var(--pf-space-2);
-  font-size: var(--pf-fs-caption);
-  color: var(--pf-secondary);
-}
-.ef-idle-capability b { font-weight: 600; color: var(--pf-ink); }
-.ef-idle-dot {
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--pf-control-border);
-  background: transparent;
-  flex: none;
-  border-radius: 50%;
-}
-.ef-idle-dot.is-ok { background: var(--pf-success); border-color: var(--pf-success); }
-.ef-idle-detail { color: var(--pf-muted); flex: 1 1 auto; min-width: 0; }
-.ef-idle-capability button {
-  border: none;
-  background: transparent;
-  padding: 0;
-  font: inherit;
-  color: var(--pf-muted);
-  text-decoration: underline;
-  cursor: pointer;
-  flex: none;
-  font-size: var(--pf-fs-caption);
-}
-@media (hover: hover) {
-  .ef-idle-capability button:hover { color: var(--pf-ink); }
-}
-.ef-job-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-4) var(--pf-nav-inset);
-  border-bottom: var(--pf-edge);
-}
-.ef-job-list .ef-nav-sum { margin: 0; }
 .ef-job-row {
   display: flex;
   flex-wrap: wrap;
@@ -2219,38 +2162,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   padding: var(--pf-space-1) 0;
 }
-.ef-nav-head .ef-job-row {
-  margin-top: var(--pf-space-3);
-}
 .ef-job-row .status-running { color: var(--pf-ink); font-weight: 600; }
 .ef-job-row .status-error { color: var(--pf-danger); font-weight: 600; }
 .ef-job-row .status-done { color: var(--pf-success); }
-/* 入库页作业行主体：标题 + 阶段一句话（与作业面板同口径），点击在面板里高亮对应卡。 */
-.ef-job-row-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--pf-space-1);
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.ef-job-row-main .status-queued,
-.ef-job-row-main .status-running { display: inline-flex; align-items: center; gap: var(--pf-space-1); }
-.ef-job-row-title {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  color: var(--pf-ink);
-}
-.ef-job-row-stage { color: var(--pf-muted); }
-/* 面板作业卡的互跳高亮：入库页点过来的那张卡用选中色描边。 */
+/* 面板作业卡的互跳高亮：点过来的那张卡用选中色描边。 */
 .ef-jobcard.is-highlight {
   outline: 2px solid var(--pf-accent);
   outline-offset: 6px;
@@ -4244,20 +4159,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-ink);
   font-size: var(--pf-fs-caption);
 }
-/* INTAKE「导入待重试」清单：toast 上的重试入口会消失，这份清单长期常驻，
-   逐条展示失败原因，可整批「仅重试失败文件」或逐条放弃。 */
-.ef-import-retry {
-  margin: var(--pf-space-2) 0 var(--pf-space-1);
-  padding: 0;
-}
-.ef-import-retry-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--pf-space-2);
-  margin-bottom: var(--pf-space-1);
-  font-size: var(--pf-fs-caption);
-}
+/* 导入小结卡里的失败清单，逐条写明原因。 */
 .ef-import-retry-list {
   list-style: none;
   margin: 0;
@@ -4743,29 +4645,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   .ef-title-pending:hover { border-color: currentColor; }
 }
 .ef-read-title-line + .ef-btn { margin-top: var(--pf-space-3); }
-/* INTAKE 集中校对区标题行的补充说明（复用待重试清单的框架样式）。 */
-.ef-import-retry-actions {
-  display: inline-flex;
-  gap: var(--pf-space-1);
-  flex: none;
-}
-.ef-import-retry-link {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--pf-ink);
-  cursor: pointer;
-  text-align: left;
-}
-@media (hover: hover) {
-  .ef-import-retry-link:hover { text-decoration: underline; }
-}
-/* 批量导入小结卡：常驻列表栏头部（现场/入库页），失败清单可整批重试。 */
+/* 批量导入小结卡：常驻阅读页列表栏头部，失败清单可整批重试。 */
 .ef-import-summary {
   margin: var(--pf-space-2) 0 var(--pf-space-1);
   font-size: var(--pf-fs-caption);
@@ -6529,7 +6409,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   margin-top: var(--pf-space-1);
 }
 .ef-hist-actions .ef-btn .ef-ico { width: 12px; height: 12px; }
-.ef-jobs-link { align-self: flex-start; min-height: 28px; font-size: var(--pf-fs-caption); }
 
 /* 完成提醒偏好条：面板底部常驻（本机 localStorage，批次收尾即时生效）。 */
 .ef-jobs-notify {
@@ -6735,7 +6614,7 @@ html[data-receded] body { background: var(--pf-canvas); }
 @media (max-width: 1100px) {
   :root { --pf-paper-list-width: 272px; }
   .ef-shell,
-  .ef-shell[data-mode="system"],
+  .ef-shell:is([data-mode="system"], [data-mode="intake"]),
   .ef-shell.is-focus {
     grid-template-columns: var(--pf-rail-width) minmax(0, 1fr);
     grid-template-areas:
@@ -6774,7 +6653,7 @@ html[data-receded] body { background: var(--pf-canvas); }
   /* 底栏出现、侧轨消失时，行长不超过 701px 那一档。 */
   .ef-shell,
   .ef-shell.is-focus,
-  .ef-shell[data-mode="system"] {
+  .ef-shell:is([data-mode="system"], [data-mode="intake"]) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--pf-dock-height) minmax(0, 1fr) 64px;
     grid-template-areas:
@@ -6796,7 +6675,7 @@ html[data-receded] body { background: var(--pf-canvas); }
     z-index: 20;
     gap: var(--pf-space-2);
   }
-  /* 底栏：四个入口平分一行，领域列表、折叠、拖宽都不出现。 */
+  /* 底栏：五个入口平分一行，领域列表、折叠、拖宽都不出现。 */
   .ef-rail :is(.ef-rail-scroll, .ef-rail-view, .ef-rail-branch, .ef-rail-foot) { display: contents; }
   .ef-rail :is(.ef-rail-fold, .ef-rail-domains, .ef-rail-toggle, .ef-rail-edge, .ef-scroll-bar) { display: none; }
   .ef-mode { width: auto; flex: 1; min-height: 52px; gap: var(--pf-space-1); font-size: var(--pf-fs-tag); }
@@ -6855,6 +6734,12 @@ html[data-receded] body { background: var(--pf-canvas); }
   .ef-note-fold { margin-left: -12px; }
   .ef-note-head { margin-right: calc(-1 * var(--pf-space-2)); }
   .ef-fulltext summary .ef-ico { margin-left: calc(-1 * var(--pf-space-2)); }
+  /* 入库：队列在上，表单在下。 */
+  .ef-intake { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+  .ef-intake-jobs { display: inline-flex; }
+  .ef-intake-queue { border-right: 0; border-bottom: var(--pf-edge); }
+  .ef-intake-form { border-left: 0; }
+  .ef-intake-done { grid-column: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

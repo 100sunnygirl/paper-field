@@ -5,7 +5,6 @@ import {
   ConfirmMetaDialog,
   ConfirmNotesDialog,
   CompareNotesDialog,
-  ConfirmRetryFailedDialog,
   ConfirmReparseDialog,
   DeleteCheckedPapersDialog,
   DeletePaperDialog,
@@ -89,7 +88,7 @@ function focusSearch(): boolean {
 }
 
 /**
- * ⌘R / Ctrl+R and the mark-read menu. Typing, an open dialog, the settings page, or no
+ * ⌘R / Ctrl+R and the mark-read menu. Typing, an open dialog, settings, intake, or no
  * visible paper leaves the paper alone. The key's default (webview reload on Windows)
  * is always suppressed: a reload would drop unsaved work and orphan running jobs.
  */
@@ -97,7 +96,7 @@ export function requestMarkRead(event?: { preventDefault: () => void; target: Ev
   event?.preventDefault();
   const target = event?.target ?? (typeof document !== "undefined" ? document.activeElement : null);
   const state = useField.getState();
-  if (typingTarget(target) || state.dialog || state.mode === "system") return;
+  if (typingTarget(target) || state.dialog || state.mode === "system" || state.mode === "intake") return;
   const paperId = state.paper?.id ?? state.selectedPaperId;
   if (!paperId) return;
   void state.markRead(paperId);
@@ -105,6 +104,7 @@ export function requestMarkRead(event?: { preventDefault: () => void; target: Ev
 import { setPersistFailureHandler } from "./lib/engine";
 import { currentKeymap, eventMatchesBinding } from "./lib/keymap";
 import { log } from "./lib/logger";
+import { IntakeView } from "./components/IntakeView";
 import { NoticeCards } from "./components/Notices";
 import { PersistBanner } from "./components/PersistBanner";
 import "./styles/workstation.css";
@@ -151,7 +151,7 @@ export default function App() {
   useEffect(() => {
     setListOpen(false);
     setContextOpen(false);
-    if (mode === "system") setFocus(false);
+    if (mode === "system" || mode === "intake") setFocus(false);
   }, [mode]);
 
   useEffect(() => {
@@ -180,11 +180,11 @@ export default function App() {
       if (meta && eventMatchesBinding(event, keymap.search)) {
         event.preventDefault();
         if (focusSearch()) return;
-        // 搜索框在论文列表栏里：设置页不渲染列表栏，专注模式隐藏它，窄屏它是抽屉。
+        // 搜索框在论文列表栏里：设置页和入库页没有列表栏，专注模式隐藏它，窄屏它是抽屉。
         // 先把列表栏亮出来，再等 React 提交后聚焦。setMode 是异步 zustand 更新，
         // 单帧 rAF 可能在 #global-search 挂载前触发，因此用双 rAF；仍取不到时静默返回。
         const later = () => requestAnimationFrame(() => requestAnimationFrame(() => void focusSearch()));
-        if (mode === "system") {
+        if (mode === "system" || mode === "intake") {
           void setMode("field").finally(later);
           return;
         }
@@ -257,6 +257,7 @@ export default function App() {
         if (id === "new-domain" && !busy) openDialog("domain");
         if (id === "mark-read") requestMarkRead();
         if (id === "mode-field") void setMode("field");
+        if (id === "mode-next") void setMode("next");
         if (id === "mode-archive") void setMode("archive");
         if (id === "mode-intake") void setMode("intake");
         if (id === "mode-system") void setMode("system");
@@ -321,6 +322,8 @@ export default function App() {
       <Dock />
       {mode === "system" ? (
         <SystemView key={`system:${stageKey}`} />
+      ) : mode === "intake" ? (
+        <IntakeView />
       ) : (
         <>
           <PaperNav key={`nav:${stageKey}`} onPaperChosen={() => setListOpen(false)} />
@@ -350,7 +353,6 @@ export default function App() {
       <MergeDomainDialog />
       <CompareNotesDialog />
       <ExportCheckedDialog />
-      <ConfirmRetryFailedDialog />
       <EditPaperDialog />
       <ConfirmNotesDialog />
       <ConfirmMetaDialog />

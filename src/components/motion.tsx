@@ -36,7 +36,7 @@ export const pagerMotion = entrance(toastEntrance("bottom"));
 export const splitMotion = entrance(sheetEntrance("top"));
 export const veilMotion = entrance(veilEntrance);
 
-const MODES = ["field", "archive", "intake", "system"];
+const MODES = ["field", "next", "archive", "intake", "system"];
 /** 挂在列表栏、阅读区、设置页上：按模式轨 / 领域表里的上下顺序决定移动方向。 */
 export const stageMotion = stageEntrance(
   () => {
