@@ -84,7 +84,7 @@ impl ApiClient {
             .as_ref()
             .map(|(code, msg)| (code.as_str(), msg.as_str()));
         match pair_ref {
-            Some(("-60012", _)) => Ok("已连接 mineru.net 官方 API（Token 有效）".into()),
+            Some(("-60012", _)) => Ok("已连接 MinerU 官网，Token 有效".into()),
             Some((code, msg)) => Err(api_error_message(code, msg)),
             None => Err(format!(
                 "mineru.net 返回异常（HTTP {status}）：{}",
@@ -575,7 +575,7 @@ pub fn api_error_message(code: &str, msg: &str) -> String {
         "A0211" => "API Token 已过期，请在 mineru.net 重新生成".to_string(),
         "-60005" => "文件超过 200MB 上限".to_string(),
         "-60006" => "文件超过 200 页上限".to_string(),
-        "-60018" => "mineru.net 当日 1000 页额度已用尽，可切换其他解析源".to_string(),
+        "-60018" => "今天的 1000 页额度已用尽".to_string(),
         "-60012" => "解析任务不存在".to_string(),
         _ => {
             if detail.is_empty() {

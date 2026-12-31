@@ -66,7 +66,7 @@ describe("批次生命周期", () => {
     expect(getActivity().batches[0]).toMatchObject({ state: "halted", currentPaperId: null, currentStartedAt: null });
   });
 
-  it("已结束批次只保留最近几个，运行中 / 等待中的批次不受影响", () => {
+  it("已结束批次只保留最近几个，进行中 / 等待中的批次不受影响", () => {
     const ids = Array.from({ length: FINISHED_BATCH_LIMIT + 2 }, (_, i) => {
       const id = queueBatch("mineru", [`p${i}`]);
       startBatch(id);
@@ -116,7 +116,7 @@ describe("批次生命周期", () => {
   });
 });
 
-describe("作业实况", () => {
+describe("任务实况", () => {
   it("阶段变化重置阶段计时；同阶段补丁只合并、不重置", () => {
     trackJob("j1", "p1", "submit");
     const t0 = Date.now();
@@ -134,7 +134,7 @@ describe("作业实况", () => {
     expect(getActivity().jobs.j1).toMatchObject({ stage: "fetch", pages: null, provider: "api" });
   });
 
-  it("patchJobLive 值未变时不通知订阅者；未登记作业忽略", () => {
+  it("patchJobLive 值未变时不通知订阅者；未登记任务忽略", () => {
     trackJob("j1", "p1", "parse", { provider: "local" });
     const listener = vi.fn();
     const off = subscribeActivity(listener);
@@ -147,7 +147,7 @@ describe("作业实况", () => {
     off();
   });
 
-  it("endJob 移出实况并计入会话计数；同一作业重复结束只计一次", () => {
+  it("endJob 移出实况并计入会话计数；同一任务重复结束只计一次", () => {
     trackJob("j1", "p1", "request", { auto: true });
     trackJob("j2", "p2", "request");
     trackJob("j3", "p3", "parse");

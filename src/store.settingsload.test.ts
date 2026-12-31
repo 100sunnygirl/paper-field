@@ -119,7 +119,7 @@ describe("init: settings files that fail to load", () => {
     expect(saveSettings).not.toHaveBeenCalled();
   });
 
-  it("坏的密钥文件保留提供商字段，并标成读失败", async () => {
+  it("坏的密钥文件保留 AI 服务字段，并标成读失败", async () => {
     vi.mocked(readLlmSettings).mockResolvedValue({
       settings: {
         version: 2,

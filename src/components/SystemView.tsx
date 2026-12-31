@@ -9,7 +9,7 @@ import {
   type MineruTier,
   type ProviderHealth,
 } from "../lib/mineru";
-import { providerLabel, mineruFixHint, summarizeHealths } from "../lib/mineruPlan";
+import { providerLabel, mineruFixHint } from "../lib/mineruPlan";
 import {
   hasUsableProvider,
   LLM_PRESETS,
@@ -46,6 +46,7 @@ import { TrashCard } from "./TrashCard";
 import { PremigrateList } from "./PremigrateList";
 import { PreRestoreList } from "./PreRestoreList";
 import { SecretsOverview } from "./SecretsOverview";
+import { detailsMotion } from "../lib/motion";
 import { stageMotion, useSection } from "./motion";
 import { startTask } from "../tasks";
 import { ScrollArea } from "./ScrollArea";
@@ -158,7 +159,7 @@ const SYSTEM_PAGES = [
   { id: "biblio", title: "文献库" },
   { id: "data", title: "导出与备份" },
   { id: "keys", title: "快捷键" },
-  { id: "secrets", title: "密钥与令牌" },
+  { id: "secrets", title: "密钥" },
   { id: "about", title: "更新与日志" },
 ] as const;
 
@@ -173,33 +174,33 @@ const SYSTEM_CARDS = [
   {
     id: "llm",
     page: "ai",
-    title: "AI 服务设置",
+    title: "AI 服务",
     keywords: ["AI", "Key", "API Key", "提供商", "模型", "Base URL", "用量", "补全", "openai", "deepseek", "ollama"],
   },
   {
     id: "mineru",
     page: "parse",
-    title: "MinerU 解析源",
-    keywords: ["MinerU", "解析", "PDF", "SSH", "Token", "doclib", "回退", "本地"],
+    title: "MinerU 解析服务",
+    keywords: ["MinerU", "解析", "PDF", "SSH", "Token", "doclib", "解析源", "回退", "本地", "本机", "远程电脑"],
   },
   {
     id: "biblio",
     page: "biblio",
     title: "文献库",
-    keywords: ["文献库", "OpenAlex", "Crossref", "Semantic Scholar", "arXiv", "邮箱", "著录", "API Key"],
+    keywords: ["文献库", "OpenAlex", "Crossref", "Semantic Scholar", "arXiv", "邮箱", "论文信息", "著录", "API Key"],
   },
-  { id: "export", page: "data", title: "数据导出", keywords: ["导出", "Markdown", "JSON", "BibTeX", "分享", "md", "json", "bib"] },
+  { id: "export", page: "data", title: "导出", keywords: ["导出", "Markdown", "JSON", "BibTeX", "分享", "md", "json", "bib"] },
   { id: "backup", page: "data", title: "备份与恢复", keywords: ["备份", "恢复", "zip", "原数据", "文库"] },
   { id: "domain-trash", page: "data", title: "回收站", keywords: ["回收站", "论文", "领域", "恢复", "删除", "误删", "快照"] },
   { id: "shortcuts", page: "keys", title: "快捷键", keywords: ["快捷键", "键盘", "⌘", "shortcut"] },
   {
     id: "secrets",
     page: "secrets",
-    title: "密钥与令牌",
+    title: "密钥",
     keywords: ["密钥", "Key", "Token", "令牌", "清除", "钥匙串", "机密"],
   },
   { id: "update", page: "about", title: "软件更新", keywords: ["更新", "版本", "升级", "重启"] },
-  { id: "logs", page: "about", title: "运行日志", keywords: ["日志", "log", "错误", "警告", "排查", "复制"] },
+  { id: "logs", page: "about", title: "日志", keywords: ["日志", "log", "错误", "警告", "排查", "复制"] },
 ] as const satisfies ReadonlyArray<{ id: string; page: SystemPageId; title: string; keywords: readonly string[] }>;
 
 type SystemCardId = (typeof SYSTEM_CARDS)[number]["id"];
@@ -215,20 +216,6 @@ export function settingsCardMatches(
     card.title.toLowerCase().includes(q) ||
     card.keywords.some((keyword) => keyword.toLowerCase().includes(q))
   );
-}
-
-/** 与 App 的 ⌘K 同款：等列表栏挂载后再聚焦论文搜索框（设置页会先切回阅读模式）。 */
-function focusGlobalSearchSoon(): void {
-  const step = () => {
-    const input = document.getElementById("global-search") as HTMLInputElement | null;
-    input?.focus();
-    input?.select();
-  };
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => requestAnimationFrame(step));
-  } else {
-    window.setTimeout(step, 32);
-  }
 }
 
 export function SystemView() {
@@ -327,7 +314,7 @@ export function SystemView() {
       for (const entry of dirty) await entry.save();
       await continuePendingMode();
     } catch (err) {
-      setLeaveError(`保存失败：${errText(err)}。可以重试、放弃修改，或留在此页。`);
+      setLeaveError(`保存失败：${errText(err)}。`);
     }
   }
 
@@ -425,7 +412,7 @@ export function SystemView() {
       {/* 离开守卫三选：保存修改 / 放弃修改 / 留在此页；Esc 与遮罩等同「留在此页」。 */}
       <Dialog
         open={pendingMode !== null}
-        title="设置页有未保存的修改"
+        title="设置还没保存"
         onClose={() => {
           setLeaveError(null);
           cancelPendingMode();
@@ -510,12 +497,12 @@ function SetupChecklistBlock({ focused }: { focused: boolean }) {
     },
     {
       key: "mineru",
-      title: "解析源",
+      title: "解析服务",
       done: mineru.configured,
       detail: mineru.configured
         ? effectiveProvider
           ? providerLabel(effectiveProvider)
-          : "探测未通过"
+          : "连不上"
         : "",
       action: { label: "去配置", run: () => openSystemCard("mineru") },
     },
@@ -613,7 +600,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
       className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
-        <h3>数据导出</h3>
+        <h3>导出</h3>
       </header>
       <div className="ef-set-list">
       <ChoiceField label="导出范围">
@@ -627,7 +614,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
           onChange={setScope}
         />
         {checkedPaperIds.length ? null : (
-          <small className="ef-field-hint">在论文列表里勾选论文后，才能导出「勾选的论文」</small>
+          <small className="ef-field-hint">要导出勾选的论文，先在论文列表里勾选</small>
         )}
       </ChoiceField>
       <ExportOptions format={format} include={include} onFormat={setFormat} onInclude={setInclude} />
@@ -654,11 +641,6 @@ function ExportBlock({ focused }: { focused: boolean }) {
  */
 function ShortcutsBlock({ focused }: { focused: boolean }) {
   const section = useSection();
-  const openDialog = useField((s) => s.openDialog);
-  const closeDialog = useField((s) => s.closeDialog);
-  const setMode = useField((s) => s.setMode);
-  const setJobsOpen = useField((s) => s.setJobsOpen);
-  const markRead = useField((s) => s.markRead);
 
   // 全量清单 + 搜索 + 可自定义绑定（默认键位与历史行为一致；只存本机）。
   const [map, setMap] = useState<Record<KeymapAction, KeyBinding>>(() => ({ ...currentKeymap() }));
@@ -690,62 +672,22 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
       }
       if (result.conflict) {
         const owner = KEYMAP_ACTIONS.find((item) => item.id === result.conflict);
-        setBindingError(`「${owner?.label ?? result.conflict}」已占用这个组合，请换一个。`);
+        setBindingError(`「${owner?.label ?? result.conflict}」已经用了这个键，请换一个。`);
       } else {
-        setBindingError(result.reason ?? "这个键位不可用，请换一个。");
+        setBindingError(result.reason ?? "这个键不能用，请换一个。");
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturing]);
 
-  function tryShortcut(id: string) {
-    if (id === "add") {
-      openDialog("paper");
-    } else if (id === "read") {
-      void setMode("field")
-        .then(() => {
-          const state = useField.getState();
-          if (state.paper) void markRead(state.paper.id);
-          else state.setFlash({ tone: "warn", text: "当前没有选中的论文，无法试用「标记已读」。" });
-        })
-        .catch(() => {});
-    } else if (id === "search") {
-      void setMode("field")
-        .then(focusGlobalSearchSoon)
-        .catch(() => {});
-    } else if (id === "jobs") {
-      setJobsOpen(!useField.getState().jobsOpen);
-    } else if (id === "saveNote") {
-      // 「保存笔记」只在笔记编辑框内生效：试用 = 回到阅读页并给出指引，而不是空跑一次保存。
-      void setMode("field")
-        .then(() =>
-          useField
-            .getState()
-            .setFlash({ tone: "ok", text: "已回到阅读页。打开任一笔记块的编辑框，按下「保存笔记」快捷键即可保存该块。" }),
-        )
-        .catch(() => {});
-    } else if (id === "esc") {
-      closeDialog();
-      setJobsOpen(false);
-    }
-  }
-
   const actionLabel: Record<KeymapAction, string> = {
-    addPaper: "添加论文（导入 PDF / 手动录入）",
+    addPaper: "添加论文",
     markRead: "标记已读",
     search: "搜索",
-    jobsPanel: "作业面板",
-    saveNote: "保存当前笔记块（在笔记编辑框内）",
+    jobsPanel: "任务面板",
+    saveNote: "保存笔记",
   };
-  const tryId: Record<KeymapAction, string> = {
-    addPaper: "add",
-    markRead: "read",
-    search: "search",
-    jobsPanel: "jobs",
-    saveNote: "saveNote",
-  };
-
   const q = query.trim().toLowerCase();
   const match = (label: string) => !q || label.toLowerCase().includes(q);
 
@@ -756,9 +698,9 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
     isDefault: map[item.id].key === DEFAULT_KEYMAP[item.id].key,
   })).filter((row) => match(row.label));
   const fixedRows = [
-    { label: "在论文列表中移动", keys: <><span className="kbd">↑</span><span className="kbd">↓</span></> },
-    { label: "保存当前笔记块并写下一空块（笔记编辑框内）", keys: <span className="kbd">{modLabel()} Enter</span> },
-    { label: "关闭对话框 / 抽屉 / 收起笔记编辑器（保留草稿）", keys: <span className="kbd">Esc</span> },
+    { label: "上一篇 / 下一篇", keys: <><span className="kbd">↑</span><span className="kbd">↓</span></> },
+    { label: "保存笔记，写下一块", keys: <span className="kbd">{modLabel()} Enter</span> },
+    { label: "关闭或收起", keys: <span className="kbd">Esc</span> },
   ].filter((row) => match(row.label));
   const hasCustom = customizable.some((row) => !row.isDefault);
 
@@ -797,14 +739,6 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
               <button
                 type="button"
                 className="ef-kbd-try"
-                aria-label={`试用：${row.label}`}
-                onClick={() => tryShortcut(tryId[row.action])}
-              >
-                试用
-              </button>
-              <button
-                type="button"
-                className="ef-kbd-try"
                 aria-label={`改键：${row.label}`}
                 disabled={capturing !== null}
                 onClick={() => {
@@ -820,7 +754,7 @@ function ShortcutsBlock({ focused }: { focused: boolean }) {
       </ul>
       {capturing ? (
         <p className="ef-kbd-capture" role="status">
-          正在为「{actionLabel[capturing]}」改键：按住 ⌘/Ctrl 再按一个字母或数字键；Esc 取消。
+          正在为「{actionLabel[capturing]}」改键：按 ⌘/Ctrl 加一个字母或数字，Esc 取消。
         </p>
       ) : null}
       {bindingError ? (
@@ -851,31 +785,12 @@ function BackupBlock({ focused }: { focused: boolean }) {
   const section = useSection();
   const backup = useField((s) => s.backupLibrary);
   const restore = useField((s) => s.restoreLibrary);
-  const stats = useField((s) => s.stats);
   const [confirming, setConfirming] = useState(false);
-  // 备份预检：论文数来自状态条统计，PDF 数读库（失败降级为 —）。
-  const [pdfs, setPdfs] = useState<number | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupRecord | null>(() => readLastBackup());
   const run = useField((s) => s.backupRun);
   const backupTask = useRunningTask("backup");
   const restoreTask = useRunningTask("restore");
   const runningTask = backupTask ?? restoreTask;
-
-  useEffect(() => {
-    let cancelled = false;
-    // 读不到 PDF 数（引擎不可用 / 旧 mock）时降级为 —，不阻塞备份卡。
-    Promise.resolve()
-      .then(() => repo.pdfCount())
-      .then((count) => {
-        if (!cancelled) setPdfs(count);
-      })
-      .catch(() => {
-        if (!cancelled) setPdfs(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const days = lastBackup ? daysSinceBackup(lastBackup.at) : null;
   const stale = days !== null && days >= BACKUP_STALE_DAYS;
@@ -908,15 +823,12 @@ function BackupBlock({ focused }: { focused: boolean }) {
         {lastBackup && lastBackupAt && !Number.isNaN(lastBackupAt.getTime()) ? (
           <>
             上次备份：{formatDate(lastBackupAt.toISOString())} {pad2(lastBackupAt.getHours())}:
-            {pad2(lastBackupAt.getMinutes())} · 共 {lastBackup.papers} 篇 · 保存于 {lastBackup.where} · 距今{" "}
-            {days === 0 ? "不足 1 天" : `${days} 天`}
+            {pad2(lastBackupAt.getMinutes())}
+            {days ? `（${days} 天前）` : ""}，在 {lastBackup.where}
           </>
         ) : (
-          <>尚未备份</>
+          <>还没有备份</>
         )}
-      </p>
-      <p className="ef-backup-precheck">
-        论文 <b>{stats.total}</b> 篇 · PDF <b>{pdfs === null ? "—" : pdfs}</b> 个
       </p>
           </>
         )}
@@ -941,7 +853,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
       </div>
       </div>
       </div>
-      {browserPreview ? <p className="ef-probe-line">浏览器预览不能备份 / 恢复</p> : null}
+      {browserPreview ? <p className="ef-probe-line">备份和恢复只在桌面版可用</p> : null}
       {run.phase === "failed" ? (
         <p ref={section} className="ef-probe-line is-error" role="alert">
           备份没有完成：{run.reason}
@@ -949,7 +861,7 @@ function BackupBlock({ focused }: { focused: boolean }) {
       ) : null}
       {confirming ? (
         <div ref={section} className="ef-ai-buttons">
-          <p>恢复会替换当前文库。当前数据库会先复制一份。</p>
+          <p>恢复会替换现在的文库。现在的数据会先另存一份。</p>
           <Button
             type="button"
             variant="primary"
@@ -987,10 +899,10 @@ function toRow(view: LlmProviderView): ProviderRow {
 
 /** saved 是这一行已保存的内容：换了服务地址后，旧 Key 不会带到新地址（保存时按来源丢弃）。 */
 function keyFieldLabel(row: ProviderRow, saved: LlmProviderView | undefined): string {
-  if (row.keyState === "unreadable") return "API Key（读取失败，不是未保存）";
-  if (!row.requiresKey) return "API Key（免 Key 服务 · 可留空）";
-  if (!row.hasKey) return "API Key（尚未配置）";
-  return keyFollows(row, saved) ? "API Key（已保存 · 留空保持不变）" : "API Key（服务地址已换 · 需要重新填写）";
+  if (row.keyState === "unreadable") return "API Key（读取失败）";
+  if (!row.requiresKey) return "API Key（可以不填）";
+  if (!row.hasKey) return "API Key（未填写）";
+  return keyFollows(row, saved) ? "API Key（已保存）" : "API Key（地址换了，要重新填）";
 }
 
 function keyFollows(row: ProviderRow, saved: LlmProviderView | undefined): boolean {
@@ -1107,7 +1019,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
 
   // 离开守卫 + 非敏感草稿：dirty 时写本机草稿（不含 Key），干净时清掉。
   const dirty = isDirty();
-  useSettingsGuard("llm", "AI 服务设置", dirty, onDirty, {
+  useSettingsGuard("llm", "AI 服务", dirty, onDirty, {
     isDirty,
     save: async () => {
       await saveLlmSettings(currentInput());
@@ -1185,9 +1097,9 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
     ];
     if (ordered.every((provider, at) => provider === saved.providers[at])) return;
     orderOnly.current += 1;
-    void saveLlmSettings(currentInput(ordered.map(toRow))).then(() => setMessage({ tone: "ok", text: "回退顺序已保存。" }), (err: unknown) => {
+    void saveLlmSettings(currentInput(ordered.map(toRow))).then(() => setMessage({ tone: "ok", text: "顺序已保存。" }), (err: unknown) => {
       orderOnly.current -= 1;
-      setMessage({ tone: "error", text: `保存回退顺序失败：${errText(err)}。` });
+      setMessage({ tone: "error", text: `保存顺序失败：${errText(err)}。` });
     });
   }
 
@@ -1199,9 +1111,9 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
     try {
       await saveLlmSettings(currentInput(next));
       forgetTaskPrimary(id);
-      setMessage({ tone: "ok", text: "已删除该提供商。" });
+      setMessage({ tone: "ok", text: "已删除。" });
     } catch (err) {
-      setMessage({ tone: "error", text: `删除提供商失败：${errText(err)}。` });
+      setMessage({ tone: "error", text: `删除失败：${errText(err)}。` });
     }
   }
 
@@ -1215,7 +1127,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
       );
       await saveLlmSettings({ providers });
       updateRow(id, { apiKeyDraft: "", hasKey: false });
-      setMessage({ tone: "ok", text: "已清除该提供商在本机保存的 API Key。" });
+      setMessage({ tone: "ok", text: "已清除 Key。" });
     } catch (err) {
       setMessage({ tone: "error", text: `清除 Key 失败：${errText(err)}。` });
     }
@@ -1256,7 +1168,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
       await useField.getState().startMetaBackfill();
       setDeferredBackfill(false);
     } catch (err) {
-      setMessage({ tone: "error", text: `启用自动补全失败：${errText(err)}。` });
+      setMessage({ tone: "error", text: `没能开始补全：${errText(err)}。` });
     }
   }
 
@@ -1269,7 +1181,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
       setFetchedModels((prev) => ({ ...prev, [row.id]: models }));
       setModelResults((prev) => ({
         ...prev,
-        [row.id]: { tone: "ok", text: `已获取 ${models.length} 个模型，可在「模型」输入框的下拉中选择。` },
+        [row.id]: { tone: "ok", text: `已获取 ${models.length} 个模型，在「模型」里选。` },
       }));
     } catch (err) {
       setModelResults((prev) => ({ ...prev, [row.id]: { tone: "error", text: errText(err) } }));
@@ -1278,10 +1190,8 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
     }
   }
 
-  // 状态条与「生效中」只认已保存的内容：表单里刚改、还没保存的不算。
-  const enabledCount = saved.providers.filter((provider) => provider.enabled).length;
+  // 「使用中」只认已保存的内容：表单里刚改、还没保存的不算。
   const firstUsable = saved.providers.find((provider) => hasUsableProvider({ providers: [provider] }));
-  const statusTone = firstUsable ? "is-ok" : saved.providers.length ? "is-error" : "";
 
   return (
     <article
@@ -1289,12 +1199,12 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
       className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
-        <h3>AI 服务设置</h3>
+        <h3>AI 服务</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
       {draftRestored ? (
         <p ref={section} className="ef-draft-note">
-          已恢复上次未保存的草稿（不含 API Key）。
+          已找回上次没保存的修改，API Key 要重新填。
           <Button type="button" size="sm" onClick={() => { resetFromSaved(); setDraftRestored(false); }}>
             丢弃草稿
           </Button>
@@ -1311,21 +1221,9 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
         </p>
       ) : null}
 
-      <div className={`ef-statusbar ${statusTone}`} aria-live="polite">
-        <span className="ef-statusbar-dot" aria-hidden="true" />
-        {firstUsable ? (
-          <span className="ef-statusbar-text">
-            已启用 {enabledCount} 个提供商 · 当前生效：<b>{firstUsable.label}</b>
-          </span>
-        ) : saved.providers.length ? (
-          <span className="ef-statusbar-text is-error">
-            {saved.providers.length} 个提供商均不可用
-          </span>
-        ) : (
-          <span className="ef-statusbar-text">
-            尚未配置任何 AI 服务
-          </span>
-        )}
+      {/* 正常时列表里的「使用中」就够了；没有一个能用时才单独说。 */}
+      <div aria-live="polite">
+        {saved.providers.length && !firstUsable ? <p className="ef-probe-line is-error">没有可用的 AI 服务</p> : null}
       </div>
 
       <div className="ef-set-list">
@@ -1357,7 +1255,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
                   </label>
                   <small className={savedRow && lacksKey ? "is-error" : ""}>
                     {!savedRow
-                      ? "尚未保存"
+                      ? "未保存"
                       : row.keyState === "unreadable"
                         ? "API Key 读取失败"
                         : lacksKey
@@ -1365,7 +1263,8 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
                           : row.model || "未选模型"}
                   </small>
                 </div>
-                {active ? <span className="ef-active-badge">生效中</span> : null}
+                {active ? <span className="ef-active-badge">使用中</span> : null}
+                {rows.length > 1 ? (
                 <span className="ef-provider-tools">
                   <button
                     type="button"
@@ -1386,6 +1285,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
                     ↓
                   </button>
                 </span>
+                ) : null}
                 <Button type="button" size="sm" busy={testingId === row.id} onClick={() => void testRow(row)}>
                   测试连接
                 </Button>
@@ -1498,8 +1398,9 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
         })}
       </div>
 
-      <div className="ef-add-provider" role="group" aria-label="添加提供商">
-        <select aria-label="提供商预设" value={addChoice} onChange={(e) => setAddChoice(e.target.value)}>
+      <div className="ef-add-provider" role="group" aria-label="添加 AI 服务">
+        {rows.length ? null : <span className="ef-add-provider-empty">还没有添加 AI 服务</span>}
+        <select aria-label="选择 AI 服务" value={addChoice} onChange={(e) => setAddChoice(e.target.value)}>
           {LLM_PRESETS.map((preset) => (
             <option key={preset.id} value={preset.id}>
               {preset.label}
@@ -1509,16 +1410,16 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
           <option value={CUSTOM_PRESET}>自定义…</option>
         </select>
         <Button type="button" size="sm" onClick={addProvider}>
-          添加提供商
+          添加 AI 服务
         </Button>
       </div>
       </div>
 
       {deferredBackfill ? (
         <p ref={section} className="ef-probe-line">
-          测试通过，配置已保存。自动补全暂未启动{backfillCount === null ? "" : `（待补全 ${backfillCount} 篇）`}。
+          测试通过，设置已保存。{backfillCount === null ? "" : `还有 ${backfillCount} 篇论文信息不全。`}
           <Button type="button" size="sm" onClick={() => void enableBackfill()}>
-            启用自动补全
+            开始补全
           </Button>
         </p>
       ) : null}
@@ -1535,16 +1436,16 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
                   hasUsableProvider(useField.getState().settings)
                     ? {
                         tone: "ok",
-                        text: `AI 服务设置已保存（已启用 ${rows.filter((row) => row.enabled).length} 个提供商）。`,
+                        text: "已保存。",
                       }
                     : {
                         tone: "error",
-                        text: "已保存，但当前没有可用的 AI 服务：请启用并填写 API Key，或使用免 Key 的本地服务。",
+                        text: "已保存，但还没有能用的 AI 服务。填上 API Key 再试。",
                       },
                 ),
               )
               .catch((err: unknown) => {
-                setMessage({ tone: "error", text: `保存 AI 服务设置失败：${errText(err)}。` });
+                setMessage({ tone: "error", text: `保存失败：${errText(err)}。` });
               });
           }}
         >
@@ -1557,11 +1458,9 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
         ) : null}
       </footer>
 
-      {/* 不属于上面的表单：改了就生效，所以放在「保存设置」下面。 */}
-      <div className="ef-instant" role="group" aria-label="改了就生效的 AI 设置">
-        <h4 className="ef-set-title">
-          自动任务 <small>改了就生效</small>
-        </h4>
+      {/* 不属于上面的表单：改完立即生效，所以放在「保存设置」下面。 */}
+      <div className="ef-instant" role="group" aria-label="自动任务">
+        <h4 className="ef-set-title">自动任务</h4>
         <div className="ef-set-list">
         <AutoBackfillRow />
         <TaskPrimaryRow />
@@ -1569,16 +1468,19 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
       </div>
 
       {saved.providers.length ? (
-        <div className="ef-usage">
-          <h4 className="ef-set-title">用量小结</h4>
+        <details ref={detailsMotion} className="ef-metadata-details ef-usage">
+          <summary>
+            <Icon name="right" />
+            用量
+          </summary>
           <table className="ef-usage-table">
             <thead>
               <tr>
-                <th>提供商</th>
+                <th>AI 服务</th>
                 <th className="num">请求</th>
                 <th className="num">失败</th>
-                <th className="num">Tokens 入</th>
-                <th className="num">Tokens 出</th>
+                <th className="num">输入 Token</th>
+                <th className="num">输出 Token</th>
                 <th>最近使用</th>
               </tr>
             </thead>
@@ -1598,7 +1500,7 @@ function LlmSettingsBlock({ focused, onDirty }: DirtyBlockProps) {
               })}
             </tbody>
           </table>
-        </div>
+        </details>
       ) : null}
     </article>
   );
@@ -1618,10 +1520,10 @@ function SettingsLoadError({ which }: { which: "mineru" | "biblio" }) {
   const section = useSection();
   const message = useField((s) => s.settingsLoadError[which]);
   if (!message) return null;
-  const name = which === "mineru" ? "MinerU" : "文献库";
+  const name = which === "mineru" ? "MinerU " : "文献库";
   return (
     <p ref={section} className="ef-probe-line is-error" role="alert">
-      {name}设置文件无法读取，下面显示的是默认值，原文件未被改动。保存前请先修复或删除该文件。错误：{message}
+      {name}设置读不出来，下面是默认值。保存前请先修复或删除原文件。错误：{message}
     </p>
   );
 }
@@ -1712,7 +1614,6 @@ function BiblioSettings({ focused, onDirty }: DirtyBlockProps) {
     writeSettingsDraft(BIBLIO_DRAFT_KEY, dirty && email.trim() !== saved.email.trim() ? { email: email.trim() } : null);
   });
 
-  const crossrefConfigured = biblioEmailConfigured(saved.email);
   const remaining = saved.openalexRemainingUsd;
 
   return (
@@ -1724,34 +1625,16 @@ function BiblioSettings({ focused, onDirty }: DirtyBlockProps) {
         <h3>文献库</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
-      <p className="ef-probe-line">论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。</p>
+      <p className="ef-probe-line">论文标题和 DOI 会发给 arXiv、Crossref、OpenAlex 和 Semantic Scholar。OpenAlex 保留请求日志 90 天。</p>
       {draftRestored ? (
         <p ref={section} className="ef-draft-note">
-          已恢复上次未保存的邮箱草稿。
+          已找回上次没保存的邮箱。
           <Button type="button" size="sm" onClick={() => { resetFromSaved(); setDraftRestored(false); }}>
             丢弃草稿
           </Button>
         </p>
       ) : null}
       <SettingsLoadError which="biblio" />
-      <ul className="ef-kbd-list">
-        <li>
-          <span>arXiv</span>
-          <span>匿名</span>
-        </li>
-        <li>
-          <span>Crossref</span>
-          <span>{crossrefConfigured ? "已配置" : "匿名"}</span>
-        </li>
-        <li>
-          <span>OpenAlex</span>
-          <span>{saved.hasOpenalexKey ? "已配置" : "匿名"}</span>
-        </li>
-        <li>
-          <span>Semantic Scholar</span>
-          <span>{saved.hasS2Key ? "已配置" : "匿名"}</span>
-        </li>
-      </ul>
       {remaining != null ? (
         <p>
           OpenAlex 今日剩余 {remaining.toFixed(3)} USD
@@ -1787,8 +1670,9 @@ function BiblioSettings({ focused, onDirty }: DirtyBlockProps) {
         </Field>
       </div>
       <p>
+        申请 Key：
         <button type="button" className="ef-id-link" onClick={() => void openExternal("https://openalex.org/settings/api")}>
-          openalex.org/settings/api
+          OpenAlex
         </button>
         {" · "}
         <button
@@ -1796,7 +1680,7 @@ function BiblioSettings({ focused, onDirty }: DirtyBlockProps) {
           className="ef-id-link"
           onClick={() => void openExternal("https://www.semanticscholar.org/product/api")}
         >
-          semanticscholar.org/product/api
+          Semantic Scholar
         </button>
       </p>
       {saved.hasOpenalexKey || saved.hasS2Key ? (
@@ -1830,11 +1714,11 @@ function BiblioSettings({ focused, onDirty }: DirtyBlockProps) {
           type="button"
           onClick={() => {
             void saveBiblio(currentInput())
-              .then(() => setMessage({ tone: "ok", text: "文献库设置已保存。" }))
-              .catch((err: unknown) => setMessage({ tone: "error", text: `保存文献库设置失败：${errText(err)}。` }));
+              .then(() => setMessage({ tone: "ok", text: "已保存。" }))
+              .catch((err: unknown) => setMessage({ tone: "error", text: `保存失败：${errText(err)}。` }));
           }}
         >
-          保存文献库设置
+          保存设置
         </Button>
         {message ? <span ref={section} className={`ef-foot-msg is-${message.tone}`}>{message.text}</span> : null}
       </footer>
@@ -1848,16 +1732,16 @@ const MINERU_LANGUAGES: ReadonlyArray<Choice<MineruLanguage>> = [
 ];
 
 const MINERU_MODELS: ReadonlyArray<Choice<MineruModelVersion>> = [
-  { value: "pipeline", label: "流水线", hint: "较快" },
-  { value: "vlm", label: "视觉语言模型", hint: "较准" },
+  { value: "pipeline", label: "快速" },
+  { value: "vlm", label: "精准" },
 ];
 
 /** 说明依据 MinerU 文档 docs/zh/usage/tiers.md。 */
 const MINERU_TIERS: ReadonlyArray<Choice<MineruTier>> = [
-  { value: "flash", label: "flash", hint: "最快，适合预览和索引" },
-  { value: "basic", label: "basic", hint: "基础文字识别、公式和表格，不需要视觉语言模型" },
-  { value: "standard", label: "standard", hint: "适合复杂版面，质量高（默认）" },
-  { value: "advanced", label: "advanced", hint: "质量更高，计算更多" },
+  { value: "flash", label: "flash", hint: "最快" },
+  { value: "basic", label: "basic", hint: "较快" },
+  { value: "standard", label: "standard", hint: "推荐，适合复杂版面" },
+  { value: "advanced", label: "advanced", hint: "更准，更慢" },
 ];
 
 function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
@@ -1866,7 +1750,6 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
   const healths = useField((s) => s.mineruHealth);
   const effective = useField((s) => s.effectiveProvider);
   const storeProbing = useField((s) => s.mineruProbing);
-  const probedAt = useField((s) => s.mineruProbedAt);
   const saveMineru = useField((s) => s.saveMineruSettings);
   const probeMineru = useField((s) => s.probeMineru);
 
@@ -1897,10 +1780,6 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
   // 「测试连接」保存了配置但不静默续跑解析；测试通过后提供显式续跑入口。
   const [deferredResume, setDeferredResume] = useState(false);
   const [pendingParseCount, setPendingParseCount] = useState<number | null>(null);
-  // 「一键自检」：逐个测试已启用的源（复用单源测试连接，含脏表单先落盘的语义）。
-  const [selfTesting, setSelfTesting] = useState(false);
-  const [selfStep, setSelfStep] = useState<{ index: number; total: number; provider: MineruProviderKind } | null>(null);
-  const [selfTestNote, setSelfTestNote] = useState<string | null>(null);
   // 测试成功后的「用一篇 PDF 试解析」引导：待解析篇数（读不到为 null）。
   const tryParseOnePaper = useField((s) => s.tryParseOnePaper);
   const [tryParseCount, setTryParseCount] = useState<number | null | undefined>(undefined);
@@ -2028,7 +1907,7 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
 
   // 离开守卫 + 非敏感草稿（不含 Token）。
   const dirty = isDirty();
-  useSettingsGuard("mineru", "MinerU 解析源", dirty, onDirty, {
+  useSettingsGuard("mineru", "MinerU 解析服务", dirty, onDirty, {
     isDirty,
     save: async () => {
       await save(currentInput());
@@ -2091,7 +1970,7 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
       const hint = mineruFixHint(text);
       setTestResults((prev) => ({
         ...prev,
-        [provider]: { tone: "error", text: hint ? `${text}。建议：${hint}` : text },
+        [provider]: { tone: "error", text: hint ? `${text}。${hint}` : text },
       }));
     } finally {
       setTesting(null);
@@ -2103,47 +1982,20 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
       await useField.getState().resumeMineruParses();
       setDeferredResume(false);
     } catch (err) {
-      setMessage({ tone: "error", text: `续跑解析失败：${errText(err)}。` });
+      setMessage({ tone: "error", text: `没能继续解析：${errText(err)}。` });
     }
-  }
-
-  /** 一键自检：逐个测试已启用的源（未启用的跳过并说明），结果与修复建议就地展示。 */
-  async function selfCheck() {
-    if (selfTesting) return;
-    setSelfTesting(true);
-    setSelfTestNote(null);
-    setMessage(null);
-    try {
-      const targets: MineruProviderKind[] = [];
-      if (localEnabled) targets.push("local");
-      if (sshEnabled) targets.push("ssh");
-      if (saved.api.hasToken || apiToken.trim()) targets.push("api");
-      if (!targets.length) {
-        setSelfTestNote("尚未启用任何解析源：先在下方勾选本地 CLI / 配置 SSH / 填入官方 API Token。");
-        return;
-      }
-      for (const [index, provider] of targets.entries()) {
-        setSelfStep({ index: index + 1, total: targets.length, provider });
-        await testProvider(provider);
-      }
-      const skipped = 3 - targets.length;
-      setSelfTestNote(
-        skipped ? `已测试 ${targets.length} 个启用的源；未启用的 ${skipped} 个跳过。` : "三个源都已逐个测试。",
-      );
-    } finally {
-      setSelfTesting(false);
-      setSelfStep(null);
-}
   }
 
   async function reprobe() {
     setProbing(true);
     setMessage(null);
+    // 新结果写在各行里，先撤掉单独测试留下的那几条。
+    setTestResults({});
     try {
       if (isDirty()) await save(currentInput());
       await probeMineru();
     } catch (err) {
-      setMessage({ tone: "error", text: `探测失败：${errText(err)}。` });
+      setMessage({ tone: "error", text: `测试失败：${errText(err)}。` });
     } finally {
       setProbing(false);
     }
@@ -2182,9 +2034,9 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
       tier,
       pageRange,
     };
-    void save(input).then(() => setMessage({ tone: "ok", text: "回退顺序已保存，正在重新探测。" }), (err: unknown) => {
+    void save(input).then(() => setMessage({ tone: "ok", text: "顺序已保存。" }), (err: unknown) => {
       orderOnly.current -= 1;
-      setMessage({ tone: "error", text: `保存回退顺序失败：${errText(err)}。` });
+      setMessage({ tone: "error", text: `保存顺序失败：${errText(err)}。` });
     });
   }
 
@@ -2194,15 +2046,15 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
     try {
       await save({ ...currentInput(), api: { ...currentInput().api, token: "" } });
       setApiToken("");
-      setMessage({ tone: "ok", text: "已清除官方 API Token。" });
+      setMessage({ tone: "ok", text: "已清除 MinerU 官网 Token。" });
     } catch (err) {
       setMessage({ tone: "error", text: `清除 Token 失败：${errText(err)}。` });
     }
   }
 
-  function healthLine(provider: MineruProviderKind) {
+  function healthLine(provider: MineruProviderKind, enabled: boolean) {
     const item: ProviderHealth | undefined = healths.find((h) => h.provider === provider);
-    if (!item) return <p ref={section} className="ef-probe-line">未探测</p>;
+    if (!item || !enabled) return null;
     if (item.ok) {
       return (
         <p ref={section} className="ef-probe-line is-ok">
@@ -2210,27 +2062,22 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
         </p>
       );
     }
-    return <p ref={section} className="ef-probe-line is-error">{item.message}</p>;
+    const hint = mineruFixHint(item.message);
+    return (
+      <p ref={section} className="ef-probe-line is-error">
+        {hint ? `${item.message}。${hint}` : item.message}
+      </p>
+    );
   }
 
   const enabledCount = [localEnabled, sshEnabled, saved.api.hasToken || Boolean(apiToken.trim())].filter(Boolean).length;
-  const failureSummary = saved.configured && !effective && healths.length ? summarizeHealths(saved.order, healths) : "";
   // 探测中 = 本页的「重新探测」或启动/保存触发的全局探测任一在进行（五态的「探测中」）。
   const probingAny = probing || storeProbing;
   const probingShown = useDelayedFlag(probingAny);
-  const selfTestShown = useDelayedFlag(selfTesting);
   // 五态：未配置 / 尚未探测 / 探测中 / 可用 / 暂不可用（状态条同一口径）。
   const notProbedYet = saved.configured && !healths.length && !probingAny;
-  const statusTone = probingShown || selfTestShown ? "is-busy" : effective ? "is-ok" : saved.configured ? (notProbedYet || (probingAny && !healths.length) ? "" : "is-error") : "is-idle";
+  const statusTone = probingShown ? "is-busy" : effective ? "is-ok" : saved.configured ? (notProbedYet || (probingAny && !healths.length) ? "" : "is-error") : "is-idle";
   const apiEnabled = saved.api.hasToken || Boolean(apiToken.trim());
-  /** 最近探测时间的可读写法：今天只给时分，跨天带月日。 */
-  const probedAtText = (() => {
-    if (!probedAt) return null;
-    const d = new Date(probedAt);
-    const now = new Date();
-    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-    return d.toDateString() === now.toDateString() ? `今天 ${hm}` : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`;
-  })();
 
   return (
     <article
@@ -2238,12 +2085,12 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
       className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
-        <h3>MinerU 解析源</h3>
+        <h3>MinerU 解析服务</h3>
         {dirty ? <span className="ef-dirty-badge">未保存</span> : null}
       </header>
       {draftRestored ? (
         <p ref={section} className="ef-draft-note">
-          已恢复上次未保存的草稿（不含 Token）。
+          已找回上次没保存的修改，Token 要重新填。
           <Button type="button" size="sm" onClick={() => { resetFromSaved(); setDraftRestored(false); }}>
             丢弃草稿
           </Button>
@@ -2254,39 +2101,33 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
       <div className="ef-set-list">
       <div className={`ef-statusbar ${statusTone}`.trim()} aria-live="polite">
         <span className="ef-statusbar-dot" aria-hidden="true" />
-        {selfTestShown && selfStep ? (
-          <span className="ef-statusbar-text">
-            正在自检 {selfStep.index}/{selfStep.total}：<b>{providerLabel(selfStep.provider)}</b>
-          </span>
-        ) : probingShown ? (
-          <span className="ef-statusbar-text">正在探测各解析源</span>
+        {probingShown ? (
+          <span className="ef-statusbar-text">正在测试</span>
         ) : effective ? (
           <span className="ef-statusbar-text">
-            当前生效：<b>{providerLabel(effective)}</b>
+            正在使用：<b>{providerLabel(effective)}</b>
           </span>
         ) : probingAny && !healths.length ? (
           // 第一次探测刚开始：还没有结果，不先说「未通过」。
           <span className="ef-statusbar-text">{"\u00a0"}</span>
         ) : saved.configured ? (
           notProbedYet ? (
-            <span className="ef-statusbar-text">尚未探测</span>
+            <span className="ef-statusbar-text">还没有测试</span>
           ) : (
-            <span className="ef-statusbar-text is-error">解析源均未通过探测</span>
+            <span className="ef-statusbar-text is-error">都连不上</span>
           )
         ) : (
-          <span className="ef-statusbar-text">尚未启用解析源</span>
+          <span className="ef-statusbar-text">还没有启用解析服务</span>
         )}
-        {probedAtText ? <span className="ef-probe-ms">上次探测 {probedAtText}</span> : null}
-        <Button type="button" size="sm" busy={probingAny} onClick={() => void reprobe()}>
-          重新探测全部
-        </Button>
-        {/* 一键自检：逐个测试启用的源并给修复建议——新人不用猜先测哪个。 */}
-        <Button type="button" size="sm" busy={selfTesting} disabled={probingAny} onClick={() => void selfCheck()}>
-          一键自检
-        </Button>
+        {enabledCount ? (
+          <Button type="button" size="sm" busy={probingAny} onClick={() => void reprobe()}>
+            全部测试
+          </Button>
+        ) : null}
       </div>
-      <div className="ef-order-row" role="group" aria-label="回退顺序">
-        <span className="ef-order-label">回退顺序</span>
+      {enabledCount > 1 ? (
+      <div ref={section} className="ef-order-row" role="group" aria-label="使用顺序">
+        <span className="ef-order-label">使用顺序</span>
         <span className="ef-order-flow">
           {order.map((provider, index) => (
             <span key={provider} className="ef-order-item">
@@ -2320,15 +2161,14 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
           ))}
         </span>
       </div>
-
+      ) : null}
       </div>
-      {selfTestNote ? <p ref={section} className="ef-probe-line">{selfTestNote}</p> : null}
       {/* 测试通过后的下一步引导：用一篇 PDF 试解析，验证完整链路。 */}
       {deferredResume ? (
         <p ref={section} className="ef-probe-line">
-          测试通过，配置已保存。未自动续跑解析{pendingParseCount === null ? "" : `（待解析 ${pendingParseCount} 篇）`}。
+          测试通过，设置已保存。{pendingParseCount === null ? "" : `还有 ${pendingParseCount} 篇没有解析。`}
           <Button type="button" size="sm" onClick={() => void enableParses()}>
-            继续未完成的解析
+            继续解析
           </Button>
           <Button
             type="button"
@@ -2345,36 +2185,30 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
                 .catch(() => void tryParseOnePaper());
             }}
           >
-            用一篇 PDF 试解析
+            先试一篇
           </Button>
-          {tryParseCount === 0 ? <span className="ef-probe-ms">没有待解析的论文，先导入一篇（⌘N）。</span> : null}
+          {tryParseCount === 0 ? <span className="ef-probe-ms">没有要解析的论文</span> : null}
         </p>
       ) : null}
-      {failureSummary ? (
-        <p ref={section} className="ef-probe-line is-error ef-probe-summary">
-          {failureSummary}
-        </p>
-      ) : null}
-
-      <h4 className="ef-set-title">解析源</h4>
+      <h4 className="ef-set-title">解析服务</h4>
       <div className="ef-set-list">
       <div className="ef-provider-grid is-sources">
         <section
           className={`ef-provider-card${localEnabled ? "" : " is-off"}${effective === "local" ? " is-active" : ""}`}
-          aria-label="本地 CLI"
+          aria-label="本机"
         >
           <header>
             <div className="ef-provider-who">
               <label className="ef-provider-toggle">
                 <input type="checkbox" checked={localEnabled} onChange={(e) => setLocalEnabled(e.target.checked)} />
-                <strong>本地 CLI</strong>
+                <strong>本机</strong>
               </label>
             </div>
-            {effective === "local" ? <span className="ef-active-badge">生效中</span> : null}
+            {effective === "local" ? <span className="ef-active-badge">使用中</span> : null}
             <Button
               type="button"
               size="sm"
-              busy={testing === "local" && !selfStep}
+              busy={testing === "local"}
               onClick={() => void testProvider("local")}
             >
               测试连接
@@ -2402,26 +2236,26 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
               {testResults.local.text}
             </p>
           ) : (
-            healthLine("local")
+            healthLine("local", localEnabled)
           )}
         </section>
 
         <section
           className={`ef-provider-card ef-ssh-card${sshEnabled ? "" : " is-off"}${effective === "ssh" ? " is-active" : ""}`}
-          aria-label="SSH 远程"
+          aria-label="远程电脑"
         >
           <header>
             <div className="ef-provider-who">
               <label className="ef-provider-toggle">
                 <input type="checkbox" checked={sshEnabled} onChange={(e) => setSshEnabled(e.target.checked)} />
-                <strong>SSH 远程</strong>
+                <strong>远程电脑</strong>
               </label>
             </div>
-            {effective === "ssh" ? <span className="ef-active-badge">生效中</span> : null}
+            {effective === "ssh" ? <span className="ef-active-badge">使用中</span> : null}
             <Button
               type="button"
               size="sm"
-              busy={testing === "ssh" && !selfStep}
+              busy={testing === "ssh"}
               onClick={() => void testProvider("ssh")}
             >
               测试连接
@@ -2478,23 +2312,23 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
               {testResults.ssh.text}
             </p>
           ) : (
-            healthLine("ssh")
+            healthLine("ssh", sshEnabled)
           )}
         </section>
 
         <section
           className={`ef-provider-card ef-api-card${apiEnabled ? "" : " is-off"}${effective === "api" ? " is-active" : ""}`}
-          aria-label="官方 API"
+          aria-label="MinerU 官网"
         >
           <header>
             <div className="ef-provider-who">
-              <strong className="ef-provider-name">官方 API</strong>
+              <strong className="ef-provider-name">MinerU 官网</strong>
             </div>
-            {effective === "api" ? <span className="ef-active-badge">生效中</span> : null}
+            {effective === "api" ? <span className="ef-active-badge">使用中</span> : null}
             <Button
               type="button"
               size="sm"
-              busy={testing === "api" && !selfStep}
+              busy={testing === "api"}
               onClick={() => void testProvider("api")}
             >
               测试连接
@@ -2506,7 +2340,7 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
               {testResults.api.text}
             </p>
           ) : (
-            healthLine("api")
+            healthLine("api", apiEnabled)
           )}
           <div className="ef-provider-body">
           <div className="ef-field-grid">
@@ -2524,7 +2358,7 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
             </ChoiceField>
           </div>
           <ChoiceField label="模型版本">
-            <RadioGroup label="模型版本" value={modelVersion} options={MINERU_MODELS} onChange={setModelVersion} />
+            <Segmented label="模型版本" value={modelVersion} options={MINERU_MODELS} onChange={setModelVersion} />
           </ChoiceField>
           {saved.api.hasToken ? (
           <div className="ef-import-actions">
@@ -2548,8 +2382,8 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
       <h4 className="ef-set-title">解析选项</h4>
       <div className="ef-set-list">
       {localEnabled || sshEnabled ? (
-        <ChoiceField label="解析档位（只用于本地 CLI 和 SSH 远程）">
-          <RadioGroup label="解析档位" value={tier} options={MINERU_TIERS} onChange={setTier} />
+        <ChoiceField label="解析质量（本机和远程电脑）">
+          <RadioGroup label="解析质量" value={tier} options={MINERU_TIERS} onChange={setTier} />
         </ChoiceField>
       ) : null}
 
@@ -2570,11 +2404,11 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
               .then(() =>
                 setMessage({
                   tone: "ok",
-                  text: enabledCount ? `MinerU 设置已保存（已启用 ${enabledCount} 个解析源）。` : "已保存，尚未启用任何解析源。",
+                  text: enabledCount ? "已保存。" : "已保存，还没有启用解析服务。",
                 }),
               )
               .catch((err: unknown) => {
-                setMessage({ tone: "error", text: `保存 MinerU 设置失败：${errText(err)}。` });
+                setMessage({ tone: "error", text: `保存失败：${errText(err)}。` });
               });
           }}
         >
@@ -2641,7 +2475,7 @@ function UpdateBlock({ focused }: { focused: boolean }) {
       await task.finish(null);
       setInstallMessage(message);
     } catch (err) {
-      const text = `安装更新失败：${errText(err)}。笔记数据不受影响。`;
+      const text = `安装更新失败：${errText(err)}。`;
       const state = useField.getState();
       const away = state.mode !== "system";
       await task.finish(
@@ -2669,8 +2503,8 @@ function UpdateBlock({ focused }: { focused: boolean }) {
           </p>
           {busyWork ? (
             <p className="ef-update-warn">
-              {runningJobs ? `有 ${runningJobs} 个作业正在运行，重启后会被中断（记为「应用上次退出」）。` : ""}
-              {draftCount ? ` 有 ${draftCount} 篇论文的笔记草稿尚未保存（草稿在本机保留，重启不丢）。` : ""}
+              {runningJobs ? `有 ${runningJobs} 个任务还没完成，重启会中断。` : ""}
+              {draftCount ? ` 有 ${draftCount} 篇论文有没保存的草稿，重启后还在。` : ""}
             </p>
           ) : null}
           {info.notes ? (
@@ -2738,7 +2572,7 @@ function AutoBackfillRow() {
   return (
     <div className="ef-auto-backfill">
       <Switch
-        label="自动补全旧论文"
+        label="自动补全以前的论文"
         checked={on}
         onChange={(next) => {
           setOn(next);
@@ -2781,10 +2615,10 @@ function TaskPrimaryRow() {
             refresh((n) => n + 1);
           }}
         >
-          <option value="">跟随全局回退顺序</option>
+          <option value="">默认</option>
           {paused ? (
             <option value={paused.id} disabled>
-              {paused.label}（当前不可用，暂按全局顺序）
+              {paused.label}（现在不可用）
             </option>
           ) : null}
           {usable.map((provider) => (

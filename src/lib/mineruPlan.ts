@@ -42,9 +42,9 @@ export function providerLabel(provider: MineruProviderKind | string | null | und
  */
 export function mineruFixHint(message: string): string | null {
   const text = message ?? "";
-  if (/Token/i.test(text)) return "到 mineru.net 重新获取 Token 后填入（旧 Token 可能已过期）。";
-  if (/私钥|identity/i.test(text)) return "检查私钥路径是否正确、文件权限是否仅本机可读（chmod 600）。";
-  if (/socket|doclib/i.test(text)) return "确认 MinerU 文档库已启动、Socket 路径与部署一致。";
-  if (/连接|超时|timeout|网络|unreachable|拒绝/i.test(text)) return "检查该源所在机器是否在线、地址与端口是否可达。";
+  if (/Token/i.test(text)) return "到 mineru.net 重新获取 Token。";
+  if (/私钥|identity/i.test(text)) return "检查私钥路径和文件权限（chmod 600）。";
+  if (/socket|doclib/i.test(text)) return "检查 MinerU 是否启动、Socket 路径是否填对。";
+  if (/连接|超时|timeout|网络|unreachable|拒绝/i.test(text)) return "检查网络、地址和端口。";
   return null;
 }

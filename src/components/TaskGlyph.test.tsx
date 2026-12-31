@@ -8,7 +8,7 @@ const css = readFileSync(`${process.cwd()}/src/styles/workstation.css`, "utf8");
 const block = css.slice(css.indexOf("---- 任务状态小动画"), css.indexOf("/* ---- Shell ----"));
 
 describe("任务状态小动画", () => {
-  it("动画跟着作业所在的阶段走，没轮到的都是等待", () => {
+  it("动画跟着任务所在的阶段走，没轮到的都是等待", () => {
     expect(jobTaskState("mineruParse", "queued", "parse")).toBe("wait");
     expect(jobTaskState("mineruParse", "running")).toBe("submit");
     expect(jobTaskState("mineruParse", "running", "parse")).toBe("parse");

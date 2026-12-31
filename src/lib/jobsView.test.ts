@@ -72,13 +72,13 @@ describe("stepsFor", () => {
     ]);
   });
 
-  it("AI 三段：排队 → 请求模型 → 写入结果", () => {
+  it("AI 三段：排队 → AI 处理 → 保存", () => {
     expect(stepsFor("draftNotes", "apply").map((s) => s.state)).toEqual(["done", "done", "current"]);
   });
 });
 
 describe("deriveJobsView · 进行中", () => {
-  it("以持久状态为准列出进行中作业：运行中在前，实况补阶段 / 解析源 / 页进度", () => {
+  it("以持久状态为准列出进行中任务：进行中在前，实况补阶段 / 解析服务 / 页进度", () => {
     const jobs = [
       job({ id: "q", paperId: "p3", type: "draftNotes", status: "queued", createdAt: iso(5_000), startedAt: null }),
       job({ id: "m", paperId: "p1", status: "running", startedAt: iso(90_000) }),
@@ -95,7 +95,7 @@ describe("deriveJobsView · 进行中", () => {
     const [mineru, queued] = view.active;
     expect(mineru).toMatchObject({
       stage: "parse",
-      provider: "官方 API",
+      provider: "MinerU 官网",
       pages: { done: 12, total: 30 },
       stageHint: "已解析 12 / 30 页",
       elapsedMs: 90_000,
@@ -109,7 +109,7 @@ describe("deriveJobsView · 进行中", () => {
     expect(view.busy).toBe(true);
   });
 
-  it("实况里已取消的作业（持久状态已是 cancelled）立即离开进行中", () => {
+  it("实况里已取消的任务（持久状态已是 cancelled）立即离开进行中", () => {
     const view = deriveJobsView({
       jobs: [job({ id: "m", paperId: "p1", status: "cancelled", error: "cancelled", finishedAt: iso(1_000) })],
       activity: activity({ jobs: { m: live({ jobId: "m", paperId: "p1", stage: "parse" }) } }),
@@ -119,7 +119,7 @@ describe("deriveJobsView · 进行中", () => {
     expect(view.busy).toBe(false);
   });
 
-  it("提交阶段未定源时说明按回退顺序选择；AI 写入阶段按作业类型说明写什么", () => {
+  it("提交阶段未定源时说明按使用顺序选择；AI 写入阶段按任务类型说明写什么", () => {
     const view = deriveJobsView({
       jobs: [
         job({ id: "m", paperId: "p1", status: "running" }),
@@ -133,11 +133,11 @@ describe("deriveJobsView · 进行中", () => {
       }),
       now: NOW,
     });
-    expect(view.active.find((a) => a.id === "m")?.stageHint).toBe("按回退顺序选择解析源并上传 PDF");
-    expect(view.active.find((a) => a.id === "n")?.stageHint).toBe("写入阅读笔记");
+    expect(view.active.find((a) => a.id === "m")?.stageHint).toBe("正在上传 PDF");
+    expect(view.active.find((a) => a.id === "n")?.stageHint).toBe("正在写笔记");
   });
 
-  it("进行中作业带所属批次关联（本批第几篇 / 共几篇）", () => {
+  it("进行中任务带所属批次关联（本批第几篇 / 共几篇）", () => {
     const view = deriveJobsView({
       jobs: [job({ id: "m", paperId: "p2", status: "running" })],
       activity: activity({
@@ -157,7 +157,7 @@ describe("deriveJobsView · 进行中", () => {
 });
 
 describe("deriveJobsView · 批次与排队", () => {
-  it("运行中批次：逐篇色块、计数、按平均耗时估算剩余时间", () => {
+  it("进行中批次：逐篇色块、计数、按平均耗时估算剩余时间", () => {
     const b = batch({
       id: 1,
       paperIds: ["p1", "p2", "p3", "p4", "p5"],
@@ -191,7 +191,7 @@ describe("deriveJobsView · 批次与排队", () => {
     expect(view.counts.queued).toBe(2);
   });
 
-  it("剩余时间估算的置信提示：当前篇远超均值 / 各篇耗时差异大（可能切换过解析源）", () => {
+  it("剩余时间估算的置信提示：当前篇远超均值 / 各篇耗时差异大（可能切换过解析服务）", () => {
     // 当前篇已跑 120s（均值的 2 倍以上）→ 估算更新中。
     const current = deriveJobsView({
       jobs: [],
@@ -231,7 +231,7 @@ describe("deriveJobsView · 批次与排队", () => {
     expect(spread.batch?.etaInfo).toMatchObject({ samples: 2, caveat: "spread", lowMs: 15_000, highMs: 195_000 });
   });
 
-  it("等待中的批次论文接在运行批次之后排队；同一篇不重复、已有进行中作业的不列入", () => {
+  it("等待中的批次论文接在运行批次之后排队；同一篇不重复、已有进行中任务的不列入", () => {
     const view = deriveJobsView({
       jobs: [job({ id: "m", paperId: "p5", status: "running" })],
       activity: activity({
@@ -249,7 +249,7 @@ describe("deriveJobsView · 批次与排队", () => {
     expect(view.waitingBatches).toEqual({ count: 1, papers: 3 });
   });
 
-  it("没有运行中批次时展示最近结束的一批；熔断后未处理的论文显示为已暂停、不再估算", () => {
+  it("没有进行中批次时展示最近结束的一批；熔断后未处理的论文显示为已暂停、不再估算", () => {
     const view = deriveJobsView({
       jobs: [],
       activity: activity({
@@ -273,7 +273,7 @@ describe("deriveJobsView · 批次与排队", () => {
     expect(view.busy).toBe(false);
   });
 
-  it("失败色块带失败原因：取该篇最近一次失败作业的 error", () => {
+  it("失败色块带失败原因：取该篇最近一次失败任务的 error", () => {
     const view = deriveJobsView({
       jobs: [
         job({ id: "old", paperId: "p1", status: "error", error: "旧错误", createdAt: iso(300_000), finishedAt: iso(290_000) }),
@@ -288,17 +288,17 @@ describe("deriveJobsView · 批次与排队", () => {
     expect(view.batch?.segments[1]).toMatchObject({ state: "current", note: null });
   });
 
-  it("标题优先取轻量书目（中文标题优先），其次作业行，最后用短编号兜底", () => {
+  it("标题优先取轻量书目（中文标题优先），其次任务行，最后用短编号兜底", () => {
     const briefs: Record<string, PaperBrief> = {
       p1: { id: "p1", title: "English", titleZh: "中文标题", domainId: "d-2", domainName: "指令对齐", domainCode: "AL-02" },
     };
     const view = deriveJobsView({
-      jobs: [job({ id: "x", paperId: "p2", status: "done", paperTitleZh: "作业里的标题" })],
+      jobs: [job({ id: "x", paperId: "p2", status: "done", paperTitleZh: "任务里的标题" })],
       activity: activity({ batches: [batch({ id: 1, paperIds: ["p1", "p2", "abcd-ef01"] })] }),
       briefs,
       now: NOW,
     });
-    expect(view.queue.map((q) => q.title)).toEqual(["中文标题", "作业里的标题", "论文 ABCD"]);
+    expect(view.queue.map((q) => q.title)).toEqual(["中文标题", "任务里的标题", "论文 ABCD"]);
     expect(view.queue[0]).toMatchObject({ domainId: "d-2", domainName: "指令对齐" });
   });
 });
@@ -314,7 +314,7 @@ describe("deriveJobsView · 最近结束", () => {
     const view = deriveJobsView({ jobs, activity: activity(), now: NOW });
     expect(view.history.map((h) => [h.id, h.note])).toEqual([
       ["b", "Token 过期"],
-      ["c", "已被新的解析作业替换"],
+      ["c", "已重新解析"],
       ["d", "已取消"],
       ["a", null],
     ]);
@@ -326,7 +326,7 @@ describe("deriveJobsView · 最近结束", () => {
     expect(deriveJobsView({ jobs: many, activity: activity(), now: NOW }).history).toHaveLength(HISTORY_LIMIT);
   });
 
-  it("只有该篇最近一次 MinerU 作业失败 / 被取消、且不在队列或运行中时才可重新解析", () => {
+  it("只有该篇最近一次 MinerU 任务失败 / 被取消、且不在队列或进行中时才可重新解析", () => {
     const jobs = [
       // p1：旧失败已被后来的成功覆盖 → 不可重试。
       job({ id: "p1-old", paperId: "p1", status: "error", createdAt: iso(300_000), finishedAt: iso(200_000) }),
@@ -362,7 +362,7 @@ describe("deriveJobsView · 最近结束", () => {
     ]);
   });
 
-  it("AI 作业有进行中的同篇作业时不给就地重试；被替换的取消同样不给", () => {
+  it("AI 任务有进行中的同篇任务时不给就地重试；被替换的取消同样不给", () => {
     const jobs = [
       job({ id: "run", paperId: "p1", type: "draftNotes", status: "running" }),
       job({ id: "old-fail", paperId: "p1", type: "draftNotes", status: "error", finishedAt: iso(10_000) }),

@@ -34,18 +34,18 @@ describe("ImportTarget · 常驻目标领域", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<ImportTarget />);
     expect(screen.getByText("「多模态」")).toBeInTheDocument();
-    expect(screen.queryByRole("listbox", { name: "选择导入目标领域" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "选择领域" })).toBeNull();
   });
 
   it("点击展开领域清单，选择后改写目标并收起", () => {
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<ImportTarget />);
-    fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    const menu = screen.getByRole("listbox", { name: "选择导入目标领域" });
+    fireEvent.click(screen.getByRole("button", { name: /导入到/ }));
+    const menu = screen.getByRole("listbox", { name: "选择领域" });
     expect(menu).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /指令对齐/ }));
     expect(useField.getState().importTargetDomainId).toBe("d-2");
-    expect(screen.queryByRole("listbox", { name: "选择导入目标领域" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "选择领域" })).toBeNull();
     expect(screen.getByText("「指令对齐」")).toBeInTheDocument();
   });
 
@@ -55,9 +55,9 @@ describe("ImportTarget · 常驻目标领域", () => {
     const refresh = vi.fn(async () => undefined);
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1", refresh });
     render(<ImportTarget />);
-    fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
+    fireEvent.click(screen.getByRole("button", { name: /导入到/ }));
     fireEvent.change(screen.getByLabelText("新建领域名称"), { target: { value: "具身智能" } });
-    fireEvent.click(screen.getByRole("button", { name: "新建并设为目标" }));
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
     await waitFor(() => expect(useField.getState().importTargetDomainId).toBe("d-9"));
     expect(createDomain).toHaveBeenCalledWith({ name: "具身智能", code: "", summary: "" });
     expect(refresh).toHaveBeenCalled();
@@ -67,13 +67,13 @@ describe("ImportTarget · 常驻目标领域", () => {
   });
 
   it("新建失败时保留输入并显示原因", async () => {
-    createDomain.mockRejectedValue(new Error("领域名称必填"));
+    createDomain.mockRejectedValue(new Error("先填领域名称"));
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<ImportTarget />);
-    fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
+    fireEvent.click(screen.getByRole("button", { name: /导入到/ }));
     fireEvent.change(screen.getByLabelText("新建领域名称"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: "新建并设为目标" }));
-    expect(await screen.findByText("领域名称必填")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    expect(await screen.findByText("先填领域名称")).toBeInTheDocument();
     expect(useField.getState().importTargetDomainId).toBeNull();
   });
 });

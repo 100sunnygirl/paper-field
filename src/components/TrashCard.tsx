@@ -143,7 +143,7 @@ export function TrashCard() {
           size="sm"
           variant="primary"
           busy={busyKey === row.key}
-          onClick={() => void run(row.key, row.restore, "恢复失败，请重试或查看运行日志。")}
+          onClick={() => void run(row.key, row.restore, "恢复失败，请重试。")}
         >
           {row.restoreLabel}
         </Button>
@@ -181,7 +181,7 @@ export function TrashCard() {
                         size="sm"
                         aria-label={`恢复 ${paper.title}`}
                         busy={busyKey === paper.id}
-                        onClick={() => void run(paper.id, () => restoreTrashedPapers([paper.id]), "恢复失败，请重试或查看运行日志。")}
+                        onClick={() => void run(paper.id, () => restoreTrashedPapers([paper.id]), "恢复失败，请重试。")}
                       >
                         恢复
                       </Button>

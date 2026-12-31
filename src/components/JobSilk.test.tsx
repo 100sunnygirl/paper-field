@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { jobProgress } from "../lib/jobsView";
 import { JobSilk } from "./JobSilk";
 
-describe("运行中任务的进度", () => {
+describe("进行中任务的进度", () => {
   it("有页进度才写百分比，没有就写第几步", () => {
     const pages = { done: 13, total: 30 };
     expect(jobProgress("mineruParse", "running", { stage: "parse", pages })).toMatchObject({ label: "43%", pages });

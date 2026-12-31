@@ -312,7 +312,7 @@ describe("任务节点通知触达（runMineruBatch → pushNotice → 卡片）
       await runMineruBatch(host, ["p-audit"], false);
     });
     const card = await screen.findByRole("article", { name: "MinerU 解析完成 1 篇" });
-    expect(card).toHaveTextContent("阅读状态未改动。");
+    expect(card).toHaveTextContent(/用时/);
     expect(card.querySelector(".ef-notice-actions")).toHaveTextContent("查看全文");
     expect(screen.getByRole("status")).toHaveTextContent("MinerU 解析完成 1 篇");
     expect(events).toEqual([]);
@@ -348,7 +348,7 @@ describe("任务节点通知触达（runMineruBatch → pushNotice → 卡片）
       await runMineruBatch(host, papers.map((p) => p.id), false);
     });
     const card = await screen.findByRole("article", { name: "MinerU 解析已暂停" });
-    expect(card).toHaveTextContent("连续失败 3 篇，剩余 1 篇未处理");
+    expect(card).toHaveTextContent("连续失败 3 篇，剩余 1 篇没有处理");
     expect(card.querySelector(".ef-notice-actions")).toHaveTextContent("去入库去设置");
     expect(events).toEqual([]);
   });

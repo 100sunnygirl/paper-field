@@ -68,7 +68,7 @@ export function AiDiffDialog() {
   return (
     <Dialog
       open={open}
-      title="AI 写入的变更"
+      title="AI 改了什么"
       onClose={closeDialog}
       className="is-wide"
       footer={
@@ -78,14 +78,14 @@ export function AiDiffDialog() {
           </Button>
           {record ? (
             <Button type="button" variant="danger" busy={busy} onClick={() => void undo()}>
-              撤销本次 AI 写入
+              撤销这次修改
             </Button>
           ) : null}
         </>
       }
     >
       {!record ? (
-        <p>没有 AI 写入记录</p>
+        <p>没有 AI 修改记录</p>
       ) : (
         <>
           <p>
@@ -110,8 +110,8 @@ export function AiDiffDialog() {
             </section>
           ) : null}
           {record.notes ? (
-            <section className="ef-diff-block" aria-label="笔记块变更">
-              <h3>笔记块变更（{record.notes.changes.length}）</h3>
+            <section className="ef-diff-block" aria-label="笔记变更">
+              <h3>笔记变更（{record.notes.changes.length}）</h3>
               <ul className="ef-diff-list">
                 {record.notes.changes.map((change) => (
                   <li key={change.kind}>
@@ -195,7 +195,7 @@ export function MetaPreviewDialog() {
   return (
     <Dialog
       open={open}
-      title="补全预览（尚未写入）"
+      title="补全预览"
       onClose={dismissMetaPreview}
       className="is-wide"
       footer={
@@ -225,7 +225,7 @@ export function MetaPreviewDialog() {
                 </span>
                 <span className="ef-preview-source">
                   {change.incoming === "api"
-                    ? `来源：数据库${change.provider ? ` · ${BIBLIO_PROVIDER_LABELS[change.provider] ?? change.provider}` : ""}`
+                    ? `来源：文献库${change.provider ? ` · ${BIBLIO_PROVIDER_LABELS[change.provider] ?? change.provider}` : ""}`
                     : "来源：模型"}
                 </span>
               </li>
@@ -233,7 +233,7 @@ export function MetaPreviewDialog() {
           </ul>
         </section>
       ) : (
-        <p>没有需要写入的字段</p>
+        <p>没有要补的信息</p>
       )}
     </Dialog>
   );
@@ -283,7 +283,7 @@ export function NotePreviewDialog() {
   return (
     <Dialog
       open={open}
-      title="草稿预览（逐块采纳）"
+      title="草稿预览"
       onClose={dismissNotePreview}
       className="is-wide"
       footer={
@@ -344,7 +344,7 @@ export function NotePreviewDialog() {
                         <ins>{clampDraft(drafted)}</ins>
                       </>
                     ) : (
-                      <span className="ef-draft-same">{drafted.trim() ? "草稿与当前内容相同" : "草稿为空"}</span>
+                      <span className="ef-draft-same">{drafted.trim() ? "和现在的内容一样" : "草稿为空"}</span>
                     )}
                   </span>
                 </label>

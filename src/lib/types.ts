@@ -308,7 +308,7 @@ export const READING_STATUS_LABELS: Record<ReadingStatus, string> = {
 };
 
 export const FIELD_SOURCE_LABELS: Record<FieldSource, string> = {
-  api: "数据库",
+  api: "文献库",
   llm: "模型",
   user: "手动",
   file: "文件名",
@@ -347,9 +347,9 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
 };
 
 export const MINERU_PROVIDER_LABELS: Record<string, string> = {
-  local: "本地 CLI",
-  ssh: "SSH 远程",
-  api: "官方 API",
+  local: "本机",
+  ssh: "远程电脑",
+  api: "MinerU 官网",
 };
 
 export const MINERU_STATUS_LABELS: Record<MineruStatus, string> = {
@@ -364,7 +364,7 @@ export const MINERU_STATUS_LABELS: Record<MineruStatus, string> = {
 
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   queued: "等待",
-  running: "运行中",
+  running: "进行中",
   done: "完成",
   error: "失败",
   cancelled: "已取消",
@@ -372,7 +372,7 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
 
 export function noteSourceLabel(block: Pick<NoteBlock, "source" | "userEdited">): string {
   if (block.source === "llm") {
-    return block.userEdited ? "AI 起草 · 人工修订" : "AI 起草";
+    return block.userEdited ? "AI 起草，你改过" : "AI 起草";
   }
-  return "手动笔记";
+  return "手写";
 }

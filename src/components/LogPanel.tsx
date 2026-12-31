@@ -5,7 +5,8 @@ import { clear, getEntries, getVersion, subscribe, type LogEntry, type LogLevel,
 import { isTauri, pad2 } from "../lib/util";
 import { useField } from "../store";
 import { ScrollArea } from "./ScrollArea";
-import { Button, Segmented, type Choice } from "./ui";
+import { detailsMotion } from "../lib/motion";
+import { Button, Icon, Segmented, type Choice } from "./ui";
 
 /** 级别过滤：错误 / 警告 / 信息 + 全部；关键词与模块筛选叠加。 */
 type LogFilter = "all" | "error" | "warn" | "info";
@@ -67,10 +68,10 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
   async function copyResults() {
     try {
       await navigator.clipboard.writeText(asText(entries));
-      setFlash({ tone: "ok", text: `已复制当前筛选结果（${entries.length} 条）到剪贴板。` });
+      setFlash({ tone: "ok", text: `已复制 ${entries.length} 条日志。` });
     } catch {
       // 非安全上下文 / 无剪贴板权限时 clipboard 可能不可用：降级为提示即可。
-      setFlash({ tone: "warn", text: "复制运行日志失败：当前环境无法访问剪贴板。" });
+      setFlash({ tone: "warn", text: "没有复制成功：无法使用剪贴板。" });
     }
   }
 
@@ -89,7 +90,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
         return;
       }
       if (typeof URL.createObjectURL !== "function") {
-        setFlash({ tone: "warn", text: "当前环境不支持下载文件，请改用「复制」。" });
+        setFlash({ tone: "warn", text: "这里不能下载，请改用「复制」。" });
         return;
       }
       const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -119,16 +120,16 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
         logs: all,
       });
       await navigator.clipboard.writeText(report);
-      setFlash({ tone: "ok", text: "诊断包已复制到剪贴板，可直接粘贴到 issue。" });
+      setFlash({ tone: "ok", text: "诊断信息已复制，不含密钥。" });
     } catch {
-      setFlash({ tone: "warn", text: "复制诊断包失败：当前环境无法访问剪贴板。" });
+      setFlash({ tone: "warn", text: "没有复制成功：无法使用剪贴板。" });
     }
   }
 
   async function clearLogs() {
     setConfirmClear(false);
     await clear();
-    setFlash({ tone: "ok", text: "运行日志已清空。" });
+    setFlash({ tone: "ok", text: "日志已清空。" });
   }
 
   return (
@@ -137,8 +138,22 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
       className={`page-block${focused ? " is-focused" : ""}`}
     >
       <header className="ef-block-head">
-        <h3>运行日志</h3>
+        <h3>日志</h3>
       </header>
+      <div className="ef-set-list">
+        <div className="ef-set-row">
+          <b>反馈问题时附上这份信息</b>
+          <Button type="button" onClick={() => void copyDiagnostics()}>
+            复制诊断信息
+          </Button>
+        </div>
+      </div>
+      <details ref={detailsMotion} className="ef-metadata-details ef-log-details">
+        <summary>
+          <Icon name="right" />
+          查看日志
+        </summary>
+        <div className="ef-log-body">
       <div className="ef-log-filters">
         <input
           type="search"
@@ -169,14 +184,11 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
       <div className="ef-log-toolbar">
         <Segmented label="日志级别" value={filter} options={FILTERS} onChange={setFilter} />
         <span className="ef-log-actions">
-          <Button type="button" size="sm" onClick={() => void copyDiagnostics()}>
-            复制诊断包
-          </Button>
           <Button type="button" size="sm" onClick={() => void copyResults()}>
-            复制当前结果
+            复制
           </Button>
           <Button type="button" size="sm" onClick={() => void saveToFile()}>
-            保存为文件
+            存为文件
           </Button>
           {confirmClear ? (
             <Button type="button" size="sm" className="ef-btn-danger-solid" onClick={() => void clearLogs()}>
@@ -189,7 +201,7 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
           )}
         </span>
       </div>
-      <ScrollArea className="ef-log-list" lane="list" role="log" aria-label="运行日志">
+      <ScrollArea className="ef-log-list" lane="list" role="log" aria-label="日志">
         {entries.length ? (
           entries.map((entry) => (
             <div key={entry.seq} className={`ef-log-row is-${entry.level}`}>
@@ -206,6 +218,8 @@ export function LogPanel({ focused = false }: { focused?: boolean }) {
           <p className="ef-log-empty">{q || scope !== "all" || filter !== "all" ? "没有符合条件的日志" : "暂无日志"}</p>
         )}
       </ScrollArea>
+        </div>
+      </details>
     </article>
   );
 }

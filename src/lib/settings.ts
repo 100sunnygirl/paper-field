@@ -297,7 +297,7 @@ export async function testLlmProvider(providerId: string): Promise<LlmTestResult
     };
   }
   const provider = readBrowserStore().providers.find((item) => item.id === providerId);
-  if (!provider) throw new Error("找不到该提供商配置，请先保存。");
+  if (!provider) throw new Error("请先保存设置。");
   const started = performance.now();
   try {
     const response = await fetch(joinUrl(provider.baseUrl, "/chat/completions"), {
@@ -310,7 +310,7 @@ export async function testLlmProvider(providerId: string): Promise<LlmTestResult
         max_tokens: 8,
         temperature: 0,
       }),
-      signal: mergeAbortSignals(undefined, 30_000, "连接超时（30s）：请检查网络或 Base URL。"),
+      signal: mergeAbortSignals(undefined, 30_000, "连接超时，请检查网络和 Base URL。"),
     });
     const latencyMs = Math.round(performance.now() - started);
     if (!response.ok) {
@@ -329,10 +329,10 @@ export async function listLlmModels(providerId: string): Promise<string[]> {
     return invoke<string[]>("llm_list_models", { providerId });
   }
   const provider = readBrowserStore().providers.find((item) => item.id === providerId);
-  if (!provider) throw new Error("找不到该提供商配置，请先保存。");
+  if (!provider) throw new Error("请先保存设置。");
   const response = await fetch(joinUrl(provider.baseUrl, "/models"), {
     headers: authHeaders(provider.apiKey),
-    signal: mergeAbortSignals(undefined, 30_000, "获取模型列表超时（30s）。"),
+    signal: mergeAbortSignals(undefined, 30_000, "获取模型列表超时。"),
   });
   if (!response.ok) {
     const text = await response.text();
@@ -383,10 +383,10 @@ export function extractErrorDetail(body: string): string {
 }
 
 export function friendlyLlmError(status: number, detail: string): string {
-  if (status === 401 || status === 403) return `LLM 鉴权失败：请检查设置页的 API Key（${detail}）`;
-  if (status === 404) return `接口不存在：请检查 Base URL 与模型名（${detail}）`;
-  if (status === 429) return `请求被限流或额度不足（${detail}）`;
-  if (status >= 500) return `LLM 服务端错误（HTTP ${status}）：${detail}`;
+  if (status === 401 || status === 403) return `API Key 不对，请到设置里检查（${detail}）`;
+  if (status === 404) return `找不到这个服务，请检查 Base URL 和模型名（${detail}）`;
+  if (status === 429) return `请求太频繁或额度不足（${detail}）`;
+  if (status >= 500) return `AI 服务出错（HTTP ${status}）：${detail}`;
   return `LLM HTTP ${status}：${detail}`;
 }
 
@@ -441,7 +441,7 @@ async function chatOnce(
     headers: { "Content-Type": "application/json", ...authHeaders(provider.apiKey) },
     body: JSON.stringify(body),
     // 与后端对齐为 120s 超时；外部取消信号与超时信号合并（兼容无 AbortSignal.any 的环境）。
-    signal: mergeAbortSignals(signal, 120_000, "LLM 请求超时（120s），请重试。"),
+    signal: mergeAbortSignals(signal, 120_000, "AI 服务没有回应，请重试。"),
   });
   if (!response.ok) {
     const text = await response.text();
@@ -454,14 +454,14 @@ async function chatOnce(
   const finishReason = json.choices?.[0]?.finish_reason;
   if (finishReason === "length") {
     throw new ChatResultError(
-      "模型输出被截断（finish_reason=length），JSON 可能不完整。请重试，或在设置中换用输出上限更高的模型。",
+      "AI 的回复不完整。请重试，或换一个输出上限更高的模型。",
     );
   }
   if (finishReason === "content_filter") {
-    throw new ChatResultError("模型拒绝了这次请求（内容过滤）。");
+    throw new ChatResultError("AI 拒绝了这次请求。");
   }
   const content = json.choices?.[0]?.message?.content;
-  if (!content?.trim()) throw new ChatResultError("模型返回为空");
+  if (!content?.trim()) throw new ChatResultError("AI 没有返回内容");
   return content;
 }
 
@@ -490,7 +490,7 @@ async function chatWithProvider(
         let delay = backoffDelayMs(attempt);
         if (err.retryAfterSecs !== null) {
           if (err.retryAfterSecs > LLM_RETRY_AFTER_CAP_SECS) {
-            throw new Error(`请求被限流（服务端要求等待 ${err.retryAfterSecs} 秒），已停止重试：${detail}`);
+            throw new Error(`请求太频繁，请 ${err.retryAfterSecs} 秒后再试：${detail}`);
           }
           delay = err.retryAfterSecs * 1000;
         }

@@ -221,7 +221,7 @@ function markdownByDoc() {
 
 describe("autoPrepare（防覆盖语义）", () => {
   it("解析完成后调用 host.prepare(paperId, false, true)：overwrite=false 使 applyPreparedMeta 用户编辑锁生效", async () => {
-    const id = await makePaper({ status: "done" }, "# 已解析全文");
+    const id = await makePaper({ status: "done" }, "# 已全文");
     const host = makeHost();
 
     await runMineruBatch(host, [id], false);
@@ -261,7 +261,7 @@ describe("autoPrepare（防覆盖语义）", () => {
     expect(host.prepare).not.toHaveBeenCalled();
   });
 
-  it("未配置 LLM key 时也执行文献库著录查询（不经模型），并提示模型补空可稍后进行", async () => {
+  it("未配置 LLM key 时也执行文献库论文信息查询（不经模型），并提示模型补空可稍后进行", async () => {
     const id = await makePaper({ status: "done" }, "# md");
     const host = makeHost({ hasKey: false });
 
@@ -273,7 +273,7 @@ describe("autoPrepare（防覆盖语义）", () => {
     expect(host.prepare).toHaveBeenCalledWith(id, false, true);
     const notice = lastNotice(host);
     expect(notice).toMatchObject({ tone: "ok", title: "MinerU 解析完成 1 篇" });
-    expect(notice.body).toContain("已查询文献库补著录；尚未配置 AI");
+    expect(notice.body).toContain("设置 AI 服务后可以补全更多信息");
     expect(notice.actions).toContainEqual({ label: "去设置", to: "settings", target: "llm" });
   });
 
@@ -339,7 +339,7 @@ describe("autoMeta（导入模式：入库并解析不自动补全）", () => {
 });
 
 describe("提交与轮询", () => {
-  it("官方 API（parseIds=[]）必须先轮询 mineru_parse_statuses 等到 done 再取 markdown（I4b）", async () => {
+  it("MinerU 官网（parseIds=[]）必须先轮询 mineru_parse_statuses 等到 done 再取 markdown（I4b）", async () => {
     const id = await makePaper();
     const host = makeHost({ hasKey: false });
     vi.mocked(mineruSubmit).mockResolvedValue(
@@ -416,7 +416,7 @@ describe("提交与轮询", () => {
     expect(await paperOf(id)).toMatchObject({ mineruStatus: "done", parsedMarkdown: "# after-wait" });
   });
 
-  it("轮询报 failed 时作业与论文状态置 error", async () => {
+  it("轮询报 failed 时任务与论文状态置 error", async () => {
     const id = await makePaper();
     const host = makeHost();
     vi.mocked(mineruSubmit).mockResolvedValue(submitResult({ status: "running" }));
@@ -427,7 +427,7 @@ describe("提交与轮询", () => {
     expect(lastNotice(host)).toMatchObject({
       tone: "error",
       title: "MinerU 解析失败 1 篇",
-      body: expect.stringMatching(/可在入库页重试；反复失败可.+。/),
+      body: expect.stringMatching(/可以在入库重试。还不行就.+。/),
       needsDecision: true,
     });
     expect(mineruMarkdown).not.toHaveBeenCalled();
@@ -471,9 +471,8 @@ describe("恢复仅同源（I4d）", () => {
     expect(mineruParseStatuses).toHaveBeenCalledTimes(3);
     const paper = await paperOf(id);
     expect(paper.mineruStatus).toBe("error");
-    expect(paper.mineruError).toContain("解析源不可用");
+    expect(paper.mineruError).toContain("解析服务连不上");
     expect(paper.mineruError).toContain("SSH 连接中断");
-    expect(paper.mineruError).toContain("可点击重新解析换源重提");
     expect(paper.mineruProvider).toBe("ssh");
     const [job] = await jobsOf(id);
     expect(job.status).toBe("error");
@@ -569,7 +568,7 @@ describe("凭据指纹续跑（M6）", () => {
     expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: STALE_CRED_ERROR });
     expect(lastNotice(host)).toMatchObject({
       key: "parse-stale",
-      title: "1 篇论文没有续上解析",
+      title: "1 篇论文需要重新解析",
       needsDecision: true,
       actions: [{ label: "去入库", to: "intake" }],
     });
@@ -648,7 +647,7 @@ describe("凭据指纹续跑（M6）", () => {
   });
 });
 
-describe("取消：作业取消与所有权", () => {
+describe("取消：任务取消与所有权", () => {
   it("轮询返回前取消：不写全文、不标 done、不自动补全，批次计取消", async () => {
     const id = await makePaper(inflight("local", "doc-1", [], "parsing"), "# 已有全文");
     const host = makeHost();
@@ -833,7 +832,7 @@ describe("取消：作业取消与所有权", () => {
     expect(getActivity().batches[0]?.results[id]).toBe("cancelled");
   });
 
-  it("落库那一刻所有权被收回：全文、done 与作业完成整批回滚，作业以取消收场", async () => {
+  it("落库那一刻所有权被收回：全文、done 与任务完成整批回滚，任务以取消收场", async () => {
     const id = await makePaper();
     const host = makeHost();
     vi.mocked(mineruSubmit).mockResolvedValue(submitResult({ status: "done" }));
@@ -917,7 +916,7 @@ describe("取消：作业取消与所有权", () => {
     expect((await paperOf(q)).mineruStatus).toBe("done");
   });
 
-  it("建作业前论文被删除：本篇记为取消，同批其余论文照常解析", async () => {
+  it("建任务前论文被删除：本篇记为取消，同批其余论文照常解析", async () => {
     const p = await makePaper(inflight("ssh", "doc-p", ["9"]));
     const q = await makePaper();
     const host = makeHost({ hasKey: false });
@@ -940,7 +939,7 @@ describe("取消：作业取消与所有权", () => {
     expect(await paperOf(q)).toMatchObject({ mineruStatus: "done", parsedMarkdown: "# doc-q" });
   });
 
-  it("认领作业的那一刻论文已被删除：本篇记为取消，同批其余论文照常解析", async () => {
+  it("认领任务的那一刻论文已被删除：本篇记为取消，同批其余论文照常解析", async () => {
     const p = await makePaper();
     const q = await makePaper();
     const real = holder.engine!;
@@ -968,7 +967,7 @@ describe("取消：作业取消与所有权", () => {
 });
 
 describe("移出队列与停止批次", () => {
-  it("移出队列的论文轮到时直接跳过：记为取消，不提交 MinerU、不建作业", async () => {
+  it("移出队列的论文轮到时直接跳过：记为取消，不提交 MinerU、不建任务", async () => {
     const id = await makePaper();
     const host = makeHost();
     const batchId = queueBatch("mineru", [id]);
@@ -1041,7 +1040,7 @@ describe("移出队列与停止批次", () => {
     for (const id of ids) expect((await paperOf(id)).mineruStatus).toBe("cancelled");
   });
 
-  it("停止时当前篇还卡在建作业前：不建作业，库里记为已取消，续跑不再捡起", async () => {
+  it("停止时当前篇还卡在建任务前：不建任务，库里记为已取消，续跑不再捡起", async () => {
     const first = await makePaper(inflight("ssh", "doc-a", ["9"]));
     const second = await makePaper();
     const host = makeHost();
@@ -1093,7 +1092,7 @@ describe("移出队列与停止批次", () => {
     expect(mineruSubmit).not.toHaveBeenCalled();
   });
 
-  it("停止落在建作业的那一刻：作业建好后自行取消，库里同样记为已取消", async () => {
+  it("停止落在建任务的那一刻：任务建好后自行取消，库里同样记为已取消", async () => {
     const ids = [await makePaper(), await makePaper()];
     await repo.resetMineru(ids);
     const host = makeHost();
@@ -1188,7 +1187,7 @@ describe("熔断 / 失败后的降档建议", () => {
     expect(notice.actions).toContainEqual({ label: "去设置", to: "settings", target: "mineru" });
     const text = notice.body;
     // 设置里档位 standard（非 flash）：建议降档；页码 all：建议缩页。
-    expect(text).toContain("把解析档位降到 flash 再试");
+    expect(text).toContain("把解析质量降到 flash");
     expect(text).toContain("缩小页码范围");
   });
 
@@ -1204,7 +1203,7 @@ describe("熔断 / 失败后的降档建议", () => {
 
     const text = lastNotice(host).body;
     expect(text).not.toContain("降到 flash");
-    expect(text).toContain("分批解析");
+    expect(text).toContain("检查 Token 是否过期");
   });
 
   it("普通批次失败小结也带下一步建议", async () => {
@@ -1214,7 +1213,7 @@ describe("熔断 / 失败后的降档建议", () => {
 
     await runMineruBatch(host, ids, false);
 
-    expect(lastNotice(host).body).toContain("反复失败可");
+    expect(lastNotice(host).body).toContain("还不行就");
   });
 });
 
@@ -1316,7 +1315,7 @@ describe("排队调度：置顶 / 上移 / 下移 / 清空其余", () => {
     for (const id of ids.slice(1)) {
       expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: USER_PAUSED_ERROR });
     }
-    expect(host.flash).toHaveBeenCalledWith("ok", "已按要求暂停，剩余 2 篇未处理。稍后可在作业面板「继续本批」。");
+    expect(host.flash).toHaveBeenCalledWith("ok", "已暂停，还剩 2 篇没有处理。");
   });
 
   it("AI 补全批次「当前篇完成后暂停」：当前篇收尾后剩余不再处理", async () => {
@@ -1340,7 +1339,7 @@ describe("排队调度：置顶 / 上移 / 下移 / 清空其余", () => {
     expect(getActivity().batches[0].results).toEqual({ [a]: "ok" });
     expect(host.prepare).toHaveBeenCalledTimes(1);
     expect(await paperOf(b)).toMatchObject({ llmPreparedAt: null });
-    expect(host.flash).toHaveBeenCalledWith("ok", "已按要求暂停补全，剩余论文可稍后在作业面板「继续本批」。");
+    expect(host.flash).toHaveBeenCalledWith("ok", "已暂停补全。");
   });
 });
 
@@ -1359,7 +1358,7 @@ describe("批次收尾反馈与通知偏好", () => {
 
     const notice = host.notice.mock.calls[0]![0];
     expect(notice).toMatchObject({ tone: "ok", title: "MinerU 解析完成 3 篇" });
-    expect(notice.body).toMatch(/^用时 .+。阅读状态未改动。$/);
+    expect(notice.body).toMatch(/^用时 .+。$/);
     expect(notice.actions).toEqual([{ label: "去读第一篇", to: "fulltext", target: ids[0] }]);
   });
 
@@ -1375,7 +1374,7 @@ describe("批次收尾反馈与通知偏好", () => {
 
     const notice = lastNotice(host);
     expect(notice).toMatchObject({ tone: "error", title: "MinerU 解析失败 1 篇", needsDecision: true, silent: false });
-    expect(notice.body).toMatch(/^另有 2 篇完成 · 用时 .+。可在入库页重试；/);
+    expect(notice.body).toMatch(/^另有 2 篇完成 · 用时 .+。可以在入库重试。/);
     expect(notice.actions!.at(-1)).toEqual({ label: "查看失败", to: "intake" });
   });
 
@@ -1461,7 +1460,7 @@ describe("批次收尾反馈与通知偏好", () => {
     expect(entries[0].finishedAt).not.toBeNull();
   });
 
-  it("应用退出时未收尾的批次在记录里显示为中断", () => {
+  it("应用退出时没跑完的批次在记录里显示为中断", () => {
     // 只 begin 不 finish：模拟进程退出（重启后读取侧会标成 interrupted）。
     journalBegin("meta", ["a", "b"]);
     const entries = listJobBatches();
@@ -1470,7 +1469,7 @@ describe("批次收尾反馈与通知偏好", () => {
 });
 
 describe("runMineruBatch 守卫", () => {
-  it("order 中无启用源（configured=false）时静默返回，不创建作业", async () => {
+  it("order 中无启用源（configured=false）时静默返回，不创建任务", async () => {
     const id = await makePaper();
     const host = makeHost({ configured: false });
 
@@ -1507,7 +1506,7 @@ describe("runMineruBatch · 连续失败熔断", () => {
     const ids = await makePapers(5);
     const host = makeHost();
     // 模拟远端繁忙：提交一律超时失败
-    vi.mocked(mineruSubmit).mockRejectedValue(new Error("SSH 远程：curl: (28) Operation timed out"));
+    vi.mocked(mineruSubmit).mockRejectedValue(new Error("远程电脑：curl: (28) Operation timed out"));
 
     await runMineruBatch(host, ids, false);
 
@@ -1516,10 +1515,10 @@ describe("runMineruBatch · 连续失败熔断", () => {
     const notice = lastNotice(host);
     expect(notice.tone).toBe("error");
     expect(notice.title).toBe("MinerU 解析已暂停");
-    expect(notice.body).toContain("连续失败 3 篇，剩余 2 篇未处理");
+    expect(notice.body).toContain("连续失败 3 篇，剩余 2 篇没有处理");
     expect(notice.actions!.map((action) => action.label)).toEqual(["去入库", "去设置"]);
     for (const id of ids.slice(0, 3)) {
-      expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: "SSH 远程：curl: (28) Operation timed out" });
+      expect(await paperOf(id)).toMatchObject({ mineruStatus: "error", mineruError: "远程电脑：curl: (28) Operation timed out" });
       expect((await jobsOf(id)).map((job) => job.status)).toEqual(["error"]);
     }
     for (const id of ids.slice(3)) {
@@ -1561,7 +1560,7 @@ describe("runMineruBatch · 连续失败熔断", () => {
     expect(mineruSubmit).toHaveBeenCalledTimes(3);
     const notice = lastNotice(host);
     expect(notice.tone).toBe("error");
-    expect(notice.body).toContain("剩余 1 篇未处理");
+    expect(notice.body).toContain("剩余 1 篇没有处理");
     expect((await paperOf(ids[3])).mineruStatus).toBe("cancelled");
     expect(await paperOf(ids[4])).toMatchObject({ mineruStatus: "error", mineruError: PAUSED_ERROR });
   });
@@ -1604,7 +1603,7 @@ describe("AI 补全回填", () => {
       key: "meta-paused",
       tone: "error",
       title: "AI 补全已暂停",
-      body: expect.stringContaining("连续失败 3 篇，剩余 2 篇未处理"),
+      body: expect.stringContaining("连续失败 3 篇，剩余 2 篇没有处理"),
       needsDecision: true,
     });
     const metaBatches = getActivity().batches.filter((batch) => batch.kind === "meta");
@@ -1656,8 +1655,8 @@ describe("AI 补全回填", () => {
   });
 });
 
-describe("作业实况（作业面板的数据来源）", () => {
-  it("批次登记 → 逐篇结果 → 正常结束；作业结束后移出实况并计入本次完成", async () => {
+describe("任务实况（任务面板的数据来源）", () => {
+  it("批次登记 → 逐篇结果 → 正常结束；任务结束后移出实况并计入本次完成", async () => {
     const id = await makePaper();
     const host = makeHost({ hasKey: false });
     vi.mocked(mineruSubmit).mockResolvedValue(submitResult({ status: "done" }));
@@ -1672,7 +1671,7 @@ describe("作业实况（作业面板的数据来源）", () => {
     expect((await jobsOf(id)).map((job) => job.status)).toEqual(["done"]);
   });
 
-  it("轮询推进阶段：提交（未定源）→ 解析（实际来源 + 官方 API 页进度）→ 取回全文", async () => {
+  it("轮询推进阶段：提交（未定源）→ 解析（实际来源 + MinerU 官网 页进度）→ 取回全文", async () => {
     const id = await makePaper();
     const host = makeHost({ hasKey: false });
     vi.mocked(mineruSubmit).mockResolvedValue(
@@ -1733,7 +1732,7 @@ describe("作业实况（作业面板的数据来源）", () => {
     expect((await paperOf(id)).mineruStatus).toBe("done");
   });
 
-  it("解析源已全部停用：预登记的批次直接作废，不留结果小结", async () => {
+  it("解析服务已全部停用：预登记的批次直接作废，不留结果小结", async () => {
     const id = await makePaper();
     const host = makeHost({ configured: false });
     const batchId = queueBatch("mineru", [id]);

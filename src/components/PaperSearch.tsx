@@ -11,7 +11,7 @@ import { Icon, LoadError, Segmented, type Choice } from "./ui";
 
 const SEARCH_SCOPES: ReadonlyArray<Choice<"domain" | "all">> = [
   { value: "domain", label: "当前领域" },
-  { value: "all", label: "全部领域", hint: "同时在全部领域检索，结果列在下拉里，点选跳转" },
+  { value: "all", label: "全部领域", hint: "在全部领域里找" },
 ];
 
 /** 搜索范围的本机偏好：domain = 只过滤当前领域列表；all = 额外跨领域检索（下拉）。 */
@@ -119,7 +119,7 @@ export function PaperSearch() {
             }
           }}
           placeholder="搜索论文"
-          data-tip="按标题、作者、标签或 DOI 搜索；支持 tag:/domain:/year: 前缀（如 tag:rlhf year:2024）；范围可切换当前领域 / 全部领域"
+          data-tip="可搜标题、作者、标签、DOI，也可以写 tag:rlhf year:2024"
           aria-label="搜索论文"
         />
         {/* 快捷键提示与清空按钮共用一格：输入框宽度不变。 */}
@@ -145,10 +145,10 @@ export function PaperSearch() {
         </div>
       ) : null}
       {scopeOpen && query ? (
-        <ScrollArea rootRef={menuDownCenter} className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="跨领域搜索结果" aria-busy={scopeSearching || undefined}>
+        <ScrollArea rootRef={menuDownCenter} className="ef-search-scope-view" rootClassName="ef-search-scope" lane="menu" aria-label="全部领域的搜索结果" aria-busy={scopeSearching || undefined}>
           <div className="ef-search-scope-head">
             <span>
-              {scopeResults ? `全部领域共匹配 ${scopeResults.length} 篇` : "全部领域"}
+              {scopeResults ? `全部领域共 ${scopeResults.length} 篇` : "全部领域"}
               {scopeSlow ? <i className="ef-pulse is-trailing" aria-hidden="true" /> : null}
             </span>
             <button type="button" onClick={() => setScopeOpen(false)}>
@@ -156,9 +156,9 @@ export function PaperSearch() {
             </button>
           </div>
           {scopeError ? (
-            <LoadError text={`没能完成检索：${scopeError}`} onRetry={() => setScopeRetry((n) => n + 1)} />
+            <LoadError text={`没有搜成：${scopeError}`} onRetry={() => setScopeRetry((n) => n + 1)} />
           ) : !scopeResults ? (
-            <p className="ef-search-scope-tip">{scopeSlow ? "正在跨领域检索…" : "\u00a0"}</p>
+            <p className="ef-search-scope-tip">{scopeSlow ? "正在搜索…" : "\u00a0"}</p>
           ) : scopeResults.length ? (
             scopeResults.slice(0, 8).map((item) => (
               <button

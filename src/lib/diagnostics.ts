@@ -68,15 +68,15 @@ export function buildDiagnosticsReport(input: DiagnosticsInput): string {
       );
     }
   } else {
-    lines.push("- 未配置任何提供商");
+    lines.push("- 未配置任何 AI 服务");
   }
   lines.push("");
-  lines.push("### MinerU 解析源");
-  lines.push(`- 回退顺序：${input.mineru.order.join(" → ")}`);
-  lines.push(`- 本地 CLI：${input.mineru.local.enabled ? "启用" : "停用"}`);
-  lines.push(`- SSH 远程：${input.mineru.ssh.enabled ? "启用" : "停用"}`);
+  lines.push("### MinerU 解析服务");
+  lines.push(`- 使用顺序：${input.mineru.order.join(" → ")}`);
+  lines.push(`- 本机：${input.mineru.local.enabled ? "启用" : "停用"}`);
+  lines.push(`- 远程电脑：${input.mineru.ssh.enabled ? "启用" : "停用"}`);
   lines.push(
-    `- 官方 API：${input.mineru.api.hasToken ? `Token 已保存（${input.mineru.api.modelVersion} / ${input.mineru.api.language}）` : "未配置 Token"}`,
+    `- MinerU 官网：${input.mineru.api.hasToken ? `Token 已保存（${input.mineru.api.modelVersion} / ${input.mineru.api.language}）` : "未配置 Token"}`,
   );
   lines.push("");
   lines.push("### 文献库");

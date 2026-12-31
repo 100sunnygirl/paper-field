@@ -14,11 +14,11 @@ export interface KeyBinding {
 }
 
 export const KEYMAP_ACTIONS: Array<{ id: KeymapAction; label: string }> = [
-  { id: "addPaper", label: "添加论文（导入 PDF / 手动录入）" },
+  { id: "addPaper", label: "添加论文" },
   { id: "markRead", label: "标记已读" },
   { id: "search", label: "搜索" },
-  { id: "jobsPanel", label: "作业面板" },
-  { id: "saveNote", label: "保存当前笔记块（在笔记编辑框内）" },
+  { id: "jobsPanel", label: "任务面板" },
+  { id: "saveNote", label: "保存笔记" },
 ];
 
 export const DEFAULT_KEYMAP: Record<KeymapAction, KeyBinding> = {
@@ -80,7 +80,7 @@ export interface SaveBindingResult {
 /** 保存一个自定义键位；与其他动作冲突或键位不合法时拒绝并说明原因。 */
 export function saveKeyBinding(action: KeymapAction, binding: KeyBinding): SaveBindingResult {
   const key = normalizeKey(binding.key);
-  if (!binding.meta) return { ok: false, reason: "请按住 ⌘/Ctrl 组合键，纯字母键会干扰正常输入。" };
+  if (!binding.meta) return { ok: false, reason: "要和 ⌘/Ctrl 一起按。" };
   if (!KEY_PATTERN.test(key)) return { ok: false, reason: "只支持字母或数字键。" };
   const conflict = bindingConflicts(current, action, { key, meta: true });
   if (conflict) return { ok: false, conflict };

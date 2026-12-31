@@ -69,7 +69,7 @@ export function ImportTarget() {
           setOpen(true);
         }}
       >
-        <span className="ef-import-target-key">将导入到</span>
+        <span className="ef-import-target-key">导入到</span>
         <strong>{target ? `「${target.name}」` : "未选择领域"}</strong>
         <Icon name={open ? "up" : "down"} />
       </button>
@@ -77,8 +77,8 @@ export function ImportTarget() {
         <div ref={menuDownLeft} className="ef-import-target-menu">
           {domains.length ? (
             <PickList
-              label="选择导入目标领域"
-              searchLabel="搜索领域名称或短码"
+              label="选择领域"
+              searchLabel="搜索领域"
               items={domains}
               value={targetId}
               textOf={(domain) => `${domain.name} ${domain.code}`}
@@ -119,7 +119,7 @@ export function ImportTarget() {
               disabled={!newName.trim()}
               onClick={() => void createDomain()}
             >
-              新建并设为目标
+              新建
             </Button>
           </div>
           {error ? <p className="ef-error">{error}</p> : null}

@@ -25,11 +25,11 @@ export async function listPreDirs(): Promise<PreList> {
 export function deleteConfirmText(dir: PreDir, all: PreDir[]): string {
   const kind = dir.orphans ? "恢复时移开的临时文件" : "原数据副本";
   const lines = [`删除${kind} ${dir.name}（${formatBytes(dir.bytes)}）？`];
-  if (dir.orphans) lines.push("一般可以安全删除；需要排查数据问题时请先保留。");
+  if (dir.orphans) lines.push("一般可以安全删除。");
   if (dir.hasDb && all.filter((d) => d.hasDb).length === 1) {
-    lines.push("这是唯一一份可回滚的原数据。");
+    lines.push("这是唯一一份原数据。");
   }
-  lines.push("此操作不可撤销。");
+  lines.push("删除后不能恢复。");
   return lines.join("\n");
 }
 

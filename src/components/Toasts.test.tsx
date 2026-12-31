@@ -76,9 +76,9 @@ describe("toasts 收口层 × Toasts 组件", () => {
     act(() => {
       notify("ok", "已导入 3 篇。");
       notify("error", "MinerU 解析失败 1 篇。");
-      notify("warn", "尚未配置 AI 服务。");
+      notify("warn", "还没有配置 AI 服务。");
     });
-    expect(screen.getAllByText(/已导入 3 篇|解析失败 1 篇|尚未配置/)).toHaveLength(3);
+    expect(screen.getAllByText(/已导入 3 篇|解析失败 1 篇|还没有配置/)).toHaveLength(3);
     expect(document.querySelectorAll(".ef-toast")).toHaveLength(3);
     expect(events.filter((e) => e.action === "emit")).toHaveLength(3);
   });

@@ -53,7 +53,7 @@ export function extractJson<T>(text: string): T {
     if (start >= 0 && end > start) {
       return JSON.parse(trimmed.slice(start, end + 1)) as T;
     }
-    throw new Error("模型未返回可解析 JSON");
+    throw new Error("AI 的回复读不出来，请重试。");
   }
 }
 

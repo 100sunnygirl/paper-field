@@ -119,8 +119,8 @@ describe("ReadingStage · 重新解析的两版对照", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     expect(screen.getByText(/重新解析完成/)).toBeInTheDocument();
-    expect(screen.getByText(/旧版（官方 API）/)).toBeInTheDocument();
-    expect(screen.getByText(/新版（本地 CLI）/)).toBeInTheDocument();
+    expect(screen.getByText(/旧版（MinerU 官网）/)).toBeInTheDocument();
+    expect(screen.getByText(/新版（本机）/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "采用新版" }));
     expect(screen.queryByText(/重新解析完成/)).toBeNull();
   });
@@ -135,7 +135,7 @@ describe("ReadingStage · 重新解析的两版对照", () => {
     fireEvent.click(screen.getByRole("button", { name: /恢复旧版/ }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("p1", "# 上一版"));
     expect(refresh).toHaveBeenCalled();
-    expect(useField.getState().flash?.text).toContain("已恢复上一版解析全文");
+    expect(useField.getState().flash?.text).toContain("已换回旧版全文");
     save.mockRestore();
   });
 
@@ -170,44 +170,44 @@ describe("ReadingStage · 解析完成的质量提示", () => {
   });
 });
 
-describe("ReadingStage · 解析结果的人工校正层", () => {
-  it("选中段落 → 「标记解析有误…」→ 填写并保存：展示层替换该小节，提示保留原文", () => {
+describe("ReadingStage · 解析结果的更正", () => {
+  it("选中段落 → 「更正…」→ 填写并保存：展示层替换该小节，提示保留原文", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     const stub = stubSelectionInsideStage("方法正文第一段。");
     fireSelectionChange();
-    fireEvent.click(screen.getByRole("button", { name: "标记解析有误…" }));
-    const editor = screen.getByRole("form", { name: "编辑人工校正" });
-    fireEvent.change(within(editor).getByLabelText("校正说明"), { target: { value: "公式编号错位" } });
-    fireEvent.change(within(editor).getByLabelText("校正后的内容"), { target: { value: "方法正文第一段（已校正）。" } });
-    fireEvent.click(within(editor).getByRole("button", { name: "保存校正" }));
-    expect(useField.getState().flash?.text).toContain("存在文库里、随备份走");
+    fireEvent.click(screen.getByRole("button", { name: "更正…" }));
+    const editor = screen.getByRole("form", { name: "编辑更正" });
+    fireEvent.change(within(editor).getByLabelText("更正说明"), { target: { value: "公式编号错位" } });
+    fireEvent.change(within(editor).getByLabelText("更正后的内容"), { target: { value: "方法正文第一段（已更正）。" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "保存更正" }));
+    expect(useField.getState().flash?.text).toContain("已保存更正");
     // 展示层已替换
-    expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段（已校正）。");
-    expect(screen.getByRole("note", { name: "人工校正层" }).textContent).toContain("人工校正 1 处");
+    expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段（已更正）。");
+    expect(screen.getByRole("note", { name: "更正" }).textContent).toContain("更正 1 处");
     stub.restore();
   });
 
-  it("「放弃全部校正」恢复原始解析结果", () => {
+  it("「放弃全部更正」恢复原始解析结果", () => {
     saveCorrection({
       paperId: "p1",
       markdown: PARSED,
       sectionId: "ft-sec-2",
       sectionLabel: "§1.1 方法",
       note: "n",
-      fixed: "校正后的方法段。",
+      fixed: "更正后的方法段。",
     });
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
-    expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("校正后的方法段。");
-    fireEvent.click(screen.getByRole("button", { name: /放弃全部校正/ }));
+    expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("更正后的方法段。");
+    fireEvent.click(screen.getByRole("button", { name: /放弃全部更正/ }));
     expect(document.querySelector(".ef-fulltext .ef-md")?.textContent).toContain("方法正文第一段。");
-    expect(screen.queryByRole("note", { name: "人工校正层" })).toBeNull();
-    expect(useField.getState().flash?.text).toContain("恢复原始解析结果");
+    expect(screen.queryByRole("note", { name: "更正" })).toBeNull();
+    expect(useField.getState().flash?.text).toContain("已放弃全部更正");
   });
 });
 
-describe("ReadingStage · 从解析全文摘录到笔记", () => {
+describe("ReadingStage · 从全文摘录到笔记", () => {
   it("选中全文段落后浮出「摘到笔记」条，一键摘到亮点并附小节锚点", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
@@ -237,7 +237,7 @@ describe("ReadingStage · 从解析全文摘录到笔记", () => {
     stub.restore();
   });
 
-  it("「复制引用」复制「论文+小节」引用", async () => {
+  it("「复制引用」复制引用", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
@@ -251,7 +251,7 @@ describe("ReadingStage · 从解析全文摘录到笔记", () => {
     stub.restore();
   });
 
-  it("选区收起后浮条消失，但最近一次选中仍可供「引用解析全文」使用", () => {
+  it("选区收起后浮条消失，但最近一次选中仍可供「引用原文」使用", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     const stub = stubSelectionInsideStage("方法正文第一段。");
@@ -264,30 +264,30 @@ describe("ReadingStage · 从解析全文摘录到笔记", () => {
     collapsed.restore();
     // 打开笔记编辑框：按钮可用并把最近选中插入
     fireEvent.click(screen.getByRole("button", { name: "写总结" }));
-    fireEvent.click(screen.getByRole("button", { name: "引用解析全文" }));
+    fireEvent.click(screen.getByRole("button", { name: "引用原文" }));
     expect(useField.getState().drafts.p1?.summary).toBe(
       "> 原文（[§1.1 方法](#ft-sec-1)）：方法正文第一段。",
     );
     expect(useField.getState().flash?.tone).toBe("ok");
   });
 
-  it("没有选中时点「引用解析全文」给出指引，不动草稿", () => {
+  it("没有选中时点「引用原文」给出指引，不动草稿", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "写总结" }));
-    fireEvent.click(screen.getByRole("button", { name: "引用解析全文" }));
+    fireEvent.click(screen.getByRole("button", { name: "引用原文" }));
     expect(useField.getState().drafts.p1?.summary).toBe("");
-    expect(screen.getByRole("alert")).toHaveTextContent("先在解析全文中选中");
+    expect(screen.getByRole("alert")).toHaveTextContent("先在全文里选中");
     expect(useField.getState().flash).toBeNull();
   });
 
-  it("论文没有解析全文时不出现「引用解析全文」按钮", () => {
+  it("论文没有全文时不出现「引用原文」按钮", () => {
     const detail = paper();
     (detail as { parsedMarkdown: string }).parsedMarkdown = "";
     useField.setState({ mode: "field", paper: detail, selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: "写总结" }));
-    expect(screen.queryByRole("button", { name: "引用解析全文" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "引用原文" })).toBeNull();
   });
 });
 
@@ -301,10 +301,10 @@ describe("FulltextDoc · 小节锚点", () => {
   });
 });
 
-describe("本页目录 · 解析全文章节二级导航", () => {
+describe("本页目录 · 全文章节二级导航", () => {
   beforeEach(() => setContextFolded("sections", false));
 
-  it("小节可以收起：只留「解析全文」和节数，正停在某一节时由它高亮", () => {
+  it("小节可以收起：只留「全文」和节数，正停在某一节时由它高亮", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
@@ -330,7 +330,7 @@ describe("本页目录 · 解析全文章节二级导航", () => {
     expect(rows[2]).toHaveClass("is-sub");
   });
 
-  it("解析完成后小节列为「解析全文」下的二级项（§编号 + 标题）", () => {
+  it("解析完成后小节列为「全文」下的二级项（§编号 + 标题）", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     const intro = document.querySelector('.ef-toc a[href="#ft-sec-0"]');
@@ -341,7 +341,7 @@ describe("本页目录 · 解析全文章节二级导航", () => {
     expect(method?.textContent).toContain("方法");
   });
 
-  it("点击小节：先展开解析全文折叠区，再滚动到该节锚点", () => {
+  it("点击小节：先展开全文折叠区，再滚动到该节锚点", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     const details = document.getElementById("fulltext") as HTMLDetailsElement;
@@ -361,10 +361,10 @@ describe("本页目录 · 解析全文章节二级导航", () => {
     fireEvent.click(screen.getByRole("button", { name: "复制引用：§1.1 方法" }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText).toHaveBeenCalledWith("《视觉指令微调》§1.1 方法");
-    expect(useField.getState().flash?.text).toContain("已复制章节引用");
+    expect(useField.getState().flash?.text).toContain("已复制引用");
   });
 
-  it("没有解析全文时本页目录不出现二级章节", () => {
+  it("没有全文时本页目录不出现二级章节", () => {
     const detail = paper();
     (detail as { parsedMarkdown: string }).parsedMarkdown = "";
     useField.setState({ mode: "field", paper: detail, selectedPaperId: "p1" });
@@ -385,7 +385,7 @@ describe("本页目录 · 解析全文章节二级导航", () => {
   });
 });
 
-describe("解析全文并读面板（半高分屏）", () => {
+describe("全文并读面板（半高分屏）", () => {
   it("「全文并读」一键开合：面板出现、折叠区不再重复渲染", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
@@ -393,7 +393,7 @@ describe("解析全文并读面板（半高分屏）", () => {
     expect(toggle).not.toHaveAttribute("aria-pressed");
     expect(document.getElementById("fulltext")).toBeTruthy();
     fireEvent.click(toggle);
-    const panel = screen.getByRole("region", { name: "解析全文并读面板" });
+    const panel = screen.getByRole("region", { name: "全文并读面板" });
     expect(panel).toBeInTheDocument();
     // 面板渲染全文，正文里的折叠区隐藏（锚点由面板提供，不重复）
     expect(panel.querySelector(".ef-md h1")?.id).toBe("ft-sec-0");
@@ -401,7 +401,7 @@ describe("解析全文并读面板（半高分屏）", () => {
     expect(screen.getByRole("button", { name: /退出并读/ })).toBeInTheDocument();
     // 一键折回单栏
     fireEvent.click(screen.getByRole("button", { name: "收起" }));
-    expect(screen.queryByRole("region", { name: "解析全文并读面板" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "全文并读面板" })).toBeNull();
     expect(document.getElementById("fulltext")).toBeTruthy();
   });
 
@@ -418,7 +418,7 @@ describe("解析全文并读面板（半高分屏）", () => {
     scrollSpy.mockRestore();
   });
 
-  it("没有解析全文时不出现「全文并读」入口", () => {
+  it("没有全文时不出现「全文并读」入口", () => {
     const detail = paper();
     (detail as { parsedMarkdown: string }).parsedMarkdown = "";
     useField.setState({ mode: "field", paper: detail, selectedPaperId: "p1" });
@@ -439,7 +439,7 @@ describe("解析全文并读面板（半高分屏）", () => {
   });
 });
 
-describe("解析全文内检索：输入即高亮 + 命中计数 + 跳下一处", () => {
+describe("全文内检索：输入即高亮 + 命中计数 + 跳下一处", () => {
   function openFulltext() {
     document.getElementById("fulltext")?.setAttribute("open", "");
   }
@@ -448,7 +448,7 @@ describe("解析全文内检索：输入即高亮 + 命中计数 + 跳下一处"
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     openFulltext();
-    fireEvent.change(screen.getByLabelText("检索解析全文"), { target: { value: "方法" } });
+    fireEvent.change(screen.getByLabelText("检索全文"), { target: { value: "方法" } });
     const root = document.querySelector(".ef-fulltext .ef-md") as HTMLElement;
     expect(root.querySelectorAll("mark.ef-ft-hit").length).toBe(2);
     expect(screen.getByText("第 1 / 2 处")).toBeInTheDocument();
@@ -458,7 +458,7 @@ describe("解析全文内检索：输入即高亮 + 命中计数 + 跳下一处"
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     openFulltext();
-    const input = screen.getByLabelText("检索解析全文");
+    const input = screen.getByLabelText("检索全文");
     fireEvent.change(input, { target: { value: "方法" } });
     const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     fireEvent.click(screen.getByRole("button", { name: "下一处命中" }));
@@ -477,7 +477,7 @@ describe("解析全文内检索：输入即高亮 + 命中计数 + 跳下一处"
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     openFulltext();
-    const input = screen.getByLabelText("检索解析全文");
+    const input = screen.getByLabelText("检索全文");
     fireEvent.change(input, { target: { value: "不存在的词" } });
     expect(screen.getByText("0 处")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "下一处命中" })).toBeDisabled();
@@ -490,7 +490,7 @@ describe("解析全文内检索：输入即高亮 + 命中计数 + 跳下一处"
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     renderStage();
     fireEvent.click(screen.getByRole("button", { name: /全文并读/ }));
-    fireEvent.change(screen.getByLabelText("检索解析全文"), { target: { value: "引言" } });
+    fireEvent.change(screen.getByLabelText("检索全文"), { target: { value: "引言" } });
     expect(document.querySelectorAll(".ef-fulltext-panel mark.ef-ft-hit").length).toBe(2);
     expect(screen.getByText("第 1 / 2 处")).toBeInTheDocument();
   });

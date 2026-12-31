@@ -99,31 +99,30 @@ describe("JobsPanel", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("空闲：计数为 0、给出空闲说明，可关闭", () => {
+  it("空闲：只说没有任务，可关闭", () => {
     render(<JobsPanel />);
-    const panel = screen.getByRole("dialog", { name: "作业面板" });
+    const panel = screen.getByRole("dialog", { name: "任务" });
     expect(panel).toHaveAttribute("aria-modal", "false");
-    expect(within(panel).getByText("空闲")).toBeInTheDocument();
-    expect(within(panel).getByText("队列空闲")).toBeInTheDocument();
-    expect(within(panel).getByText("还没有结束的作业")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "关闭作业面板" }));
+    expect(within(panel).getByText("没有进行中的任务")).toBeInTheDocument();
+    expect(within(panel).queryByRole("region", { name: "最近结束的任务" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "关闭任务面板" }));
     expect(useField.getState().jobsOpen).toBe(false);
   });
 
-  it("MinerU 作业卡：阶段刻度、解析源、页进度与取消", () => {
+  it("MinerU 任务卡：阶段刻度、解析服务、页进度与取消", () => {
     trackJob("m", "p1", "parse", { provider: "api", pages: { done: 12, total: 30 } });
     useField.setState({ jobs: [job({ id: "m", paperId: "p1" })] });
     render(<JobsPanel />);
 
     const card = screen.getByRole("article", { name: "MinerU 解析：Title p1" });
-    expect(within(card).getByText("多模态 · 官方 API")).toBeInTheDocument();
-    const steps = within(card).getByRole("list", { name: "作业阶段" });
+    expect(within(card).getByText("多模态 · MinerU 官网")).toBeInTheDocument();
+    const steps = within(card).getByRole("list", { name: "任务阶段" });
     expect(within(steps).getByText("解析").closest("li")).toHaveAttribute("aria-current", "step");
     const bar = within(card).getByRole("progressbar", { name: "解析页进度" });
     expect(bar).toHaveAttribute("aria-valuenow", "12");
     expect(bar).toHaveAttribute("aria-valuemax", "30");
     expect(within(card).getByText("已解析 12 / 30 页")).toBeInTheDocument();
-    expect(screen.getByText("运行中", { selector: ".ef-jobs-state" })).toBeInTheDocument();
+    expect(screen.getByText("进行中", { selector: ".ef-jobs-state" })).toBeInTheDocument();
 
     fireEvent.click(within(card).getByRole("button", { name: "取消" }));
     expect(actions.cancelJob).toHaveBeenCalledWith("m");
@@ -137,11 +136,11 @@ describe("JobsPanel", () => {
     render(<JobsPanel />);
 
     const card = screen.getByRole("article", { name: "MinerU 解析：Title p2" });
-    expect(within(card).getByText("多模态 · 本批第 2/3 篇")).toBeInTheDocument();
+    expect(within(card).getByText("多模态 · 第 2/3 篇")).toBeInTheDocument();
     expect(card.className).toContain("is-highlight");
   });
 
-  it("AI 作业卡：标注解析后自动，并写出首选提供商与回退数量", () => {
+  it("AI 任务卡：写出领域与当前阶段", () => {
     trackJob("a", "p2", "request", { auto: true });
     useField.setState({
       jobs: [job({ id: "a", paperId: "p2", type: "prepareMeta" })],
@@ -157,9 +156,8 @@ describe("JobsPanel", () => {
     });
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "补全论文信息：Title p2" });
-    expect(within(card).getByText("解析后自动")).toBeInTheDocument();
-    expect(within(card).getByText("多模态 · 计划使用 DeepSeek（deepseek-chat） · 失败时回退其余 1 个")).toBeInTheDocument();
-    expect(within(card).getByText("请求模型").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(within(card).getByText("多模态")).toBeInTheDocument();
+    expect(within(card).getByText("AI 处理").closest("li")).toHaveAttribute("aria-current", "step");
   });
 
   it("批次卡：逐篇色块与小结；停止本批需二次确认", async () => {
@@ -176,7 +174,7 @@ describe("JobsPanel", () => {
     expect(card.querySelector(".ef-segments li.is-current")).not.toBeNull();
     expect(within(card).getByText("排队 1")).toBeInTheDocument();
 
-    fireEvent.click(within(card).getByRole("button", { name: "停止本批…" }));
+    fireEvent.click(within(card).getByRole("button", { name: "停止…" }));
     expect(actions.stopMineruBatch).not.toHaveBeenCalled();
     fireEvent.click(within(card).getByRole("button", { name: "确认停止" }));
     expect(actions.stopMineruBatch).toHaveBeenCalledWith(batchId);
@@ -225,7 +223,7 @@ describe("JobsPanel", () => {
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "MinerU 解析批次" });
 
-    fireEvent.click(within(card).getByRole("radio", { name: "文字列表" }));
+    fireEvent.click(within(card).getByRole("radio", { name: "逐篇" }));
     const list = within(card).getByRole("list", { name: /逐篇列表/ });
     expect(within(list).getByText("Title p1")).toBeInTheDocument();
     expect(within(list).getByText("失败")).toBeInTheDocument();
@@ -237,22 +235,22 @@ describe("JobsPanel", () => {
     await waitFor(() => expect(actions.selectPaper).toHaveBeenCalledWith("p1"));
 
     // 切回色块。
-    fireEvent.click(within(card).getByRole("radio", { name: "色块" }));
+    fireEvent.click(within(card).getByRole("radio", { name: "概览" }));
     expect(card.querySelector(".ef-segments")).not.toBeNull();
   });
 
-  it("运行中批次：当前篇完成后暂停（不打断当前一篇）", () => {
+  it("进行中批次：当前篇完成后暂停（不打断当前一篇）", () => {
     const batchId = queueBatch("mineru", ["p1", "p2", "p3"]);
     startBatch(batchId);
     beginBatchItem(batchId, "p1");
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "MinerU 解析批次" });
 
-    fireEvent.click(within(card).getByRole("button", { name: "当前篇完成后暂停" }));
+    fireEvent.click(within(card).getByRole("button", { name: "这篇完成后暂停" }));
     expect(actions.pauseBatchAfterCurrent).toHaveBeenCalledWith(batchId);
   });
 
-  it("剩余时间估算展示样本篇数与区间", () => {
+  it("显示剩余时间", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-08T10:00:00.000Z"));
     try {
@@ -268,7 +266,7 @@ describe("JobsPanel", () => {
       beginBatchItem(batchId, "p3");
       render(<JobsPanel />);
       const card = screen.getByRole("article", { name: "MinerU 解析批次" });
-      expect(within(card).getByText(/预计还需 .+（按 2 篇 · 区间 .+–.+）/)).toBeInTheDocument();
+      expect(within(card).getByText(/约还需 .+/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -283,7 +281,7 @@ describe("JobsPanel", () => {
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "MinerU 解析批次" });
 
-    expect(within(card).getByText(/已暂停，剩余 2 篇未处理/)).toBeInTheDocument();
+    expect(within(card).getByText(/已暂停，还剩 2 篇/)).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "继续本批" }));
     expect(actions.resumeHaltedBatch).toHaveBeenCalledWith(batchId);
   });
@@ -295,20 +293,15 @@ describe("JobsPanel", () => {
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "AI 补全批次" });
 
-    fireEvent.click(within(card).getByRole("button", { name: "停止本批…" }));
+    fireEvent.click(within(card).getByRole("button", { name: "停止…" }));
     expect(actions.stopMineruBatch).not.toHaveBeenCalled();
     // 确认文案：正在补全的一篇会取消，其余 2 篇不再提交。
-    expect(within(card).getByText(/会取消，其余 2 篇排队论文不再提交/)).toBeInTheDocument();
+    expect(within(card).getByText(/会取消，其余 2 篇不再处理/)).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "确认停止" }));
     expect(actions.stopMineruBatch).toHaveBeenCalledWith(batchId);
   });
 
-  it("停止解析批次确认：说明远端不撤回（含任务号），并给「仅停止未提交」", async () => {
-    vi.mocked(repo.getPaper).mockResolvedValue({
-      id: "p1",
-      mineruProvider: "api",
-      mineruDocRef: "batch-7f2a",
-    } as never);
+  it("停止解析批次确认：说明已提交的撤不回来，并给「只停止排队的」", async () => {
     trackJob("m", "p1", "parse", { provider: "api", pages: { done: 4, total: 30 } });
     const batchId = queueBatch("mineru", ["p1", "p2", "p3"]);
     startBatch(batchId);
@@ -316,13 +309,12 @@ describe("JobsPanel", () => {
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "MinerU 解析批次" });
 
-    fireEvent.click(within(card).getByRole("button", { name: "停止本批…" }));
-    expect(within(card).getByText(/远端任务不撤回，可能仍在解析并继续计入页数或配额/)).toBeInTheDocument();
-    expect(await within(card).findByText(/batch-7f2a/)).toBeInTheDocument();
-    expect(within(card).getByText(/已回报解析 4 \/ 30 页/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "停止…" }));
+    expect(within(card).getByText(/已经提交的解析撤不回来，仍可能计入额度/)).toBeInTheDocument();
+    expect(within(card).getByText(/已解析 4 \/ 30 页/)).toBeInTheDocument();
 
-    // 仅停止未提交：只移出排队论文，当前篇继续收尾。
-    fireEvent.click(within(card).getByRole("button", { name: "仅停止未提交（2 篇）" }));
+    // 只停止排队的：只移出排队论文，当前篇继续收尾。
+    fireEvent.click(within(card).getByRole("button", { name: "只停止排队的 2 篇" }));
     expect(actions.stopMineruBatchUnsubmitted).toHaveBeenCalledWith(batchId);
     expect(actions.stopMineruBatch).not.toHaveBeenCalled();
   });
@@ -333,9 +325,9 @@ describe("JobsPanel", () => {
     beginBatchItem(batchId, "q1");
     render(<JobsPanel />);
     const card = screen.getByRole("article", { name: "AI 补全批次" });
-    fireEvent.click(within(card).getByRole("button", { name: "停止本批…" }));
-    expect(within(card).queryByText(/远端任务不撤回/)).toBeNull();
-    expect(within(card).queryByRole("button", { name: /仅停止未提交/ })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "停止…" }));
+    expect(within(card).queryByText(/撤不回来/)).toBeNull();
+    expect(within(card).queryByRole("button", { name: /只停止排队的/ })).toBeNull();
   });
 
   it("排队列表：标题取轻量书目，可移出队列，点标题跳到论文", async () => {
@@ -374,7 +366,7 @@ describe("JobsPanel", () => {
       ],
     });
     render(<JobsPanel />);
-    const history = screen.getByRole("region", { name: "最近结束的作业" });
+    const history = screen.getByRole("region", { name: "最近结束的任务" });
     expect(within(history).getByText("API Token 已过期，请在 mineru.net 重新生成")).toBeInTheDocument();
     expect(within(history).getAllByRole("button", { name: "重新解析" })).toHaveLength(1);
     fireEvent.click(within(history).getByRole("button", { name: "重新解析" }));
@@ -396,7 +388,7 @@ describe("JobsPanel", () => {
       ],
     });
     render(<JobsPanel />);
-    const history = screen.getByRole("region", { name: "最近结束的作业" });
+    const history = screen.getByRole("region", { name: "最近结束的任务" });
     // 默认 3 条全列出。
     expect(within(history).getAllByRole("listitem")).toHaveLength(3);
 
@@ -411,14 +403,14 @@ describe("JobsPanel", () => {
     expect(within(history).getByText("Token 过期")).toBeInTheDocument();
 
     // 标题搜索无命中给空态。
-    fireEvent.change(within(history).getByRole("searchbox", { name: "搜索结束作业" }), {
+    fireEvent.change(within(history).getByRole("searchbox", { name: "搜索结束任务" }), {
       target: { value: "不存在的标题" },
     });
-    expect(within(history).getByText("没有符合条件的作业")).toBeInTheDocument();
+    expect(within(history).getByText("没有符合条件的任务")).toBeInTheDocument();
 
     // 回到全部：清除已完成只留失败项。
     fireEvent.click(within(history).getByRole("radio", { name: "全部" }));
-    fireEvent.change(within(history).getByRole("searchbox", { name: "搜索结束作业" }), { target: { value: "" } });
+    fireEvent.change(within(history).getByRole("searchbox", { name: "搜索结束任务" }), { target: { value: "" } });
     fireEvent.click(within(history).getByRole("button", { name: "清除已完成" }));
     expect(within(history).getAllByRole("listitem")).toHaveLength(1);
     expect(within(history).getByText("Token 过期")).toBeInTheDocument();
@@ -426,7 +418,7 @@ describe("JobsPanel", () => {
     expect(within(history).queryByRole("button", { name: "清除已完成" })).toBeNull();
   });
 
-  it("失败与取消的 AI 作业可就地重试；失败成批时给批量重试入口", () => {
+  it("失败与取消的 AI 任务可就地重试；失败成批时给批量重试入口", () => {
     useField.setState({
       jobs: [
         job({ id: "m1", paperId: "p1", status: "error", error: "解析失败", finishedAt: new Date(Date.now() - 1_000).toISOString() }),
@@ -437,7 +429,7 @@ describe("JobsPanel", () => {
       ],
     });
     render(<JobsPanel />);
-    const history = screen.getByRole("region", { name: "最近结束的作业" });
+    const history = screen.getByRole("region", { name: "最近结束的任务" });
 
     // 单条：解析失败「重新解析」、补全失败「重新补全」、起草取消「重新起草」。
     expect(within(history).getAllByRole("button", { name: "重新解析" })).toHaveLength(2);
@@ -448,13 +440,13 @@ describe("JobsPanel", () => {
     expect(actions.retryHistoryJob).toHaveBeenCalledWith("p5", "draftNotes");
 
     // 成批：失败解析 / 失败补全分开一键重试。
-    fireEvent.click(within(history).getByRole("button", { name: "重试失败解析（2 篇）" }));
+    fireEvent.click(within(history).getByRole("button", { name: "重新解析失败的 2 篇" }));
     expect(actions.retryMineruPapers).toHaveBeenCalledWith(["p1", "p2"]);
-    fireEvent.click(within(history).getByRole("button", { name: "重试失败补全（2 篇）" }));
+    fireEvent.click(within(history).getByRole("button", { name: "重新补全失败的 2 篇" }));
     expect(actions.retryFailedMetaJobs).toHaveBeenCalledWith(["p3", "p4"]);
   });
 
-  it("完成作业的结果直达：阅读全文 / 查看字段 / 查看笔记", async () => {
+  it("完成任务的结果直达：阅读全文 / 查看字段 / 查看笔记", async () => {
     useField.setState({
       jobs: [
         job({ id: "m", paperId: "p1", status: "done", finishedAt: new Date().toISOString() }),
@@ -464,7 +456,7 @@ describe("JobsPanel", () => {
       ],
     });
     render(<JobsPanel />);
-    const history = screen.getByRole("region", { name: "最近结束的作业" });
+    const history = screen.getByRole("region", { name: "最近结束的任务" });
 
     fireEvent.click(within(history).getByRole("button", { name: "阅读全文" }));
     expect(actions.openPaperFulltext).toHaveBeenCalledWith("p1");
@@ -481,17 +473,17 @@ describe("JobsPanel", () => {
 
   it("完成提醒偏好：默认开启汇总，切换口径与关闭都落本机", () => {
     render(<JobsPanel />);
-    const bar = screen.getByRole("contentinfo", { name: "完成提醒偏好" });
+    const bar = screen.getByRole("group", { name: "完成提醒" });
 
     // 默认：开启 + 批次汇总 + 不开系统通知。
     const enabled = within(bar).getByRole("switch", { name: "完成时提醒我" }) as HTMLInputElement;
     expect(enabled.checked).toBe(true);
-    const system = within(bar).getByRole("switch", { name: "窗口不在前台时发系统通知" }) as HTMLInputElement;
+    const system = within(bar).getByRole("switch", { name: "切到别的窗口时用系统通知" }) as HTMLInputElement;
     expect(system.checked).toBe(false);
 
     // 切换口径 → localStorage 保存；关闭总开关后口径与系统通知都不再可用。
-    const mode = within(bar).getByRole("radiogroup", { name: "提醒方式" });
-    fireEvent.click(within(mode).getByRole("radio", { name: /逐/ }));
+    const mode = within(bar).getByRole("radiogroup", { name: "提醒时机" });
+    fireEvent.click(within(mode).getByRole("radio", { name: "每篇完成时" }));
     expect(localStorage.getItem("paper-field.job-notify")).toContain('"mode":"perItem"');
 
     fireEvent.click(enabled);
@@ -500,24 +492,23 @@ describe("JobsPanel", () => {
       mode: "perItem",
     });
     for (const radio of within(mode).getAllByRole("radio")) expect(radio).toBeDisabled();
-    expect(within(bar).getByText("先打开完成提醒")).toBeInTheDocument();
     expect(system.disabled).toBe(true);
   });
 
   it("失焦系统通知在当前环境不支持时给出提示并保持关闭", async () => {
     render(<JobsPanel />);
-    const bar = screen.getByRole("contentinfo", { name: "完成提醒偏好" });
-    fireEvent.click(within(bar).getByRole("switch", { name: "窗口不在前台时发系统通知" }));
+    const bar = screen.getByRole("group", { name: "完成提醒" });
+    fireEvent.click(within(bar).getByRole("switch", { name: "切到别的窗口时用系统通知" }));
     await waitFor(() =>
-      expect(useField.getState().flash?.text).toContain("当前环境不支持系统通知"),
+      expect(useField.getState().flash?.text).toContain("这里发不了系统通知"),
     );
     // 不支持的开关保持关闭，不写入偏好。
     expect(localStorage.getItem("paper-field.job-notify")).toBe(null);
-    const system = within(bar).getByRole("switch", { name: "窗口不在前台时发系统通知" }) as HTMLInputElement;
+    const system = within(bar).getByRole("switch", { name: "切到别的窗口时用系统通知" }) as HTMLInputElement;
     expect(system.checked).toBe(false);
   });
 
-  it("本机批次记录：跨会话批次可回看、含中断口径说明，并可导出", () => {
+  it("本机批次记录：跨会话批次可回看、标出中途退出的，并可导出", () => {
     const done = journalBegin("mineru", ["a", "b"]);
     journalItem(done, "a", "ok");
     journalItem(done, "b", "fail");
@@ -525,23 +516,23 @@ describe("JobsPanel", () => {
     journalBegin("meta", ["c"]); // 未收尾 → 应用退出中断
 
     render(<JobsPanel />);
-    const section = screen.getByRole("region", { name: "本机批次记录" });
+    const section = screen.getByText("最近 7 天的批次").closest("details")!;
     expect(within(section).getByText(/2 篇 · 成功 1 · 失败 1/)).toBeInTheDocument();
     expect(within(section).getByText("已完成")).toBeInTheDocument();
-    expect(within(section).getByText("应用退出中断（远端任务可能仍在解析）")).toBeInTheDocument();
+    expect(within(section).getByText("中途退出")).toBeInTheDocument();
 
     // 导出走浏览器下载路径（jsdom 提供 createObjectURL）：给成功提示与文件名。
-    fireEvent.click(within(section).getByRole("button", { name: "导出本机记录" }));
+    fireEvent.click(within(section).getByRole("button", { name: "导出记录" }));
     expect(useField.getState().flash?.tone).toBe("ok");
     expect(useField.getState().flash?.text).toContain("批次记录已下载为 paper-field-jobs-");
   });
 
   it("没有批次记录时不渲染「本机批次记录」区", () => {
     render(<JobsPanel />);
-    expect(screen.queryByRole("region", { name: "本机批次记录" })).toBeNull();
+    expect(screen.queryByText("最近 7 天的批次")).toBeNull();
   });
 
-  it("失败作业一键复制错误信息与作业 id", async () => {
+  it("失败任务一键复制错误信息与任务 id", async () => {
     const writeText = vi.fn(async (_text: string) => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     useField.setState({
@@ -550,20 +541,20 @@ describe("JobsPanel", () => {
           id: "job-42",
           paperId: "p9",
           status: "error",
-          error: "SSH 远程：curl: (28) Operation timed out",
+          error: "远程电脑：curl: (28) Operation timed out",
           finishedAt: new Date().toISOString(),
         }),
       ],
     });
     render(<JobsPanel />);
-    const history = screen.getByRole("region", { name: "最近结束的作业" });
+    const history = screen.getByRole("region", { name: "最近结束的任务" });
 
     fireEvent.click(within(history).getByRole("button", { name: "复制错误信息" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const copied = writeText.mock.calls[0][0] as string;
-    expect(copied).toContain("作业 ID：job-42");
-    expect(copied).toContain("失败原因：SSH 远程：curl: (28) Operation timed out");
-    expect(useField.getState().flash?.text).toContain("已复制失败原因与作业 ID");
+    expect(copied).toContain("任务 ID：job-42");
+    expect(copied).toContain("失败原因：远程电脑：curl: (28) Operation timed out");
+    expect(useField.getState().flash?.text).toContain("已复制错误信息");
   });
 
   it("查不到书目（旧版 repo / 查询失败）时退回短编号，不报错", async () => {
@@ -654,32 +645,32 @@ describe("排队总览与调度", () => {
 });
 
 describe("App 级入口", () => {
-  it(`${"⌘J / Ctrl+J"} 开关作业面板，Esc 关闭`, async () => {
+  it(`${"⌘J / Ctrl+J"} 开关任务面板，Esc 关闭`, async () => {
     useField.setState(useField.getInitialState(), true);
     render(<App />);
-    await screen.findByRole("button", { name: /队列空闲/ });
+    await screen.findByRole("button", { name: /^任务/ });
 
     fireEvent.keyDown(window, { key: "j", ctrlKey: true });
-    expect(await screen.findByRole("dialog", { name: "作业面板" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /队列空闲/ })).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("dialog", { name: "任务" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^任务/ })).toHaveAttribute("aria-expanded", "true");
 
     fireEvent.keyDown(window, { key: "j", ctrlKey: true });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "作业面板" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "任务" })).toBeNull());
 
-    fireEvent.click(screen.getByRole("button", { name: /队列空闲/ }));
-    expect(await screen.findByRole("dialog", { name: "作业面板" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^任务/ }));
+    expect(await screen.findByRole("dialog", { name: "任务" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "作业面板" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "任务" })).toBeNull());
   });
 
   it("钉住为右侧常驻栏：占一列布局，Esc 不收起，取消钉住后恢复", async () => {
     useField.setState(useField.getInitialState(), true);
     render(<App />);
-    await screen.findByRole("button", { name: /队列空闲/ });
+    await screen.findByRole("button", { name: /^任务/ });
 
     fireEvent.keyDown(window, { key: "j", ctrlKey: true });
-    const panel = await screen.findByRole("dialog", { name: "作业面板" });
-    fireEvent.click(within(panel).getByRole("button", { name: "钉住为右侧常驻栏" }));
+    const panel = await screen.findByRole("dialog", { name: "任务" });
+    fireEvent.click(within(panel).getByRole("button", { name: "固定在右侧" }));
 
     expect(useField.getState().jobsPinned).toBe(true);
     expect(panel.className).toContain("is-pinned");
@@ -688,13 +679,13 @@ describe("App 级入口", () => {
     // 钉住的面板是布局一部分：Esc 不再当作浮层收起。
     fireEvent.keyDown(window, { key: "Escape" });
     expect(useField.getState().jobsOpen).toBe(true);
-    expect(screen.getByRole("dialog", { name: "作业面板" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "任务" })).toBeInTheDocument();
 
     // 取消钉住：回到浮动面板语义。
-    fireEvent.click(within(panel).getByRole("button", { name: "取消钉住（回到浮动面板）" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "取消固定" }));
     expect(useField.getState().jobsPinned).toBe(false);
     expect(document.querySelector(".ef-shell")!.className).not.toContain("is-jobs-pinned");
     fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "作业面板" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "任务" })).toBeNull());
   });
 });

@@ -42,7 +42,7 @@ describe("ExportCheckedDialog · 批量勾选导出", () => {
     });
   });
 
-  it("切到结构化 JSON：保留内容选择，导出带 json 格式", async () => {
+  it("切到JSON：保留内容选择，导出带 json 格式", async () => {
     const exportPapers = vi.fn(async () => undefined);
     useField.setState({ dialog: "export-checked", dialogPaperIds: ["a"], exportPapers });
     render(<ExportCheckedDialog />);

@@ -70,7 +70,7 @@ beforeEach(() => {
   useField.setState(useField.getInitialState(), true);
 });
 
-describe("CompareNotesDialog · 五块笔记对照表", () => {
+describe("CompareNotesDialog · 笔记对照表", () => {
   it("加载勾选论文：表头含五块笔记列，行内显示年份、开源与摘录（超长截断）", async () => {
     const p1 = detail("p1", "Attention Is All You Need");
     p1.notes.summary.content = "长".repeat(120);
@@ -140,7 +140,7 @@ describe("CompareNotesDialog · 五块笔记对照表", () => {
     useField.setState({ dialog: "compare-notes", dialogPaperIds: ["p1"] });
     render(<CompareNotesDialog />);
     await waitFor(() => {
-      expect(screen.getByText("读取笔记失败，请稍后重试。")).toBeInTheDocument();
+      expect(screen.getByText("没能读取笔记。")).toBeInTheDocument();
     });
     // 失败留在原位，重试就地重读。
     vi.spyOn(repo, "getPaper").mockResolvedValue(detail("p1", "CLIP"));

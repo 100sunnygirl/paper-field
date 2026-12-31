@@ -85,12 +85,12 @@ describe("buildDomainExport", () => {
     expect(paperFile!.content).toContain("- Labs: Liu Lab (UW-Madison)");
   });
 
-  it("笔记标题带来源标注：AI 起草 / AI 起草 · 人工修订 / 手动笔记", () => {
+  it("笔记标题带来源标注：AI 起草 / AI 起草，你改过 / 手写", () => {
     const files = buildDomainExport(makeDomain(), [makePaper()]);
     const paperFile = files.find((file) => !file.relativePath.endsWith("README.md"))!;
     expect(paperFile.content).toContain("总结 / SUMMARY · AI 起草");
-    expect(paperFile.content).toContain("亮点 / HIGHLIGHTS · AI 起草 · 人工修订");
-    expect(paperFile.content).toContain("备注 / REMARKS · 手动笔记");
+    expect(paperFile.content).toContain("亮点 / HIGHLIGHTS · AI 起草，你改过");
+    expect(paperFile.content).toContain("备注 / REMARKS · 手写");
     // 笔记正文保留
     expect(paperFile.content).toContain("AI 总结内容");
   });

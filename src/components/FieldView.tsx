@@ -14,7 +14,8 @@ import { stageMotion, useListMotion, useRoomResize, useSection } from "./motion"
 import { ScrollArea } from "./ScrollArea";
 import { Bone, PaperListSkeleton } from "./Skeleton";
 import { useDelayedFlag } from "./useDelayedFlag";
-import { Button, Icon, LoadError, Segmented } from "./ui";
+import { detailsMotion } from "../lib/motion";
+import { Button, Icon, LoadError } from "./ui";
 
 /** 搜索只改列表。进度和「本领域论文」沿用未过滤的领域论文，换领域后若搜索还在则补一次无搜索词的读取。 */
 let domainCensus: { domainId: string; items: PaperListItem[] } | null = null;
@@ -22,7 +23,7 @@ let domainCensus: { domainId: string; items: PaperListItem[] } | null = null;
 const domainHeads = new Map<string, { unread: number; reading: number; read: number }>();
 
 const ARCHIVE_FILTERS: Array<{ value: OpenSource | "all"; label: string }> = [
-  { value: "all", label: "全部" },
+  { value: "all", label: "不限" },
   { value: "open", label: "开源" },
   { value: "closed", label: "闭源" },
   { value: "request", label: "需申请" },
@@ -31,7 +32,7 @@ const ARCHIVE_FILTERS: Array<{ value: OpenSource | "all"; label: string }> = [
 
 const ARCHIVE_SORTS: Array<{ value: ArchiveSort; label: string }> = [
   { value: "recent-read", label: "最近已读" },
-  { value: "oldest-read", label: "标记最久" },
+  { value: "oldest-read", label: "最早已读" },
   { value: "notes-recent", label: "最近改笔记" },
   { value: "year", label: "发表年份" },
   { value: "title", label: "标题" },
@@ -103,7 +104,7 @@ export function ArchiveEmptyGuide() {
     intake.find((p) => p.readingStatus !== "read") ?? papers.find((p) => p.readingStatus !== "read") ?? null;
   return (
     <div className="ef-empty-guide">
-      <p className="no-results">{first ? "还没有已读论文" : "还没有已读论文。库里没有可读的论文，先去入库导入。"}</p>
+      <p className="no-results">还没有已读论文</p>
       <div className="ef-guide-actions">
         <Button
           type="button"
@@ -121,7 +122,7 @@ export function ArchiveEmptyGuide() {
           去读第一篇
         </Button>
         <Button type="button" size="sm" onClick={() => void setMode("intake")}>
-          去入库看看
+          去入库
         </Button>
       </div>
     </div>
@@ -132,8 +133,10 @@ export function ArchiveEmptyGuide() {
 export function ArchiveStatsCard({ items, onClose }: { items: PaperListItem[]; onClose: () => void }) {
   const stats = readingStatsFrom(items);
   const maxMonth = Math.max(1, ...stats.months);
+  // 今年一篇都没读：没有可回顾的，不摆一排 0。
+  if (!stats.year) return null;
   return (
-    <div className="ef-archive-stats" aria-label="阅读成果回顾">
+    <div className="ef-archive-stats" aria-label="阅读统计">
       <div className="ef-archive-stats-main">
         <span>
           本周已读 <b className="mono">{stats.week}</b>
@@ -147,8 +150,8 @@ export function ArchiveStatsCard({ items, onClose }: { items: PaperListItem[]; o
         <button
           type="button"
           className="ef-stats-close"
-          aria-label="关闭阅读成果统计（不再显示）"
-          data-tip="关闭阅读成果统计（不再显示）"
+          aria-label="不再显示统计"
+          data-tip="不再显示统计"
           onClick={onClose}
         >
           <Icon name="close" />
@@ -194,7 +197,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const searchCarried = useField((s) => s.searchCarried);
   const setSearch = useField((s) => s.setSearch);
   const selectDomain = useField((s) => s.selectDomain);
-  const setFlash = useField((s) => s.setFlash);
   const setReadingStatus = useField((s) => s.setReadingStatus);
   const batchMode = useField((s) => s.batchMode);
   const checkedPaperIds = useField((s) => s.checkedPaperIds);
@@ -291,6 +293,15 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
   const archiveItems =
     mode === "archive" ? sortArchiveItems(filterArchiveItems(archive, archiveView), archiveView.sort) : [];
   const visible = mode === "archive" ? archiveItems : list;
+  // 收起时也看得见有几项筛选在起作用。
+  const archiveActive = [
+    archiveFilter !== "all",
+    Boolean(archiveView.domainId),
+    archiveView.year != null,
+    archiveView.sort !== "recent-read",
+    archiveView.groupByDomain,
+    archiveView.notesIncomplete,
+  ].filter(Boolean).length;
   // 按领域分组：只列归档里实际出现的领域（组头带已读数）。
   const archiveDomains = domains.filter((d) => d.id === archiveView.domainId || archive.some((p) => p.domainId === d.id));
   const archiveYears = [...new Set([...archive.map((p) => p.year), archiveView.year].filter((y): y is number => y != null))].sort(
@@ -352,16 +363,16 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
     <div className="ef-row-extra" data-tip-group>
       {hitLines[paper.id]?.notes ? (
         <p className="ef-row-hit">
-          笔记命中 · {NOTE_LABELS[hitLines[paper.id]!.notes!.kind].zh}：{hitLines[paper.id]!.notes!.snippet}
+          笔记 · {NOTE_LABELS[hitLines[paper.id]!.notes!.kind].zh}：{hitLines[paper.id]!.notes!.snippet}
         </p>
       ) : null}
       {hitLines[paper.id]?.fulltext ? (
-        <p className="ef-row-hit">全文命中：{hitLines[paper.id]!.fulltext}</p>
+        <p className="ef-row-hit">全文：{hitLines[paper.id]!.fulltext}</p>
       ) : null}
       <button
         type="button"
         className={`ef-row-domain-badge mono${archiveView.domainId === paper.domainId ? " is-active" : ""}`}
-        data-tip={`只看「${paper.domainName}」的已读论文（再点一次取消）`}
+        data-tip={`只看「${paper.domainName}」`}
         aria-label={`只看领域 ${paper.domainName} 的已读论文`}
         aria-pressed={archiveView.domainId === paper.domainId}
         onClick={() =>
@@ -373,26 +384,23 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       <button
         type="button"
         className="ef-row-domain-open"
-        data-tip={`进入「${paper.domainName}」现场阅读这篇论文`}
         onClick={() => {
           void (async () => {
             await selectDomain(paper.domainId);
             await selectPaper(paper.id);
-            setFlash({ tone: "ok", text: "已在所属领域中打开；切回「归档」可回到原筛选列表。" });
           })();
         }}
       >
-        在所属领域中打开
+        去领域里看
         <Icon name="right" />
       </button>
       {/* 重新在读：归档整理时不必打开资料栏 select 往返；首次已读时间戳由 repo 保护不重算。 */}
       <button
         type="button"
         className="ef-row-domain-open"
-        data-tip="把这篇论文改回「在读」（首次标记已读的时间保留不变）"
         onClick={() => void setReadingStatus("reading", paper.id)}
       >
-        重新在读
+        改回在读
       </button>
     </div>
   );
@@ -401,7 +409,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
     <div className="ef-row-extra" data-tip-group>
       <span className="ef-row-combo">{parseStateLabel(paper)}</span>
       {readNextIds.includes(paper.id) ? (
-        <span className="ef-row-inqueue">已在接下来读</span>
+        <span className="ef-row-inqueue">已加入</span>
       ) : (
         <button
           type="button"
@@ -411,7 +419,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
             bumpReadNext();
           }}
         >
-          + 接下来读
+          加入队列
         </button>
       )}
     </div>
@@ -430,11 +438,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
     : { unread: domainUnread, reading: domainReading, read: domainRead };
   const headTotal = head ? head.unread + head.reading + head.read : 0;
   const fill = head && headTotal ? head.read / headTotal : 0;
-  // 本周新增：领域内 created_at 在最近 7 天内的论文数（跨搜索过滤，按未过滤领域算）。
-  const weekSince = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const domainNewThisWeek = domainPapers.filter(
-    (p) => new Date(p.createdAt).getTime() >= weekSince,
-  ).length;
   // 全选以「可见列表」为准：客户端筛选（领域/年份）后勾选集里可能残留不可见项。
   const allChecked = visible.length > 0 && visible.every((p) => checkedPaperIds.includes(p.id));
   const someChecked = visible.some((p) => checkedPaperIds.includes(p.id));
@@ -471,7 +474,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               {domain.keyQuestion}
             </p>
           ) : null}
-          {/* 三段化：未读 / 在读 / 已读一眼可见积压结构；本周新增标出活跃度。 */}
+          {/* 三段化：未读 / 在读 / 已读一眼可见积压结构。 */}
           {head ? (
             <div
               className="ef-progress-segments"
@@ -491,12 +494,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <div className={`ef-progress${readPulse ? " is-read-pulse" : ""}`} aria-hidden="true">
             <i style={{ width: `${Math.round(fill * 100)}%` }} />
           </div>
-          {domainNewThisWeek > 0 ? (
-            <p ref={section} className="ef-week-new" aria-label={`本周新增 ${domainNewThisWeek} 篇`}>
-              <i aria-hidden="true" />
-              本周新增 {domainNewThisWeek} 篇
-            </p>
-          ) : null}
           {lastRead ? (
             <button
               ref={section}
@@ -552,7 +549,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         <div ref={section} className="ef-import-summary" aria-label="导入小结">
           <div className="ef-import-summary-head">
             <strong>
-              导入小结 · 成功 {importSummary.created} 篇
+              已导入 {importSummary.created} 篇
               {importSummary.skipped ? ` · 跳过 ${importSummary.skipped} 篇（已在库中）` : ""}
               {importSummary.failed.length ? ` · 失败 ${importSummary.failed.length} 篇` : ""}
             </strong>
@@ -581,7 +578,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               ) : null}
               <div className="ef-import-summary-actions">
                 <Button type="button" size="sm" onClick={() => void retryImportFailures()}>
-                  仅重试失败篇
+                  重试失败的
                 </Button>
               </div>
             </>
@@ -589,85 +586,109 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         </div>
       ) : null}
 
-      {mode === "archive" ? (
-        <div className="filter-row">
-          <Segmented
-            label="按开源状态筛选"
-            value={archiveFilter}
-            options={ARCHIVE_FILTERS}
-            onChange={(value) => void setArchiveFilter(value)}
-          />
-        </div>
-      ) : null}
-
       {mode === "archive" && hasArchive ? (
-        <div className="ef-archive-tools" role="group" aria-label="归档筛选与排序">
-          <label className="ef-tool-select">
-            <span>领域</span>
-            <select
-              aria-label="按领域筛选归档"
-              value={archiveView.domainId ?? ""}
-              onChange={(e) => setArchiveView({ domainId: e.target.value || null })}
-            >
-              <option value="">全部领域</option>
-              {archiveDomains.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ef-tool-select">
-            <span>年份</span>
-            <select
-              aria-label="按发表年份筛选归档"
-              value={archiveView.year ?? ""}
-              onChange={(e) => setArchiveView({ year: e.target.value ? Number(e.target.value) : null })}
-            >
-              <option value="">全部年份</option>
-              {archiveYears.map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ef-tool-select">
-            <span>排序</span>
-            <select
-              aria-label="归档排序方式"
-              value={archiveView.sort}
-              onChange={(e) => setArchiveView({ sort: e.target.value as ArchiveSort })}
-            >
-              {ARCHIVE_SORTS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="ef-tool-actions" data-tip-group>
-            <Button
-              type="button"
-              size="sm"
-              className={archiveView.groupByDomain ? "is-active" : ""}
-              aria-pressed={archiveView.groupByDomain}
-              onClick={() => setArchiveView({ groupByDomain: !archiveView.groupByDomain })}
-            >
-              按领域分组
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className={archiveView.notesIncomplete ? "is-active" : ""}
-              aria-pressed={archiveView.notesIncomplete}
-              data-tip="只看五块笔记还没写满的已读论文，方便回头补笔记"
-              onClick={() => setArchiveView({ notesIncomplete: !archiveView.notesIncomplete })}
-            >
-              笔记未写满
-            </Button>
+        <details ref={detailsMotion} className="ef-metadata-details ef-archive-filter">
+          <summary>
+            <Icon name="right" />
+            筛选与排序
+            {archiveActive ? <span className="ef-details-value">{archiveActive} 项生效</span> : null}
+          </summary>
+          <div className="ef-archive-tools" role="group" aria-label="归档筛选与排序">
+            <label className="ef-tool-select">
+              <span>代码</span>
+              <select
+                aria-label="按开源状态筛选"
+                value={archiveFilter}
+                onChange={(e) => void setArchiveFilter(e.target.value as OpenSource | "all")}
+              >
+                {ARCHIVE_FILTERS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ef-tool-select">
+              <span>领域</span>
+              <select
+                aria-label="按领域筛选归档"
+                value={archiveView.domainId ?? ""}
+                onChange={(e) => setArchiveView({ domainId: e.target.value || null })}
+              >
+                <option value="">全部领域</option>
+                {archiveDomains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ef-tool-select">
+              <span>年份</span>
+              <select
+                aria-label="按发表年份筛选归档"
+                value={archiveView.year ?? ""}
+                onChange={(e) => setArchiveView({ year: e.target.value ? Number(e.target.value) : null })}
+              >
+                <option value="">全部年份</option>
+                {archiveYears.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ef-tool-select">
+              <span>排序</span>
+              <select
+                aria-label="归档排序方式"
+                value={archiveView.sort}
+                onChange={(e) => setArchiveView({ sort: e.target.value as ArchiveSort })}
+              >
+                {ARCHIVE_SORTS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="ef-tool-actions" data-tip-group>
+              <Button
+                type="button"
+                size="sm"
+                className={archiveView.groupByDomain ? "is-active" : ""}
+                aria-pressed={archiveView.groupByDomain}
+                onClick={() => setArchiveView({ groupByDomain: !archiveView.groupByDomain })}
+              >
+                按领域分组
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className={archiveView.notesIncomplete ? "is-active" : ""}
+                aria-pressed={archiveView.notesIncomplete}
+                data-tip="五块笔记没写完的"
+                onClick={() => setArchiveView({ notesIncomplete: !archiveView.notesIncomplete })}
+              >
+                笔记未写满
+              </Button>
+            </div>
+            {archiveActive ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="text"
+                className="ef-archive-reset"
+                onClick={() => {
+                  setArchiveView({ domainId: null, year: null, sort: "recent-read", groupByDomain: false, notesIncomplete: false });
+                  if (archiveFilter !== "all") void setArchiveFilter("all");
+                }}
+              >
+                清除筛选
+              </Button>
+            ) : null}
           </div>
-        </div>
+        </details>
       ) : null}
 
       <div className="ef-nav-search">
@@ -681,19 +702,19 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 void setSearch("");
               }}
             >
-              清空条件
+              清空
             </button>
           </p>
         ) : null}
         <PaperSearch />
-        {mode === "archive" && (archive.length || search.trim()) ? (
-          <div className="ef-tool-actions ef-search-extent" data-tip-group role="group" aria-label="搜索时同时匹配">
+        {mode === "archive" && search.trim() ? (
+          <div ref={section} className="ef-tool-actions ef-search-extent" data-tip-group role="group" aria-label="搜索时同时匹配">
             <Button
               type="button"
               size="sm"
               className={archiveView.searchNotes ? "is-active" : ""}
               aria-pressed={archiveView.searchNotes}
-              data-tip="搜索时同时匹配五块笔记的内容（行内显示命中片段）"
+              data-tip="也搜笔记内容"
               onClick={() => setArchiveView({ searchNotes: !archiveView.searchNotes })}
             >
               含笔记
@@ -703,7 +724,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               size="sm"
               className={archiveView.searchFulltext ? "is-active" : ""}
               aria-pressed={archiveView.searchFulltext}
-              data-tip="搜索时同时匹配 MinerU 解析出的全文（行内显示命中片段）"
+              data-tip="也搜全文内容"
               onClick={() => setArchiveView({ searchFulltext: !archiveView.searchFulltext })}
             >
               含全文
@@ -761,7 +782,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                data-tip="把选中的论文标记为已读（只有你本人能标记）"
                 onClick={() => void setCheckedReadingStatus("read")}
               >
                 标为已读
@@ -788,6 +808,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     type="button"
                     size="sm"
                     disabled={checkedPaperIds.length < 2}
+                    data-tip="至少勾选两篇"
                     onClick={() => openDialog("compare-notes")}
                   >
                     对照表
@@ -800,18 +821,17 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                   >
                     导出所选
                   </Button>
-                  <small className="ef-batch-hint">「对照表」要勾选至少两篇。</small>
                 </>
               ) : null}
               <Button
                 type="button"
                 size="sm"
                 disabled={!checkedPaperIds.length}
-                data-tip="为勾选的论文排队补全空白信息：只补空白字段，不覆盖你手动改过的内容；逐篇执行，进度见作业面板"
+                data-tip="只填空白的，不改你写过的"
                 onClick={() => void retryFailedMetaJobs(checkedPaperIds)}
               >
                 <Icon name="spark" />
-                补全空白信息
+                补全信息
               </Button>
               <Button
                 type="button"
@@ -871,7 +891,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               <>
                 没有符合条件的论文
                 <Button type="button" size="sm" variant="text" className="ef-carry-clear" onClick={() => void setSearch("")}>
-                  清空搜索查看全部
+                  清空搜索
                 </Button>
               </>
             ) : mode === "archive" ? (
@@ -953,7 +973,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
         <div className="ef-readnext" aria-label="接下来读">
           {readNextSuggestion ? (
             <div className="ef-readnext-suggest">
-              <span className="ef-readnext-label">下一篇建议</span>
+              <span className="ef-readnext-label">建议先读</span>
               <button
                 type="button"
                 className="ef-readnext-title"

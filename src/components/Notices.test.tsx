@@ -45,7 +45,7 @@ describe("NoticeCards", () => {
     expect(document.body).toHaveFocus();
   });
 
-  it("最多三张，其余进作业面板；面板开着时不重复弹", () => {
+  it("最多三张，其余进任务面板；面板开着时不重复弹", () => {
     render(<NoticeCards />);
     act(() => {
       for (let i = 1; i <= 7; i += 1) pushNotice({ tone: "ok", title: `消息 ${i}`, body: "正文" });
@@ -55,7 +55,7 @@ describe("NoticeCards", () => {
       "消息 6",
       "消息 5",
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "另有 4 条，在作业面板查看" }));
+    fireEvent.click(screen.getByRole("button", { name: "另有 4 条" }));
     expect(useField.getState().jobsOpen).toBe(true);
     expect(screen.queryAllByRole("article")).toHaveLength(0);
   });
@@ -68,7 +68,7 @@ describe("NoticeCards", () => {
       pushNotice({ tone: "ok", title: "新", body: "正文" });
     });
     expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "另有 1 条，在作业面板查看" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "另有 1 条" })).toBeInTheDocument();
   });
 
   it("按钮直达并算处理过；关闭只收起，要处理的仍计未读", async () => {

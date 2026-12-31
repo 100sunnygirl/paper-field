@@ -23,7 +23,7 @@ interface SecretRow {
 
 const STATUS_LABELS: Record<RowStatus, string> = {
   saved: "已保存",
-  absent: "未配置",
+  absent: "未填写",
   unreadable: "读取失败",
 };
 
@@ -97,7 +97,8 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
     return saveBiblioSettings(input);
   }
 
-  const rows: SecretRow[] = [
+  // 没填过的不列：这一页只管已经存在本机的密钥。
+  const all: SecretRow[] = [
     ...settings.providers.map((provider) => ({
       anchor: "llm",
       label: `AI Key · ${provider.label}`,
@@ -106,7 +107,7 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
     })),
     {
       anchor: "mineru",
-      label: "MinerU Token · 官方 API",
+      label: "MinerU Token",
       status: mineru.api.hasToken ? "saved" : "absent",
       clear: mineru.api.hasToken ? clearMineruToken : undefined,
     },
@@ -124,6 +125,7 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
     },
   ];
 
+  const rows = all.filter((row) => row.status !== "absent");
   const savedRows = rows.filter((row) => row.status === "saved");
 
   async function runClear(row: SecretRow) {
@@ -156,7 +158,7 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
         text: `已清除 ${cleared} 项，失败 ${failures.length} 项：${failures.join("、")}。`,
       });
     } else {
-      setMessage({ tone: "ok", text: `已全部清除（${cleared} 项）。本机不再保存任何 AI Key、MinerU Token 与文献库 Key。` });
+      setMessage({ tone: "ok", text: `已清除 ${cleared} 项。` });
     }
   }
 
@@ -164,10 +166,10 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
     <article
       id="settings-secrets"
       className={`page-block${focused ? " is-focused" : ""}`}
-      aria-label="密钥与令牌"
+      aria-label="密钥"
     >
       <header className="ef-block-head">
-        <h3>密钥与令牌</h3>
+        <h3>密钥</h3>
       </header>
       <ul className="ef-secrets-list">
         {rows.map((row) => (
@@ -180,10 +182,10 @@ export function SecretsOverview({ focused = false }: { focused?: boolean }) {
               <Button
                 type="button"
                 size="sm"
-                aria-label={`定位 ${row.label}`}
+                aria-label={`修改 ${row.label}`}
                 onClick={() => openSystemCard(row.anchor)}
               >
-                定位
+                修改
               </Button>
               {row.clear ? (
                 confirming === row.label ? (

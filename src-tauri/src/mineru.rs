@@ -716,9 +716,9 @@ fn expand_local_path(path: &str, home: &Path) -> PathBuf {
 
 pub fn provider_label(name: &str) -> &'static str {
     match name {
-        "local" => "本地 CLI",
-        "ssh" => "SSH 远程",
-        "api" => "官方 API",
+        "local" => "本机",
+        "ssh" => "远程电脑",
+        "api" => "MinerU 官网",
         _ => "未知来源",
     }
 }
@@ -985,9 +985,7 @@ async fn submit_with_fallback(
 ) -> Result<SubmitResult, String> {
     let order = enabled_order(file);
     if order.is_empty() {
-        return Err(
-            "没有启用任何 MinerU 来源，请先在系统页配置本地 CLI、SSH 远程或官方 API".into(),
-        );
+        return Err("还没有启用解析服务，请到设置里启用一个".into());
     }
     let probes = probe_providers(file, home, &order).await;
     let candidates = order_candidates(&order, &probes);
@@ -1145,7 +1143,7 @@ fn doclib_status_message(body: &str, via_ssh: bool) -> Result<String, String> {
     }
     let version = json["version"].as_str().unwrap_or("4");
     if via_ssh {
-        Ok(format!("已连接 MinerU {version}（SSH 远程）"))
+        Ok(format!("已连接 MinerU {version}（远程电脑）"))
     } else {
         Ok(format!("已连接 MinerU {version}"))
     }
@@ -2009,7 +2007,7 @@ mod tests {
         ];
         assert_eq!(
             aggregate_failures(&failures),
-            "本地 CLI：找不到 MinerU socket；SSH 远程：连接超时；官方 API：当日额度已用尽"
+            "本机：找不到 MinerU socket；远程电脑：连接超时；MinerU 官网：当日额度已用尽"
         );
     }
 
@@ -2072,7 +2070,7 @@ mod tests {
         );
         assert_eq!(
             doclib_status_message(&ok, true).unwrap(),
-            "已连接 MinerU 4.5.1（SSH 远程）"
+            "已连接 MinerU 4.5.1（远程电脑）"
         );
         let stopped = json!({"running": false}).to_string();
         assert_eq!(

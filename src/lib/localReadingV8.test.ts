@@ -41,7 +41,7 @@ afterEach(() => {
   handle.close();
 });
 
-describe("第 8 版：阅读位置、「接下来读」、解析校正入库", () => {
+describe("第 8 版：阅读位置、「接下来读」、解析更正入库", () => {
   it("repo.init 幂等导入旧 localStorage：只导入库里还在的论文，保留原键，之后读写以数据库为准", async () => {
     const dom = await repo.createDomain({ name: "视觉", code: "CV-01" });
     const a = await repo.createPaper({ domainId: dom.id, title: "ViT" });
@@ -104,7 +104,7 @@ describe("第 8 版：阅读位置、「接下来读」、解析校正入库", (
     expect(loadReadingSpots()[ids[0]!]?.top).toBe(0);
   });
 
-  it("同一篇论文多个小节的校正都保留；重新解析后旧版校正作废并从库里删掉", async () => {
+  it("同一篇论文多个小节的更正都保留；重新解析后旧版更正作废并从库里删掉", async () => {
     const dom = await repo.createDomain({ name: "图", code: "G-01" });
     const p = await repo.createPaper({ domainId: dom.id, title: "GCN" });
     await repo.init();

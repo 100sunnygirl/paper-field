@@ -51,7 +51,7 @@ describe("checkAppUpdateInfo（检查与安装拆分）", () => {
 
   it("没有检查到更新句柄时拒绝安装（先检查后安装）", async () => {
     await expect(installAppUpdate({ status: "available", message: "发现新版本。" })).rejects.toThrow(
-      "尚未检查到可安装的更新",
+      "请先检查更新",
     );
   });
 });

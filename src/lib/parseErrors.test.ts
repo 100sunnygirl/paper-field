@@ -25,6 +25,6 @@ describe("classifyParseError · 解析失败原因归类", () => {
     const cut = parseErrorSummary(long);
     expect(cut.endsWith("…")).toBe(true);
     expect([...cut].length).toBe(40);
-    expect(parseErrorSummary(null)).toBe("未记录原因");
+    expect(parseErrorSummary(null)).toBe("原因不明");
   });
 });

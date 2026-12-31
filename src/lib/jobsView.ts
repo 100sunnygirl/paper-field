@@ -131,8 +131,8 @@ const MINERU_STEPS: Array<{ key: JobStage; label: string }> = [
 
 const AI_STEPS: Array<{ key: JobStage; label: string }> = [
   { key: "queue", label: "排队" },
-  { key: "request", label: "请求模型" },
-  { key: "apply", label: "写入结果" },
+  { key: "request", label: "AI 处理" },
+  { key: "apply", label: "保存" },
 ];
 
 /** 最近完成列表的条数上限。 */
@@ -155,19 +155,19 @@ export function providerName(provider: string | null | undefined): string | null
 function stageHint(type: JobType, stage: JobStage, provider: string | null, pages: PageProgress | null): string {
   switch (stage) {
     case "submit":
-      return provider ? `上传 PDF 并提交到${provider}` : "按回退顺序选择解析源并上传 PDF";
+      return provider ? `正在上传到 ${provider}` : "正在上传 PDF";
     case "parse":
       return pages
         ? `已解析 ${pages.done} / ${pages.total} 页`
-        : `${provider ?? "解析源"}正在解析，每 4 秒检查一次`;
+        : `${provider ?? "解析服务"}正在解析`;
     case "fetch":
-      return "下载解析结果并写入全文";
+      return "正在取回全文";
     case "queue":
       return "等待开始";
     case "request":
-      return "等待模型返回结构化结果";
+      return "等待 AI 回复";
     case "apply":
-      return type === "draftNotes" ? "写入阅读笔记" : "写入论文信息";
+      return type === "draftNotes" ? "正在写笔记" : "写入论文信息";
     default:
       return "";
   }
@@ -287,7 +287,7 @@ function makeLookup(jobs: LlmJob[], briefs: Record<string, PaperBrief>) {
 function historyNote(job: LlmJob): string | null {
   if (job.status === "done") return null;
   if (job.status === "cancelled") {
-    return job.error === "replaced" ? "已被新的解析作业替换" : "已取消";
+    return job.error === "replaced" ? "已重新解析" : "已取消";
   }
   return job.error?.trim() || "未知错误";
 }

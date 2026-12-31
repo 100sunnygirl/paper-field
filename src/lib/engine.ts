@@ -320,8 +320,8 @@ async function rollbackAfterMigrationFailure(
 export class NewerSchemaError extends Error {
   constructor(readonly version: number) {
     super(
-      `这个文库已由更新版本的 Paper Field 打开过（数据库版本 ${version}，本版本只认识到 ${SCHEMA_VERSION}）。` +
-        "为保护数据，本版本不会读写它。请安装最新版 Paper Field 后再打开，数据都还在。",
+      `这个文库已由更新版本的 Paper Field 打开过。` +
+        "请安装最新版 Paper Field 后再打开，数据都还在。",
     );
     this.name = "NewerSchemaError";
   }
@@ -357,11 +357,11 @@ export async function applySchema(
       : false;
     const statusNote = hasExistingLibrary
       ? rolledBack
-        ? `已自动回退至升级前快照${snapshotName ? `（${snapshotName}）` : ""}，原阅读记录完好无损。`
-        : "自动回退未能完成，升级前快照仍保留在应用数据目录中。"
+        ? `已自动换回升级前的备份${snapshotName ? `（${snapshotName}）` : ""}，数据都还在。`
+        : "没能自动换回升级前的备份，备份仍在应用数据目录里。"
       : "";
     throw new MigrationGuardError(
-      `数据库升级未通过安全校验：${reason}${statusNote ? ` ${statusNote}` : ""}`,
+      `数据库升级没有成功：${reason}${statusNote ? ` ${statusNote}` : ""}`,
       rolledBack,
       snapshotName,
     );
@@ -377,7 +377,7 @@ export type RestoreStatus =
 
 export class RestoreStuckError extends Error {
   constructor(readonly pre: string) {
-    super(`上一次恢复没有完成，为保护数据暂不打开文库。原数据保存在 ${pre || "应用数据目录"}。`);
+    super(`上一次恢复没有完成，文库暂时打不开。原数据保存在 ${pre || "应用数据目录"}。`);
     this.name = "RestoreStuckError";
   }
 }

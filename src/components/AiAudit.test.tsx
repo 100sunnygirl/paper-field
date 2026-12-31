@@ -54,12 +54,12 @@ beforeEach(() => {
   useField.setState(useField.getInitialState(), true);
 });
 
-describe("AiDiffDialog · AI 写入的变更查看与撤销", () => {
+describe("AiDiffDialog · AI 改了什么查看与撤销", () => {
   it("无记录时给诚实的会话内说明", () => {
     useField.setState({ dialog: "ai-diff", dialogPaperId: "p1" });
     render(<AiDiffDialog />);
-    expect(screen.getByText("没有 AI 写入记录")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "撤销本次 AI 写入" })).toBeNull();
+    expect(screen.getByText("没有 AI 修改记录")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "撤销这次修改" })).toBeNull();
   });
 
   it("列出字段与笔记块的旧值→新值；撤销调用 undoAiWrite 并关闭", async () => {
@@ -97,7 +97,7 @@ describe("AiDiffDialog · AI 写入的变更查看与撤销", () => {
     // 最新一条是 notes 记录：两段都展示（字段区来自 meta 记录的行不会出现，只显示最新记录的内容）。
     expect(screen.getByText("AI 总结")).toBeInTheDocument();
     expect(screen.getByText("（空白）")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "撤销本次 AI 写入" }));
+    fireEvent.click(screen.getByRole("button", { name: "撤销这次修改" }));
     await waitFor(() => expect(undoAiWrite).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
   });
@@ -148,7 +148,7 @@ describe("MetaPreviewDialog · 干跑预览确认", () => {
     });
     render(<MetaPreviewDialog />);
     expect(screen.getByText("英文标题")).toBeInTheDocument();
-    expect(screen.getByText("来源：数据库 · Crossref")).toBeInTheDocument();
+    expect(screen.getByText("来源：文献库 · Crossref")).toBeInTheDocument();
     expect(screen.getByText("来源：模型")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "写入 2 项" }));
     await waitFor(() => expect(applyMetaPreview).toHaveBeenCalledTimes(1));
@@ -175,7 +175,7 @@ describe("MetaPreviewDialog · 干跑预览确认", () => {
       },
     });
     render(<MetaPreviewDialog />);
-    expect(screen.getByText(/没有需要写入的字段/)).toBeInTheDocument();
+    expect(screen.getByText(/没有要补的信息/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "写入 0 项" })).toBeDisabled();
   });
 });

@@ -27,7 +27,7 @@ describe("restoreSummaryLines", () => {
   });
 
   it("includes the notice about disabled settings", () => {
-    expect(restoreSummaryLines({ ...backup, settingsNotice: "LLM 提供商已全部停用" }, 4, 0)).toContain("LLM 提供商已全部停用");
+    expect(restoreSummaryLines({ ...backup, settingsNotice: "LLM AI 服务已全部停用" }, 4, 0)).toContain("LLM AI 服务已全部停用");
   });
 });
 

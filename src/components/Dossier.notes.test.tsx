@@ -105,7 +105,7 @@ describe("ReadingStage · 笔记保存快捷键与 Esc 保留草稿", () => {
     // 编辑框收起，但草稿仍在 store
     expect(screen.queryByLabelText("总结内容")).toBeNull();
     expect(useField.getState().drafts.p1?.summary).toBe("写了一半");
-    expect(useField.getState().flash?.text).toContain("草稿已保留");
+    expect(useField.getState().flash?.text).toContain("草稿还在");
     // 收起后给出继续编辑入口与常驻草稿提示
     fireEvent.click(screen.getByRole("button", { name: "继续编辑总结" }));
     expect(screen.getByLabelText("总结内容")).toBeInTheDocument();
@@ -198,7 +198,7 @@ describe("ReadingStage · 笔记失焦自动落库", () => {
     const textarea = screen.getByLabelText("总结内容");
     fireEvent.change(textarea, { target: { value: "会保存失败的内容" } });
     fireEvent.blur(textarea);
-    expect(await screen.findByText("没有保存，输入已保留。原因：写入失败")).toBeInTheDocument();
+    expect(await screen.findByText("没有保存，输入还在。原因：写入失败")).toBeInTheDocument();
     expect(useField.getState().drafts.p1?.summary).toBe("会保存失败的内容");
     expect(useField.getState().flash).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重新保存" }));
@@ -286,6 +286,6 @@ describe("store · saveAllNoteDrafts", () => {
     useField.setState({ mode: "field", paper: paper(), selectedPaperId: "p1" });
     await useField.getState().saveAllNoteDrafts("p1");
     expect(repo.updateNote).not.toHaveBeenCalled();
-    expect(useField.getState().flash?.text).toContain("没有未保存的笔记草稿");
+    expect(useField.getState().flash?.text).toContain("没有要保存的草稿");
   });
 });

@@ -133,7 +133,7 @@ function schedulePersist(): void {
       if (persistWarned) return;
       persistWarned = true;
       // 直接走 push 而非 log.warn：此时已 persistBroken，不会再次调度落盘。
-      push("warn", "app", "运行日志落盘失败，本次会话的日志只保留在内存中。");
+      push("warn", "app", "日志没能存到本机，关闭应用后会丢失。");
     });
   }, PERSIST_DEBOUNCE_MS);
 }
@@ -195,7 +195,7 @@ function bootstrap(): void {
       persistBroken = true;
       if (persistWarned) return;
       persistWarned = true;
-      push("warn", "app", "运行日志读取失败，本次会话的日志只保留在内存中。");
+      push("warn", "app", "日志没能读出来，这次的日志关闭应用后会丢失。");
     });
 }
 

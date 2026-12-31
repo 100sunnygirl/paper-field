@@ -138,7 +138,7 @@ onClick={() => {
         </Field>
       </div>
       {fromId && intoId && fromId === intoId ? (
-        <p ref={section} className="ef-error">来源与目标是同一个领域，请换一个目标。</p>
+        <p ref={section} className="ef-error">请选两个不同的领域。</p>
       ) : null}
       {preview ? (
         <div className="ef-merge-preview">
@@ -169,7 +169,7 @@ onClick={() => {
       ) : wantsPreview ? (
         <LineSkeleton rows={2} shown={slow} />
       ) : null}
-      <p className="ef-field-hint">合并后论文和笔记都保留，只是换了领域。完成后 10 秒内可以撤销。</p>
+      <p className="ef-field-hint">论文和笔记都会保留。完成后 10 秒内可以撤销。</p>
       {error ? <p ref={section} className="ef-error">{error}</p> : null}
     </Dialog>
   );

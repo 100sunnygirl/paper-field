@@ -285,9 +285,9 @@ describe("repo.init 启动清扫（缺陷 4：残留作业）", () => {
     );
     const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
     expect(byId["job-q"].status).toBe("error");
-    expect(byId["job-q"].error).toBe("应用上次退出，作业中断");
+    expect(byId["job-q"].error).toBe("上次退出应用时中断了");
     expect(byId["job-r"].status).toBe("error");
-    expect(byId["job-r"].error).toBe("应用上次退出，作业中断");
+    expect(byId["job-r"].error).toBe("上次退出应用时中断了");
     expect(byId["job-d"].status).toBe("done");
     expect(byId["job-d"].error).toBeNull();
   });

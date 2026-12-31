@@ -50,9 +50,9 @@ describe("PreRestoreList", () => {
   });
 
   it("warns when deleting the only rollback copy", () => {
-    expect(deleteConfirmText(a, [a, b])).toContain("这是唯一一份可回滚的原数据");
+    expect(deleteConfirmText(a, [a, b])).toContain("这是唯一一份原数据");
     expect(deleteConfirmText(b, [a, b])).not.toContain("唯一一份");
-    expect(deleteConfirmText(b, [a, b])).toContain("此操作不可撤销");
+    expect(deleteConfirmText(b, [a, b])).toContain("删除后不能恢复");
   });
 
   it("labels orphan sidecars and keeps the newest marker on rollback copies", async () => {

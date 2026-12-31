@@ -147,7 +147,7 @@ export function Button({
 }
 
 /** 连接类等待超过约 10 秒：说明比平时久，并告诉用户可以离开。 */
-export function SlowNote({ active, text = "比平时久。可以先去做别的，完成后结果会显示在这里。" }: { active: boolean; text?: string }) {
+export function SlowNote({ active, text = "比平时久，请稍等。" }: { active: boolean; text?: string }) {
   const slow = useDelayedFlag(active, LOADING_LONG_MS);
   return slow ? (
     <p className="ef-probe-line" role="status">
@@ -457,10 +457,10 @@ export function ChoiceField({ label, children }: { label: string; children: Reac
 }
 
 const EXPORT_FORMATS: ReadonlyArray<Choice<ExportFormat>> = [
-  { value: "folders", label: "Markdown 文件夹", hint: "每篇论文一个 .md，按领域分文件夹，适合放进笔记软件" },
-  { value: "merged", label: "单文件 Markdown", hint: "所有论文合成一个 .md，适合直接发给别人" },
-  { value: "json", label: "结构化 JSON", hint: "字段完整，适合用脚本处理" },
-  { value: "bibtex", label: "BibTeX", hint: "只含引用条目，导入 Zotero 或 LaTeX" },
+  { value: "folders", label: "Markdown 文件夹", hint: "每篇一个文件，适合笔记软件" },
+  { value: "merged", label: "单文件 Markdown", hint: "合成一个文件，适合发给别人" },
+  { value: "json", label: "JSON", hint: "信息最全，适合脚本" },
+  { value: "bibtex", label: "BibTeX", hint: "用于 Zotero 或 LaTeX" },
 ];
 
 /** 导出格式与内容：设置页的「数据导出」和批量导出对话框共用，两处的顺序、叫法与默认值一致。 */
@@ -478,9 +478,9 @@ export function ExportOptions({
   disabled?: boolean;
 }) {
   const contents = [
-    ["notes", "现场笔记"],
+    ["notes", "笔记"],
     ["abstract", "摘要"],
-    ["parsedText", "解析全文"],
+    ["parsedText", "全文"],
   ] as const;
   return (
     <>

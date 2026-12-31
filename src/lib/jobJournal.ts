@@ -107,7 +107,7 @@ export function exportJobJournal(entries: JobJournalEntry[]): string {
   const lines = entries.map((entry) => {
     const counts = countResults(entry.results);
     const started = entry.startedAt ? new Date(entry.startedAt).toLocaleString() : "—";
-    const finished = entry.finishedAt ? new Date(entry.finishedAt).toLocaleString() : "（未收尾）";
+    const finished = entry.finishedAt ? new Date(entry.finishedAt).toLocaleString() : "（没跑完）";
     return [
       `- ${entry.kind === "mineru" ? "MinerU 解析" : "AI 补全"} · ${JOURNAL_STATE_LABELS[entry.state]}`,
       `  提交 ${entry.paperIds.length} 篇 · 成功 ${counts.ok} · 失败 ${counts.fail} · 取消 ${counts.cancelled} · 跳过 ${counts.skip}`,
@@ -117,7 +117,7 @@ export function exportJobJournal(entries: JobJournalEntry[]): string {
   return [
     "# paper-field 本机批次记录",
     `导出时间：${nowIso()}`,
-    "口径说明：批次记录保存在本机浏览器存储，不随备份走；逐篇作业明细以库内 llm_jobs 为准，「应用退出中断」与启动清扫口径一致。",
+    "这份记录只存在本机，不随备份走。",
     "",
     ...lines,
   ].join("\n");
@@ -127,7 +127,7 @@ export const JOURNAL_STATE_LABELS: Record<JobJournalState, string> = {
   running: "进行中",
   done: "已完成",
   halted: "已暂停",
-  interrupted: "应用退出中断",
+  interrupted: "中途退出",
 };
 
 function countResults(results: Record<string, string>): { ok: number; fail: number; cancelled: number; skip: number } {

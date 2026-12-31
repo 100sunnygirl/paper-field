@@ -109,7 +109,7 @@ describe("setReadingStatus 轻量撤销（含已读时间戳恢复）", () => {
     await useField.getState().setReadingStatus("unread", "p-1");
     expect(repo.setReadingStatus).toHaveBeenCalledWith("p-1", "unread");
     const flash = useField.getState().flash;
-    expect(flash?.text).toBe("「论文 p-1」阅读状态已更新为未读。");
+    expect(flash?.text).toBe("「论文 p-1」已标为未读。");
     expect(flash?.action?.label).toBe("撤销");
     // 撤销只在仍是未读时回写（不盖掉之后的改动）：库里这时已经是未读。
     vi.mocked(repo.getPaper).mockImplementation(async () => statusDetail("p-1", "unread", null));
@@ -133,7 +133,7 @@ describe("setReadingStatus 轻量撤销（含已读时间戳恢复）", () => {
     vi.mocked(repo.getPaper).mockImplementation(async () => statusDetail("p-1", "reading", null));
     useField.setState({ mode: "field" });
     await useField.getState().setReadingStatus("reading", "p-1");
-    expect(useField.getState().flash?.text).toBe("「论文 p-1」阅读状态已更新为在读。");
+    expect(useField.getState().flash?.text).toBe("「论文 p-1」已标为在读。");
     expect(useField.getState().flash?.action).toBeUndefined();
 
     vi.mocked(repo.getPaper).mockImplementation(async () => null);
@@ -341,7 +341,7 @@ describe("retryFailedMineru（INTAKE 批量重试）", () => {
     expect(repo.resetMineru).toHaveBeenCalledWith(["e1", "e2"]);
     const flash = useField.getState().flash;
     expect(flash?.tone).toBe("ok");
-    expect(flash?.text).toContain("已将 2 篇重新发送到 MinerU 解析");
+    expect(flash?.text).toContain("已将 2 篇重新提交解析");
   });
 
   it("没有失败论文时提示且不动数据", async () => {
@@ -354,18 +354,18 @@ describe("retryFailedMineru（INTAKE 批量重试）", () => {
     expect(useField.getState().flash?.text).toBe("没有解析失败的论文。");
   });
 
-  it("未配置解析源时给出设置页指引", async () => {
+  it("未设置解析服务时给出设置页指引", async () => {
     vi.mocked(repo.listFailedMineru).mockResolvedValue(["e1"]);
     useField.setState({ mineru: DEFAULT_MINERU });
 
     await useField.getState().retryFailedMineru();
 
     expect(repo.setMineruState).not.toHaveBeenCalled();
-    expect(useField.getState().flash?.text).toContain("尚未启用任何 MinerU 解析源");
+    expect(useField.getState().flash?.text).toContain("还没有启用解析服务");
   });
 });
 
-describe("作业面板批量与分型重试", () => {
+describe("任务面板批量与分型重试", () => {
   const configuredMineru = {
     ...DEFAULT_MINERU,
     ssh: { ...DEFAULT_MINERU.ssh, enabled: true },
@@ -395,7 +395,7 @@ describe("作业面板批量与分型重试", () => {
 
     expect(repo.resetMineru).toHaveBeenCalledWith(["e1", "e2"]);
     expect(useField.getState().flash?.tone).toBe("ok");
-    expect(useField.getState().flash?.text).toContain("已将 2 篇重新发送到 MinerU 解析");
+    expect(useField.getState().flash?.text).toContain("已将 2 篇重新提交解析");
   });
 
   it("retryHistoryJob：补全重试不覆盖手改，起草笔记先打开确认", async () => {
@@ -415,16 +415,16 @@ describe("作业面板批量与分型重试", () => {
     await useField.getState().retryFailedMetaJobs(["p1"]);
 
     expect(useField.getState().flash?.tone).toBe("warn");
-    expect(useField.getState().flash?.text).toContain("尚未配置可用的 AI 服务");
+    expect(useField.getState().flash?.text).toContain("还没有能用的 AI 服务");
   });
 
-  it("retryFailedMetaJobs：有可用提供商时排队静默重跑并提示", async () => {
+  it("retryFailedMetaJobs：有可用 AI 服务时排队静默重跑并提示", async () => {
     useField.setState({ settings: usableSettings });
 
     await useField.getState().retryFailedMetaJobs(["p1", "p2"]);
 
     expect(useField.getState().flash?.tone).toBe("ok");
-    expect(useField.getState().flash?.text).toBe("已重新提交 2 篇补全（进度见作业面板）。");
+    expect(useField.getState().flash?.text).toBe("已重新提交 2 篇补全。");
   });
 
   it("tryParseOnePaper：只取最早一篇待解析论文单独提交", async () => {
@@ -434,7 +434,7 @@ describe("作业面板批量与分型重试", () => {
     await useField.getState().tryParseOnePaper();
 
     expect(repo.resetMineru).toHaveBeenCalledWith(["p-first"]);
-    expect(useField.getState().flash?.text).toContain("已将 1 篇重新发送到 MinerU 解析");
+    expect(useField.getState().flash?.text).toContain("已将 1 篇重新提交解析");
   });
 
   it("tryParseOnePaper：没有待解析论文时给导入指引", async () => {
@@ -444,8 +444,8 @@ describe("作业面板批量与分型重试", () => {
     await useField.getState().tryParseOnePaper();
 
     expect(useField.getState().flash?.tone).toBe("warn");
-    expect(useField.getState().flash?.text).toContain("没有待解析的论文");
-    expect(useField.getState().flash?.text).toContain("⌘N");
+    expect(useField.getState().flash?.text).toContain("没有要解析的论文");
+    expect(useField.getState().flash?.text).toContain("先导入一篇 PDF");
     expect(repo.resetMineru).not.toHaveBeenCalled();
   });
 });
@@ -484,7 +484,7 @@ describe("批量选择与批量删除（batchMode / deleteCheckedPapers）", () 
     await expect(useField.getState().deleteCheckedPapers()).rejects.toThrow("db locked");
     const state = useField.getState();
     expect(state.flash).toMatchObject({ tone: "error" });
-    expect(state.flash?.text).toContain("数据未改动");
+    expect(state.flash?.text).toContain("批量删除失败");
     expect(state.batchMode).toBe(true);
     expect(state.checkedPaperIds).toEqual(["a"]);
   });
@@ -517,13 +517,13 @@ describe("批量选择与批量删除（batchMode / deleteCheckedPapers）", () 
 });
 
 describe("createDomain / updateDomain（仅名称必填）", () => {
-  it("缺少名称时报「领域名称必填」，不再要求短码", async () => {
+  it("缺少名称时报「先填领域名称」，不再要求简称", async () => {
     await expect(useField.getState().createDomain({ name: "  ", code: "MM-1" })).rejects.toThrow(
-      "领域名称必填",
+      "先填领域名称",
     );
   });
 
-  it("短码留空也能创建", async () => {
+  it("简称留空也能创建", async () => {
     vi.mocked(repo.createDomain).mockResolvedValue({
       id: "d-new",
       name: "多模态",
@@ -553,8 +553,8 @@ describe("createDomain / updateDomain（仅名称必填）", () => {
     expect(useField.getState().dialog).toBeNull();
   });
 
-  it("createDomainAndMove：名称为空报「领域名称必填」，不建领域不移动", async () => {
-    await expect(useField.getState().createDomainAndMove("  ", "p-1")).rejects.toThrow("领域名称必填");
+  it("createDomainAndMove：名称为空报「先填领域名称」，不建领域不移动", async () => {
+    await expect(useField.getState().createDomainAndMove("  ", "p-1")).rejects.toThrow("先填领域名称");
     expect(repo.createDomain).not.toHaveBeenCalled();
     expect(repo.updatePaper).not.toHaveBeenCalled();
   });
@@ -593,7 +593,7 @@ describe("setFlash × notify：通知唯一收口", () => {
     bindToastLog(null);
   });
 
-  it("error / warn / ok 通知经 notify 收口入运行日志（scope=ui，ok 为 info 级）；null 清空堆叠并记关闭", () => {
+  it("error / warn / ok 通知经 notify 收口入日志（scope=ui，ok 为 info 级）；null 清空堆叠并记关闭", () => {
     useField.getState().setFlash({ tone: "error", text: "保存失败：网络错误" });
     useField.getState().setFlash({ tone: "warn", text: "请先保存笔记" });
     useField.getState().setFlash({ tone: "ok", text: "已保存。" });

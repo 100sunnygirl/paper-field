@@ -24,8 +24,8 @@ Edges say what an element is: a region ends in one visible line; a thing you can
 - **Reading-first IA:** the selected paper’s title, abstract, and **现场笔记** (总结 / 亮点 / 不足 / 启示 / 备注) live on a white document stage. Authors, DOI, links, reading status, TOC, and AI actions sit in the context rail. **打开 PDF** is the page primary. LLM never auto-marks read.
 - Modes: 阅读 / 接下来读 / 归档 / 入库 / 设置 — 接下来读 (every unread paper plus your own short queue) and 归档 keep the same navigator + stage shell; 设置 uses the remaining width
 - **入库** answers one question: which newly added papers are not ready, and what is needed from you. Papers whose title is still a file name are reviewed one at a time — queue on the left, PDF first page in the middle, title / authors / venue / year / domain on the right. Parsing in progress, failed parses, unparsed papers and files that failed to import sit in one line below the queue. Ready papers never appear here, and the number in the navigation counts only what needs you
-- Status strip with real counts (read x/y, open-source, LLM queue) — no design-contract chrome
-- **Jobs panel (作业面板):** click the strip's job segment or press ⌘J to see what is running — batch progress, per-job stage and page progress, the queue and recent results
+- Status strip: papers read (x/y), the 任务 button, and unsaved drafts when there are any. MinerU appears only when it cannot be reached
+- **Jobs panel (任务面板):** click 任务 in the strip or press ⌘J to see what is running — batch progress, per-job stage and page progress, the queue and recent results
 - Search and Markdown export of a domain
 - Keyboard: ↑↓ list, ⌘N 添加论文, ⌘R 标记已读, ⌘K 搜索
 - Move paper across domains via 工具条「⋯ 更多操作」→ 移动到领域 (stays where you are by default; the toast offers 去看看 / 撤销). Deleted papers and domains stay in 设置 → 导出与备份 → 回收站 for 30 days; purging also removes the library PDF copy, never the original file
@@ -87,46 +87,46 @@ See [CI coverage and rollout notes](.github/CI.md) for the frontend checks, nati
 
 ## Set API key
 
-1. Open **系统**
+1. Open **设置 → AI 服务** and add a service
 2. Set an OpenAI-compatible **Base URL** (default `https://api.openai.com/v1`) and **model**
-3. Paste the key → **保存设置**
-4. Status strip shows `AI 已配置`
+3. Paste the key and save
+4. Press the test button to check the connection
 5. On a paper, run **补全论文信息** then optionally **起草阅读笔记**
 6. When you are done reading, set **已读** in the context rail (⌘R)
 
 Without a key, add papers and edit every field by hand. Sample domains (多模态 / 指令对齐) and three papers load automatically on first launch.
 
-**清除已保存的 Key**：系统页 AI 服务设置里，已保存 Key 的提供商卡片上有「清除 Key…」，二段确认后 Keychain（或 Linux 上的 `secrets.json`）中的 Key 即被删除（`tauri-plugin-store` 里的历史镜像也会一并清掉），状态条回到「未配置 AI」。
+**清除已保存的 Key**：「设置 → AI 服务」里，展开已保存 Key 的服务，点「清除 Key…」，二段确认后 Keychain（或 Linux 上的 `secrets.json`）中的 Key 即被删除（`tauri-plugin-store` 里的历史镜像也会一并清掉）。所有已保存的密钥也列在「设置 → 密钥」里，可以逐项或全部清除。
 
-**文献库著录**：不配置也能查。系统页「文献库」里的联系邮箱、OpenAlex Key、Semantic Scholar Key 都是可选项，只改变请求走公共池还是礼貌池 / 个人额度，不改变查哪些库、按什么顺序查。论文标题和 DOI 会发送到这些服务，OpenAlex 会把请求日志保留 90 天。OpenAlex 的 Key 同时是 openalex.org 的登录密码，请妥善保管。联系邮箱只发给 Crossref（`mailto` 和 User-Agent），不会发给 OpenAlex。两个 Key 进系统钥匙串（Linux 上是 `secrets.json`），不会写进设置 JSON。两个 Key 可以分别清除，同样二段确认。
+**文献库**：不配置也能查。「设置 → 文献库」里的联系邮箱、OpenAlex Key、Semantic Scholar Key 都是可选项，只改变请求走公共池还是礼貌池 / 个人额度，不改变查哪些库、按什么顺序查。论文标题和 DOI 会发送到这些服务，OpenAlex 会把请求日志保留 90 天。OpenAlex 的 Key 同时是 openalex.org 的登录密码，请妥善保管。联系邮箱只发给 Crossref（`mailto` 和 User-Agent），不会发给 OpenAlex。两个 Key 进系统钥匙串（Linux 上是 `secrets.json`），不会写进设置 JSON。两个 Key 可以分别清除，同样二段确认。
 
-查询顺序固定：有 arXiv id 时先问 arXiv，再用 Semantic Scholar 补 DOI 和期刊；有 DOI 时先问 Crossref，再问 OpenAlex 的单条 DOI（这条不占搜索额度）；只有标题时先问 OpenAlex 搜索，再问 Semantic Scholar 的标题匹配，最后问 Crossref。标题先做 NFKC、大小写和标点归一；归一后完全相同时，还要有相同标识符、年份相差不超过一年、前两位作者姓氏重合，或标题本身够独特（拉丁文 ≥4 个词或 ≥24 个字符、中日韩 ≥8 个字）之一佐证；不完全相同时，字符 3-gram Dice 与归一化编辑距离要一个 ≥0.90、另一个 ≥0.70，长度比 ≥0.85，并且必须有年份或作者佐证。标识符或年份冲突的候选直接丢掉。返回的 DOI 或 arXiv id 必须和请求的一致，对不上就记一笔原因并继续下一个来源，不会因为 429、403 或断网停掉整次查询。全部落空之后才把仍然空白的字段交给模型。来源徽章会写成「数据库 · Crossref」这样的具体库名。某个库因为没配置而失败时，结果旁边有一行说明，并链到设置里的文献库。
+查询顺序固定：有 arXiv id 时先问 arXiv，再用 Semantic Scholar 补 DOI 和期刊；有 DOI 时先问 Crossref，再问 OpenAlex 的单条 DOI（这条不占搜索额度）；只有标题时先问 OpenAlex 搜索，再问 Semantic Scholar 的标题匹配，最后问 Crossref。标题先做 NFKC、大小写和标点归一；归一后完全相同时，还要有相同标识符、年份相差不超过一年、前两位作者姓氏重合，或标题本身够独特（拉丁文 ≥4 个词或 ≥24 个字符、中日韩 ≥8 个字）之一佐证；不完全相同时，字符 3-gram Dice 与归一化编辑距离要一个 ≥0.90、另一个 ≥0.70，长度比 ≥0.85，并且必须有年份或作者佐证。标识符或年份冲突的候选直接丢掉。返回的 DOI 或 arXiv id 必须和请求的一致，对不上就记一笔原因并继续下一个来源，不会因为 429、403 或断网停掉整次查询。全部落空之后才把仍然空白的字段交给模型。来源徽章会写成「文献库 · Crossref」这样的具体库名。某个库因为没配置而失败时，结果旁边有一行说明，并链到设置里的文献库。
 
 文献库查到的值会替换此前由模型填上的字段（包括旧库里迁移时标成「模型」的字段），也会替换导入 PDF 时从文件名取的临时标题（来源记为 `file`）。你手改过的字段仍然保留，除非在确认对话框里选择覆盖；请求发出后你又改过的字段，即使选了覆盖也不动。模型不写 DOI、arXiv id 和年份，也不会覆盖文献库写下的值。普通补全不会用一个文献库的值换掉另一个文献库已经写下的值；「刷新链接」跳过本地缓存重新查询，并允许文献库之间更新。值没有变化的字段不改来源徽章。标题对不上时仍由模型按原来的「模型」徽章补全，不另加待核实标记。
 
-手动添加时只要填了 arXiv 或 DOI，即使没有 PDF 也会查一次。同一篇论文的查询结果会在本地缓存约一天。代码链接和项目页写入后再做 HTTP HEAD/GET 校验：只有明确的 404/410 或无效地址才会被清掉，超时、限流等不确定结果保留原值；校验期间你改过的链接不会被动。手动填写的链接不校验。档案侧栏的「刷新链接」只做这次查询，不调用模型。
+手动添加时只要填了 arXiv 或 DOI，即使没有 PDF 也会查一次。同一篇论文的查询结果会在本地缓存约一天。代码链接和项目页写入后再做 HTTP HEAD/GET 校验：只有明确的 404/410 或无效地址才会被清掉，超时、限流等不确定结果保留原值；校验期间你改过的链接不会被动。手动填写的链接不校验。资料栏的「刷新链接」只做这次查询，不调用模型。
 
-**备份与恢复**：系统页「数据导出」旁有「备份」和「恢复」，保存 / 打开对话框由桌面端原生弹出。备份是一个 zip：`paper-field.db`、文库里的 PDF、不含密钥的设置 JSON，以及最后写入的 `manifest.json`（先写 `.partial` 再改名，半截的备份不会冒充完整文件）。恢复分两步：先把 zip 解到 `.restore-staging/`，对照清单核对条目、检查数据库完整性和版本，写好恢复标记后重启；下次启动、打开数据库之前，才把现有的数据库（连同 `-wal`/`-shm`）、PDF 和设置整体移进 `pre-restore-<时间>/` 目录，再换上新文件。中途失败会按标记回滚；回滚不删任何文件，挡路的文件移进 `quarantine-<时间>/`。
+**备份与恢复**：「设置 → 导出与备份」里有「备份」和「恢复」，保存 / 打开对话框由桌面端原生弹出。备份是一个 zip：`paper-field.db`、文库里的 PDF、不含密钥的设置 JSON，以及最后写入的 `manifest.json`（先写 `.partial` 再改名，半截的备份不会冒充完整文件）。恢复分两步：先把 zip 解到 `.restore-staging/`，对照清单核对条目、检查数据库完整性和版本，写好恢复标记后重启；下次启动、打开数据库之前，才把现有的数据库（连同 `-wal`/`-shm`）、PDF 和设置整体移进 `pre-restore-<时间>/` 目录，再换上新文件。中途失败会按标记回滚；回滚不删任何文件，挡路的文件移进 `quarantine-<时间>/`。
 
 导入 PDF 时桌面版把文件复制进应用支持目录的 `library/`，数据库里只记相对路径 `library/<文件名>`（原路径留在 `pdf_original_path`），整个数据目录搬到另一台电脑或从备份恢复后仍能打开 PDF；旧库里指向 `library/` 的绝对路径会在启动时自动改写为相对路径。
 
-## MinerU 解析源 / MinerU providers
+## MinerU 解析服务 / MinerU providers
 
-导入 PDF 后交给 MinerU 解析。系统页「MinerU 解析源」支持三种来源，每源一张卡片，可单独「测试连接」并看到探测结果（成功含延迟 / 失败原因）：
+导入 PDF 后交给 MinerU 解析。「设置」里的「MinerU 解析服务」支持三种来源，每种占一行；「全部测试」一次测完，每行显示自己的结果：
 
 | 来源 | 适用场景 | 关键字段 |
 |---|---|---|
-| 本地 CLI | MinerU 文档库与本应用在同一台电脑 | Socket 路径（默认 `~/.mineru/doclib.sock`） |
-| SSH 远程 | MinerU 部署在另一台电脑（如 iMac）——**即原有 doclib.sock 方案，字段原样保留，旧部署无需改动** | 主机 / 端口 / 用户 / 私钥 / 远程 Socket 路径 / 远程暂存目录 |
-| 官方 API | mineru.net 云端解析，无需本机部署 | Token（在 mineru.net 获取）、模型版本（pipeline / vlm）、语言（中 / 英） |
+| 本机 | MinerU 文档库与本应用在同一台电脑 | Socket 路径（默认 `~/.mineru/doclib.sock`） |
+| 远程电脑 | MinerU 部署在另一台电脑（如 iMac）——**即原有 doclib.sock 方案，字段原样保留，旧部署无需改动** | 主机 / 端口 / 用户 / 私钥 / 远程 Socket 路径 / 远程暂存目录 |
+| MinerU 官网 | mineru.net 云端解析，无需本机部署 | Token（在 mineru.net 获取）、模型版本（pipeline / vlm）、语言（中 / 英） |
 
-Windows notes: local doclib access requires a curl build with `--unix-socket` support (Windows System32 curl provides it); SSH remote requires the optional OpenSSH Client feature. The installer is currently unsigned, so Windows SmartScreen may show a warning before you choose **More info → Run anyway**.
+Windows notes: local doclib access requires a curl build with `--unix-socket` support (Windows System32 curl provides it); 远程电脑 (over SSH) requires the optional OpenSSH Client feature. The installer is currently unsigned, so Windows SmartScreen may show a warning before you choose **More info → Run anyway**.
 
-- **回退顺序**：卡片上方的顺序 chips 可 ↑↓ 调整，调整后立即保存（只保存顺序，表单里其他没保存的修改不受影响）；导入按该顺序取第一个探测通过的源；「当前生效」一行始终显示实际使用的来源，全部失败时逐条列出失败原因。
+- **使用顺序**：可以用 ↑↓ 调整，调整后立即保存（只保存顺序，表单里其他没保存的修改不受影响）；导入按这个顺序用第一个连得上的服务，正在用的那一行标「使用中」。
 - **自动补全**：解析完成后若已配置 AI Key，会自动补全元数据；AI 只填空白字段，从不覆盖你手动改过的内容（`overwrite=false` 语义）。
-- **解析档位 / 页码范围**：档位仅作用于本地与 SSH 的 doclib API，官方 API 用「模型版本」替代；页码范围非 `all` 时，官方 API 随同一次提交带上 `page_ranges`。
+- **解析质量 / 页码范围**：解析质量只对本机和远程电脑有效，MinerU 官网用「模型版本」；页码范围非 `all` 时，官网的请求随同一次提交带上 `page_ranges`。
 
-### 官方 API 限额与错误码
+### MinerU 官网的限额与错误码
 
 单文件 ≤ 200MB、≤ 200 页、单批 ≤ 50 个文件、每账号每日 1000 页最高优先级额度。常见错误码中文对照：
 
@@ -138,14 +138,14 @@ Windows notes: local doclib access requires a curl build with `--unix-socket` su
 | -60018 | 当日 1000 页额度已用尽 |
 | -60012 | 任务不存在（正常情况下仅探测连接时出现） |
 
-**Token 存储位置**：桌面端存进系统钥匙串（macOS Keychain / Windows Credential Manager；Linux 为权限 0600 的 `secrets.json`），`mineru-settings.json` 只留非密钥配置。界面上永不回显（只显示「已保存」），也不会写入 `tauri-plugin-store`。需要删除时用官方 API 卡片上的「清除已保存的 Token…」。
+**Token 存储位置**：桌面端存进系统钥匙串（macOS Keychain / Windows Credential Manager；Linux 为权限 0600 的 `secrets.json`），`mineru-settings.json` 只留非密钥配置。界面上永不回显（只显示「已保存」），也不会写入 `tauri-plugin-store`。需要删除时到「设置 → 密钥」。
 
 ### 解析恢复语义（同源原则）
 
 轮询与恢复**只在同一来源内进行**：doclib 的 short_id 与官方 API 的 batch_id 属于不同命名空间，解析中途换源在客观上只能重新提交。因此：
 
 - 某来源失效（探测失败或轮询报错）时，论文会标记为「解析失败」并提示原因；
-- 跨源切换的唯一入口是论文资料栏的「重新解析」按钮：它会重置该论文的解析状态并按回退顺序重新选择来源提交；
+- 跨源切换的唯一入口是论文资料栏的「重新解析」按钮：它会重置该论文的解析状态并按使用顺序重新选择来源提交；
 - 每篇论文实际使用的来源记录在数据库中（资料栏「解析来源」行），重启后仍可继续轮询。
 
 
@@ -157,19 +157,19 @@ Windows notes: local doclib access requires a curl build with `--unix-socket` su
 - 「按标题查文献库」先保存标题，再按它查作者、发表和年份，查完停在这一篇等你确认。
 - 解析失败的论文可以重试，也可以「直接去读」：之后不再催，仍列在「没有解析」里。
 
-## 作业面板 / Jobs panel
+## 任务面板 / Jobs panel
 
-底部状态条的「作业运行中 / 作业等待 / 队列空闲」一格可以点击（或按 ⌘J），从状态条上拉出作业面板；入库页左下「正在处理」里点论文名也能打开并定位到那条作业（窄屏的入口在入库页标题旁）。面板是非模态浮层，打开时仍可继续阅读，Esc 或再按一次 ⌘J 收起。
+点底部状态条的「任务」（或按 ⌘J）打开任务面板；入库页左下「正在处理」里点论文名也能打开并定位到那个任务（窄屏的入口在入库页标题旁）。面板是非模态浮层，打开时仍可继续阅读，Esc 或再按一次 ⌘J 收起。
 
 | 区块 | 展示什么 |
 |---|---|
-| 计数带 | 运行中 / 排队（含批次里尚未开始的论文）/ 本次启动以来完成与失败的作业数 |
 | 批次卡 | 一次导入、重试或自动补全提交的整批论文：一篇一格的逐篇色块（完成 / 失败 / 取消 / 处理中 / 排队，超过 48 篇改为连续分段条）、成功失败小结、已用时间，以及按已完成各篇平均耗时估算的剩余时间。连续失败熔断后显示为「已暂停」并给出指引；进行中的 MinerU 批次可「停止本批」（二次确认） |
-| 进行中 | 每个作业一张卡：阶段刻度（MinerU：提交 → 解析 → 取回全文；AI：排队 → 请求模型 → 写入结果）、实际解析源或首选 AI 提供商、官方 API 回报的「已解析 n / 总页数」进度条、总用时与本阶段用时，可取消；标题可点，直接跳到该论文 |
+| 进行中 | 每个任务：阶段刻度（MinerU：提交 → 解析 → 取回全文；AI：排队 → 请求模型 → 写入结果）、使用的解析服务或 AI 服务、MinerU 官网回报的「已解析 n / 总页数」进度条、总用时与本阶段用时，可取消；标题可点，直接跳到该论文 |
 | 排队 | 当前批次与后续批次中尚未开始的论文，「下一篇」置顶；MinerU 排队论文可单独移出队列（轮到时跳过，不提交解析） |
-| 最近结束 | 最近 12 个已结束作业的结果、失败原因、用时与结束时刻；某篇最近一次解析失败或被取消时可直接「重新解析」 |
+| 最近结束 | 最近 12 个已结束任务的结果、失败原因、用时与结束时刻；某篇最近一次解析失败或被取消时可直接「重新解析」 |
+| 最近 7 天的批次 | 默认收起，展开看每一批的结果 |
 
-数据来源：作业状态以 `llm_jobs` 表为准；阶段、批次与页进度是运行时实况（`src/lib/activity.ts`，只存内存，重启即清空——与启动时把残留作业清扫为「应用上次退出」的语义一致）。
+数据来源：作业状态以 `llm_jobs` 表为准；阶段、批次与页进度是运行时实况（`src/lib/activity.ts`，只存内存，重启即清空——与启动时把没跑完的作业标成失败的做法一致）。
 
 ## 从源码安装 / Install from source
 
@@ -308,8 +308,8 @@ xattr -dr com.apple.quarantine "/Applications/Paper Field.app"
 | ⌘N / Ctrl+N | 添加论文（选 PDF / 选文件夹 / 手动添加） |
 | ⌘R / Ctrl+R | 标记已读 |
 | ⌘K / Ctrl+K | 聚焦论文列表上方的搜索框；在设置页、专注模式或窄屏下会先把列表栏亮出来再聚焦 |
-| ⌘J / Ctrl+J | 打开 / 收起作业面板 |
-| Esc | Close dialog / 关闭抽屉 / 收起作业面板 |
+| ⌘J / Ctrl+J | 打开 / 收起任务面板 |
+| Esc | Close dialog / 关闭抽屉 / 收起任务面板 |
 
 ## Security notes
 

@@ -68,12 +68,12 @@ describe("buildDiagnosticsReport", () => {
     expect(text).toContain("- 生成时间：2026-10-27 08:00:00");
   });
 
-  it("设置摘要只含状态不含密钥：提供商/解析源/文献库逐项列出", () => {
+  it("设置摘要只含状态不含密钥：AI 服务/解析服务/文献库逐项列出", () => {
     const text = report();
     expect(text).toContain("- DeepSeek：已启用，https://api.deepseek.com/v1，模型 deepseek-chat，Key 已保存");
     expect(text).toContain("- 自定义服务：已停用，（未填地址），模型 （未填），未配置 Key");
-    expect(text).toContain(`- 回退顺序：${DEFAULT_MINERU.order.join(" → ")}`);
-    expect(text).toContain("- 官方 API：Token 已保存（");
+    expect(text).toContain(`- 使用顺序：${DEFAULT_MINERU.order.join(" → ")}`);
+    expect(text).toContain("- MinerU 官网：Token 已保存（");
     expect(text).toContain("- 联系邮箱：已配置");
     expect(text).toContain("- OpenAlex Key：已保存");
     expect(text).toContain("- Semantic Scholar Key：未配置");

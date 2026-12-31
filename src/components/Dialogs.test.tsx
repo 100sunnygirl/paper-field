@@ -107,7 +107,7 @@ describe("DeleteCheckedPapersDialog · 批量删除确认", () => {
     act(() => useField.getState().openDialog("delete-checked"));
     render(<DeleteCheckedPapersDialog />);
     expect(screen.getByText("删除选中的论文？")).toBeInTheDocument();
-    expect(screen.getByText(/将删除选中的/)).toBeInTheDocument();
+    expect(screen.getByText(/会删除选中的/)).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
@@ -142,10 +142,10 @@ describe("PaperDialog · 来源选择", () => {
     expect(screen.queryByRole("button", { name: /选择 PDF/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /选择文件夹/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "添加论文" })).toBeInTheDocument();
-    const browserNote = screen.getByText(/浏览器预览不能读取本机 PDF/);
+    const browserNote = screen.getByText(/导入本机 PDF 请用桌面版/);
     const title = screen.getByLabelText("标题（必填）");
     expect(browserNote.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^导入/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^导入 \d/ })).toBeNull();
     expect(screen.getByRole("button", { name: "创建论文" })).toHaveClass("ef-btn-primary");
   });
 
@@ -190,7 +190,7 @@ describe("PaperDialog · 单篇导入", () => {
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByText("a.pdf")).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: /^导入/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^导入 \d/ })).toBeNull();
   });
 
   it("对话框由 Rust 侧弹出（多选）；取消时列表不变、不报错", async () => {
@@ -214,7 +214,7 @@ describe("PaperDialog · 导入目标领域常驻可见", () => {
     });
   });
 
-  it("顶部常驻「将导入到：领域名」，确认按钮写明目标领域并按其导入", async () => {
+  it("顶部常驻「导入到：领域名」，确认按钮写明目标领域并按其导入", async () => {
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/a.pdf"]);
     const importPdfs = vi.fn(
       async (
@@ -250,8 +250,8 @@ describe("PaperDialog · 导入目标领域常驻可见", () => {
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    fireEvent.click(within(screen.getByRole("listbox", { name: "选择导入目标领域" })).getByRole("option", { name: /指令对齐/ }));
+    fireEvent.click(screen.getByRole("button", { name: /导入到/ }));
+    fireEvent.click(within(screen.getByRole("listbox", { name: "选择领域" })).getByRole("option", { name: /指令对齐/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「指令对齐」" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "导入 1 篇到「指令对齐」" }));
     await waitFor(() => expect(importPdfs).toHaveBeenCalledTimes(1));
@@ -286,7 +286,7 @@ describe("PaperDialog · 文件夹批量导入", () => {
     expect(screen.queryByText("x.pdf")).toBeNull();
     await act(async () => resolveFolder(["/papers/folder/x.pdf", "/papers/folder/y.pdf"]));
     expect(screen.queryByText("x.pdf")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^导入/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^导入 \d/ })).toBeNull();
 
     await act(async () => resolveKnown(["/papers/folder/x.pdf"]));
     const duplicate = await screen.findByText("x.pdf");
@@ -367,7 +367,7 @@ describe("PaperDialog · 扫描结果挑选排除", () => {
     expect(screen.getByLabelText("a.pdf")).not.toBeChecked();
     expect(screen.getByLabelText("b.pdf")).not.toBeChecked();
     expect(screen.getByText(/已勾选 0 \/ 2/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^导入/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^导入 \d/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "全选" }));
     expect(screen.getByLabelText("a.pdf")).toBeChecked();
@@ -478,7 +478,7 @@ describe("PaperDialog · 导入执行与进度", () => {
     fireEvent.click(screen.getByRole("button", { name: "导入 2" }));
 
     expect(await screen.findByText(/正在导入 1\/2 · a\.pdf/)).toBeInTheDocument();
-    expect(screen.getByText("正在估算剩余时间")).toBeInTheDocument();
+    expect(screen.getByText("正在估算")).toBeInTheDocument();
     expect(await screen.findByText(/已用 \d+ 秒 · 预计剩余 \d+ 秒/, undefined, { timeout: 2500 })).toBeInTheDocument();
 
     release();
@@ -509,7 +509,7 @@ describe("PaperDialog · 导入执行与进度", () => {
     // 默认未配置 MinerU：入库成功但提示未解析指引（R1 无源指引）。
     expect(flash?.tone).toBe("warn");
     expect(flash?.text).toContain("已导入 1 篇，跳过 1 篇已在库中");
-    expect(flash?.text).toContain("当前没有可用的 MinerU 解析源");
+    expect(flash?.text).toContain("没有可用的解析服务");
   });
 
   it("导入失败显示错误信息（如领域缺失）", async () => {
@@ -519,7 +519,7 @@ describe("PaperDialog · 导入执行与进度", () => {
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 2" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "导入 2" }));
-    await waitFor(() => expect(screen.getByText(/先选择一个领域/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/先选(择)?一个领域/)).toBeInTheDocument());
   });
 });
 
@@ -533,7 +533,7 @@ describe("PaperDialog · 手动添加表单校验", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "创建论文" }));
     expect(
-      await screen.findByText("标题必填。"),
+      await screen.findByText("先填标题。"),
     ).toBeInTheDocument();
     expect(createManualPaper).not.toHaveBeenCalled();
     expect(screen.getByLabelText("标题（必填）")).toHaveAttribute("aria-invalid", "true");
@@ -546,8 +546,10 @@ describe("PaperDialog · 手动添加表单校验", () => {
     useField.setState({ createManualPaper });
     render(<PaperDialog />);
 
+    // 没认出编号之前不显示这两个字段。
+    expect(screen.queryByLabelText("arXiv ID")).toBeNull();
+    fireEvent.change(screen.getByLabelText("粘贴链接或编号"), { target: { value: "1706.03762" } });
     fireEvent.change(screen.getByLabelText("标题（必填）"), { target: { value: "Attention Is All You Need" } });
-    fireEvent.change(screen.getByLabelText("arXiv ID"), { target: { value: "1706.03762" } });
     fireEvent.change(screen.getByLabelText("DOI"), { target: { value: "10.5555/x" } });
     fireEvent.click(screen.getByRole("button", { name: "创建论文" }));
 
@@ -558,7 +560,7 @@ describe("PaperDialog · 手动添加表单校验", () => {
       doi: "10.5555/x",
       pdfPath: undefined,
     });
-    expect(screen.queryByText(/标题必填/)).toBeNull();
+    expect(screen.queryByText(/先填标题/)).toBeNull();
   });
 });
 
@@ -572,7 +574,7 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
 
   it("粘贴 arXiv 链接自动识别并填入 arXiv 字段", () => {
     render(<PaperDialog />);
-    fireEvent.change(screen.getByLabelText("链接 / 标识符 / BibTeX"), {
+    fireEvent.change(screen.getByLabelText("粘贴链接或编号"), {
       target: { value: "https://arxiv.org/abs/1706.03762v2" },
     });
     expect(screen.getByText(/已识别：arXiv 1706\.03762/)).toBeInTheDocument();
@@ -581,7 +583,7 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
 
   it("粘贴 BibTeX 自动拆出标题填入标题字段", () => {
     render(<PaperDialog />);
-    fireEvent.change(screen.getByLabelText("链接 / 标识符 / BibTeX"), { target: { value: BIB } });
+    fireEvent.change(screen.getByLabelText("粘贴链接或编号"), { target: { value: BIB } });
     expect(screen.getByText(/已识别：BibTeX「Attention Is All You Need」/)).toBeInTheDocument();
     expect(screen.getByLabelText("标题（必填）")).toHaveValue("Attention Is All You Need");
   });
@@ -589,7 +591,7 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
   it("已手填的字段不被粘贴覆盖", () => {
     render(<PaperDialog />);
     fireEvent.change(screen.getByLabelText("标题（必填）"), { target: { value: "我的暂定标题" } });
-    fireEvent.change(screen.getByLabelText("链接 / 标识符 / BibTeX"), { target: { value: BIB } });
+    fireEvent.change(screen.getByLabelText("粘贴链接或编号"), { target: { value: BIB } });
     expect(screen.getByLabelText("标题（必填）")).toHaveValue("我的暂定标题");
   });
 
@@ -617,7 +619,7 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
       openalexLimitUsd: null,
     });
     render(<PaperDialog />);
-    const pasteBox = screen.getByLabelText("链接 / 标识符 / BibTeX");
+    const pasteBox = screen.getByLabelText("粘贴链接或编号");
     fireEvent.change(pasteBox, { target: { value: "https://doi.org/10.5555/3294771.3295384" } });
     fireEvent.blur(pasteBox);
     expect(await screen.findByText("已找到：Attention Is All You Need（2017）")).toBeInTheDocument();
@@ -628,9 +630,9 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
     );
   });
 
-  it("查不到时给诚实的后续说明，不填假著录", async () => {
+  it("查不到时给诚实的后续说明，不填假论文信息", async () => {
     render(<PaperDialog />);
-    const pasteBox = screen.getByLabelText("链接 / 标识符 / BibTeX");
+    const pasteBox = screen.getByLabelText("粘贴链接或编号");
     fireEvent.change(pasteBox, { target: { value: "1706.03762" } });
     fireEvent.blur(pasteBox);
     expect(await screen.findByText("文献库没有查到")).toBeInTheDocument();
@@ -641,7 +643,7 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
     const empty = { meta: null, notices: [], openalexRemainingUsd: null, openalexLimitUsd: null };
     vi.mocked(lookupPaper).mockResolvedValueOnce({ ...empty, error: "有文献库没有连上" });
     render(<PaperDialog />);
-    const pasteBox = screen.getByLabelText("链接 / 标识符 / BibTeX");
+    const pasteBox = screen.getByLabelText("粘贴链接或编号");
     fireEvent.change(pasteBox, { target: { value: "1706.03762" } });
     fireEvent.blur(pasteBox);
     expect(await screen.findByText("文献库查询失败：有文献库没有连上")).toBeInTheDocument();
@@ -653,10 +655,10 @@ describe("PaperDialog · 手动添加粘贴识别", () => {
 
   it("没识别出标识符时提示可直接手填", () => {
     render(<PaperDialog />);
-    fireEvent.change(screen.getByLabelText("链接 / 标识符 / BibTeX"), {
+    fireEvent.change(screen.getByLabelText("粘贴链接或编号"), {
       target: { value: "随手敲的一句话" },
     });
-    expect(screen.getByText(/未识别出 arXiv \/ DOI \/ BibTeX/)).toBeInTheDocument();
+    expect(screen.getByText("没认出编号")).toBeInTheDocument();
   });
 });
 
@@ -755,8 +757,8 @@ describe("PaperDialog · 逐文件/按文件夹指定目标领域", () => {
     await waitFor(() => expect(screen.getByLabelText("目标领域：b.pdf")).toBeEnabled());
 
     fireEvent.change(screen.getByLabelText("目标领域：b.pdf"), { target: { value: "d-2" } });
-    fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    fireEvent.click(within(screen.getByRole("listbox", { name: "选择导入目标领域" })).getByRole("option", { name: /具身智能/ }));
+    fireEvent.click(screen.getByRole("button", { name: /导入到/ }));
+    fireEvent.click(within(screen.getByRole("listbox", { name: "选择领域" })).getByRole("option", { name: /具身智能/ }));
     // a 没单独改过：跟随新目标 d-3；b 单独指派过：保留 d-2
     expect(screen.getByLabelText("目标领域：a.pdf")).toHaveValue("d-3");
     expect(screen.getByLabelText("目标领域：b.pdf")).toHaveValue("d-2");
@@ -786,24 +788,24 @@ describe("PaperDialog · 重复候选（arXiv/标题跨领域比对）", () => {
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() =>
-      expect(screen.getByText(/疑似已有 · Attention Is All You Need（指令对齐）· arXiv 1706\.03762 相同/)).toBeInTheDocument(),
+      expect(screen.getByText(/可能重复 · Attention Is All You Need（指令对齐）· arXiv 1706\.03762 相同/)).toBeInTheDocument(),
     );
     // 默认仍按导入处理（保留分支）；由用户决定补充、排除或保留。
     expect(screen.getByRole("button", { name: "导入 1" })).toBeInTheDocument();
   });
 
-  it("「补充到已有条目」调用 store 动作，行转为已补充且不再计入导入数", async () => {
+  it("「加到这篇」调用 store 动作，行转为已补充且不再计入导入数", async () => {
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/1706.03762v2 my copy.pdf"]);
     const attachPdfToPaper = vi.fn(async () => undefined);
     useField.setState({ attachPdfToPaper });
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "补充到已有条目" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "加到这篇" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("button", { name: "补充到已有条目" }));
+    fireEvent.click(screen.getByRole("button", { name: "加到这篇" }));
     await waitFor(() => expect(attachPdfToPaper).toHaveBeenCalledWith("p-1", "/papers/1706.03762v2 my copy.pdf"));
-    expect(await screen.findByText(/已补充到「Attention Is All You Need」/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^导入/ })).toBeNull();
+    expect(await screen.findByText(/已加到「Attention Is All You Need」/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^导入 \d/ })).toBeNull();
   });
 
   it("补充失败时行不转为已补充，错误就地显示", async () => {
@@ -814,9 +816,9 @@ describe("PaperDialog · 重复候选（arXiv/标题跨领域比对）", () => {
     useField.setState({ attachPdfToPaper });
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "补充到已有条目" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "加到这篇" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("button", { name: "补充到已有条目" }));
+    fireEvent.click(screen.getByRole("button", { name: "加到这篇" }));
     await waitFor(() => expect(screen.getByText(/这个 PDF 已在库中/)).toBeInTheDocument());
     expect(screen.queryByText(/已补充到/)).toBeNull();
     expect(screen.getByRole("button", { name: "导入 1" })).toBeInTheDocument();
@@ -879,47 +881,47 @@ describe("PaperDialog · 导入模式选项", () => {
     });
   });
 
-  it("三个模式选项，默认选中「解析后补全」并显示本批解析源", async () => {
+  it("三个模式选项，默认选中「解析并补全信息」", async () => {
     useField.setState({ effectiveProvider: "local" });
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/a.pdf"]);
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
     expect(screen.getByRole("radiogroup", { name: "导入模式" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "解析后补全" })).toBeChecked();
-    expect(screen.getByText(/本批解析源：本地 CLI/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^解析并补全信息/ })).toBeChecked();
+    expect(screen.queryByText(/解析服务现在连不上|还没有启用解析服务/)).toBeNull();
   });
 
-  it("选择「只入库」后导入不提交解析（flash 说明）", async () => {
+  it("选择「只保存 PDF」后导入不提交解析（flash 说明）", async () => {
     vi.mocked(repo.importLocalPdfs).mockResolvedValue({ created: [paperOf("/papers/a.pdf")], skipped: [] });
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/a.pdf"]);
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
 
-    fireEvent.click(screen.getByRole("radio", { name: "只入库" }));
+    fireEvent.click(screen.getByRole("radio", { name: /^只保存 PDF/ }));
     fireEvent.click(screen.getByRole("button", { name: "导入 1 篇到「多模态」" }));
-    await waitFor(() => expect(useField.getState().flash?.text).toContain("未提交解析"));
+    await waitFor(() => expect(useField.getState().flash?.text).toContain("没有解析"));
     expect(useField.getState().flash?.tone).toBe("ok");
   });
 
-  it("模式记住上次选择：localStorage 为 library 时重开仍是「只入库」", async () => {
+  it("模式记住上次选择：localStorage 为 library 时重开仍是「只保存 PDF」", async () => {
     localStorage.setItem("paper-field.import-mode", "library");
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/a.pdf"]);
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: /导入 1 篇到/ })).toBeEnabled());
-    expect(screen.getByRole("radio", { name: "只入库" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "解析后补全" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /^只保存 PDF/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^解析并补全信息/ })).not.toBeChecked();
   });
 
-  it("未配置解析源时提示可先「只入库」", async () => {
+  it("未设置解析服务时给出提示", async () => {
     useField.setState({ effectiveProvider: null, mineru: { ...useField.getState().mineru, configured: false } });
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/a.pdf"]);
     render(<PaperDialog />);
     fireEvent.click(screen.getByRole("button", { name: /选择 PDF/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 篇到「多模态」" })).toBeEnabled());
-    expect(screen.getByText(/尚未配置解析源/)).toBeInTheDocument();
+    expect(screen.getByText(/还没有启用解析服务/)).toBeInTheDocument();
   });
 });
 
@@ -990,7 +992,7 @@ describe("DomainPickerDialog · 移动的去向选择", () => {
     localStorage.removeItem("paper-field.move-follow");
   });
 
-  it("普通「切换研究领域」模式不显示去向选择", async () => {
+  it("普通「切换领域」模式不显示去向选择", async () => {
     localStorage.removeItem("paper-field.move-follow");
     useField.setState({
       dialog: "pick-domain",
@@ -1048,7 +1050,7 @@ describe("DomainPickerDialog · 搜索、最近置顶与键盘选择", () => {
     expect(selectDomain).toHaveBeenCalledWith("d-3");
   });
 
-  it("输入关键词过滤：按名称或短码匹配，无匹配时提示且 Enter 不动作", () => {
+  it("输入关键词过滤：按名称或简称匹配，无匹配时提示且 Enter 不动作", () => {
     const selectDomain = vi.fn(async () => undefined);
     useField.setState({ selectDomain });
     openPicker();
@@ -1064,7 +1066,7 @@ describe("DomainPickerDialog · 搜索、最近置顶与键盘选择", () => {
     expect(document.querySelector(".ef-domain-option")?.textContent).toContain("强化学习");
 
     fireEvent.change(input, { target: { value: "不存在的领域" } });
-    expect(screen.getByText("没有匹配的领域。")).toBeInTheDocument();
+    expect(screen.getByText("没有匹配的领域")).toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(selectDomain).not.toHaveBeenCalled();
   });
@@ -1147,7 +1149,7 @@ describe("DomainPickerDialog · 移动模式就地新建领域并移入", () => 
     fireEvent.click(screen.getByRole("button", { name: "新建领域并移入" }));
     const input = screen.getByLabelText("新领域名称");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.getByText("请先输入新领域的名称。")).toBeInTheDocument();
+    expect(screen.getByText("先填领域名称。")).toBeInTheDocument();
     expect(createDomainAndMove).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "世界模型" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -1159,7 +1161,7 @@ describe("DomainPickerDialog · 移动模式就地新建领域并移入", () => 
     openMoving(createDomainAndMove);
     const filter = screen.getByLabelText("搜索领域");
     fireEvent.change(filter, { target: { value: "具身智能" } });
-    expect(screen.getByText("没有匹配的领域。")).toBeInTheDocument();
+    expect(screen.getByText("没有匹配的领域")).toBeInTheDocument();
     fireEvent.keyDown(filter, { key: "Enter" });
     const input = screen.getByLabelText("新领域名称");
     expect(input).toHaveValue("具身智能");
@@ -1169,13 +1171,13 @@ describe("DomainPickerDialog · 移动模式就地新建领域并移入", () => 
 
   it("创建失败时显示错误信息，输入与展开状态保留", async () => {
     const createDomainAndMove = vi.fn(async () => {
-      throw new Error("领域名称必填");
+      throw new Error("先填领域名称");
     });
     openMoving(createDomainAndMove);
     fireEvent.click(screen.getByRole("button", { name: "新建领域并移入" }));
     fireEvent.change(screen.getByLabelText("新领域名称"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "创建并移入" }));
-    expect(await screen.findByText("领域名称必填")).toBeInTheDocument();
+    expect(await screen.findByText("先填领域名称")).toBeInTheDocument();
     expect(screen.getByLabelText("新领域名称")).toHaveValue("x");
   });
 });
@@ -1197,13 +1199,13 @@ describe("TagCheckedPapersDialog · 批量标签", () => {
 
   it("显示作用篇数与已有标签（含覆盖篇数）；空输入提交给中文提示", async () => {
     openTagDialog();
-    expect(screen.getByText("批量修改标签")).toBeInTheDocument();
+    expect(screen.getByText("修改标签")).toBeInTheDocument();
     expect(await screen.findByText("benchmark")).toBeInTheDocument();
     expect(screen.getByText("综述")).toBeInTheDocument();
     expect(screen.getByText("已有标签")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "添加标签" }));
-    expect(screen.getByText("请先输入要添加的标签（逗号分隔，可一次多个）。")).toBeInTheDocument();
+    expect(screen.getByText("先写标签，多个用逗号隔开。")).toBeInTheDocument();
   });
 
   it("逗号/中文逗号分隔解析后统一添加；Enter 也可提交", async () => {
@@ -1231,7 +1233,7 @@ describe("TagCheckedPapersDialog · 批量标签", () => {
     useField.setState({ checkedPaperIds: [] });
     act(() => useField.getState().openDialog("tag-checked"));
     render(<TagCheckedPapersDialog />);
-    expect(screen.queryByText("批量修改标签")).toBeNull();
+    expect(screen.queryByText("修改标签")).toBeNull();
   });
 });
 
@@ -1250,7 +1252,7 @@ describe("DomainPickerDialog · 批量移动（move-checked）", () => {
     });
     act(() => useField.getState().openDialog("move-checked"));
     render(<DomainPickerDialog />);
-    expect(screen.getByText("移动选中论文到领域")).toBeInTheDocument();
+    expect(screen.getByText("移动到领域")).toBeInTheDocument();
     expect(screen.getByText("已选 2 篇")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /指令对齐/ }));
     expect(moveCheckedPapers).toHaveBeenCalledTimes(1);
@@ -1343,14 +1345,14 @@ describe("DomainDialog · 关键问题字段", () => {
     const createDomain = vi.fn(async () => undefined);
     useField.setState({ dialog: "domain", createDomain });
     render(<DomainDialog />);
-    fireEvent.change(screen.getByLabelText(/名称 \/ 中文（必填）/), { target: { value: "世界模型" } });
+    fireEvent.change(screen.getByLabelText("名称（必填）"), { target: { value: "世界模型" } });
     fireEvent.change(screen.getByLabelText("关键问题"), { target: { value: "Q" } });
     fireEvent.click(screen.getByRole("button", { name: "创建领域" }));
     expect(createDomain).toHaveBeenCalledWith(expect.objectContaining({ keyQuestion: "Q" }));
   });
 });
 
-describe("DomainDialog · 领域强调色", () => {
+describe("DomainDialog · 领域颜色", () => {
   it("编辑模式显示色票，选择后随 updateDomain 提交 accent", () => {
     const updateDomain = vi.fn(async () => undefined);
     useField.setState({
@@ -1362,14 +1364,14 @@ describe("DomainDialog · 领域强调色", () => {
       updateDomain,
     });
     render(<DomainDialog />);
-    const group = screen.getByRole("radiogroup", { name: "领域强调色" });
+    const group = screen.getByRole("radiogroup", { name: "领域颜色" });
     expect(within(group).getByRole("radio", { name: "默认" })).toBeChecked();
     fireEvent.click(within(group).getByRole("radio", { name: "黛蓝" }));
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
     expect(updateDomain).toHaveBeenCalledWith(expect.objectContaining({ accent: "indigo" }));
   });
 
-  it("已有强调色的领域回显选中色票；改回默认提交 null", () => {
+  it("已有颜色的领域回显选中色票；改回默认提交 null", () => {
     const updateDomain = vi.fn(async () => undefined);
     useField.setState({
       dialog: "edit-domain",
@@ -1380,7 +1382,7 @@ describe("DomainDialog · 领域强调色", () => {
       updateDomain,
     });
     render(<DomainDialog />);
-    const group = screen.getByRole("radiogroup", { name: "领域强调色" });
+    const group = screen.getByRole("radiogroup", { name: "领域颜色" });
     expect(within(group).getByRole("radio", { name: "苔绿" })).toBeChecked();
     fireEvent.click(within(group).getByRole("radio", { name: "默认" }));
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -1388,13 +1390,13 @@ describe("DomainDialog · 领域强调色", () => {
   });
 });
 
-describe("DomainPickerDialog · 领域行显示论文数、已读进度与最近阅读", () => {
+describe("DomainPickerDialog · 领域行显示论文数", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(repo.domainCensus).mockReset();
   });
 
-  it("每行右侧显示总数、已读、在读与上次阅读日期", async () => {
+  it("每行右侧显示论文数", async () => {
     vi.mocked(repo.domainCensus).mockResolvedValue([
       { domainId: "d-1", total: 12, unread: 8, reading: 2, read: 2, lastReadAt: "2024-10-05T00:00:00.000Z", lastActivityAt: null, weekCount: 0 },
       { domainId: "d-2", total: 5, unread: 5, reading: 0, read: 0, lastReadAt: null, lastActivityAt: null, weekCount: 0 },
@@ -1402,18 +1404,18 @@ describe("DomainPickerDialog · 领域行显示论文数、已读进度与最近
     useField.setState({ dialog: "pick-domain", domains: PICKER_DOMAINS, selectedDomainId: "d-1" });
     render(<DomainPickerDialog />);
     const row1 = document.querySelector('.ef-domain-option[data-index="0"]')!;
-    expect(await within(row1 as HTMLElement).findByText(/12 篇 · 已读 2 · 在读 2 · 上次阅读 2024\.10\.05/)).toBeInTheDocument();
+    expect(await within(row1 as HTMLElement).findByText("12 篇")).toBeInTheDocument();
     const row2 = document.querySelector('.ef-domain-option[data-index="1"]')!;
-    expect(await within(row2 as HTMLElement).findByText(/5 篇 · 已读 0/)).toBeInTheDocument();
+    expect(await within(row2 as HTMLElement).findByText("5 篇")).toBeInTheDocument();
   });
 
-  it("聚合读取失败时行内降级：只显示短码不显示统计", async () => {
+  it("聚合读取失败时行内降级：不显示统计", async () => {
     vi.mocked(repo.domainCensus).mockRejectedValue(new Error("no engine"));
     useField.setState({ dialog: "pick-domain", domains: PICKER_DOMAINS, selectedDomainId: "d-1" });
     render(<DomainPickerDialog />);
     await waitFor(() => expect(repo.domainCensus).toHaveBeenCalled());
     expect(document.querySelector(".ef-domain-option-stats")).toBeNull();
-    expect(screen.getAllByText(/MM-01/).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".ef-domain-option").length).toBeGreaterThan(0);
   });
 });
 
@@ -1454,16 +1456,16 @@ describe("DomainDialog · 删除确认升级（数量清单 / 先导出 / 合并
     useField.setState({ exportPapers });
     openEditDomain();
     fireEvent.click(screen.getByRole("button", { name: "删除领域…" }));
-    const exportBtn = await screen.findByRole("button", { name: "先导出为 Markdown 再删除" });
+    const exportBtn = await screen.findByRole("button", { name: "先导出再删除" });
     // 数量清单是异步的。按钮在统计回来之前是禁用的，点下去不会调用导出。
     await waitFor(() => expect(exportBtn).toBeEnabled());
     const copy = document.querySelector(".ef-domain-delete-review")?.textContent ?? "";
-    expect(copy).toContain("回收站，30 天内");
+    expect(copy).toContain("30 天内可以在");
     expect(copy).toContain("你原来的 PDF 文件不受影响");
     fireEvent.click(exportBtn);
     expect(exportPapers).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "保留论文，合并到其他领域…" }));
+    fireEvent.click(screen.getByRole("button", { name: "改为合并到其他领域…" }));
     expect(useField.getState().dialog).toBe("merge-domain");
   });
 
@@ -1471,7 +1473,7 @@ describe("DomainDialog · 删除确认升级（数量清单 / 先导出 / 合并
     vi.mocked(repo.domainDeletionStats).mockResolvedValue({ papers: 0, notes: 0, read: 0 });
     openEditDomain();
     fireEvent.click(screen.getByRole("button", { name: "删除领域…" }));
-    expect(await screen.findByRole("button", { name: "先导出为 Markdown 再删除" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "先导出再删除" })).toBeDisabled();
   });
 });
 
@@ -1481,7 +1483,7 @@ describe("DomainDialog · 新建领域示例模板", () => {
     const { unmount } = render(<DomainDialog />);
     expect(screen.getByRole("group", { name: "示例模板" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "在研项目" }));
-    expect(screen.getByLabelText(/名称 \/ 中文（必填）/)).toHaveValue("在研项目");
+    expect(screen.getByLabelText("名称（必填）")).toHaveValue("在研项目");
     expect(screen.getByLabelText("简介")).toHaveValue("一个具体项目/系统用到的论文与参考资料。");
     unmount();
 
@@ -1500,7 +1502,7 @@ describe("DomainDialog · 新建领域示例模板", () => {
     useField.setState({ dialog: "domain", createDomain: vi.fn(async () => undefined) });
     render(<DomainDialog />);
     fireEvent.click(screen.getByRole("button", { name: "研究方向" }));
-    fireEvent.change(screen.getByLabelText(/名称 \/ 中文（必填）/), { target: { value: "世界模型" } });
+    fireEvent.change(screen.getByLabelText("名称（必填）"), { target: { value: "世界模型" } });
     fireEvent.click(screen.getByRole("button", { name: "创建领域" }));
     expect(useField.getState().createDomain).toHaveBeenCalledWith(
       expect.objectContaining({ name: "世界模型", summary: "围绕一个长期研究方向收集论文（如：多模态对齐）。" }),
@@ -1518,7 +1520,7 @@ describe("ImportPreflight · 导入清单的提交前预检", () => {
     await waitFor(() => expect(screen.getByText("one.pdf")).toBeInTheDocument());
   }
 
-  it("官方 API 启用且页码范围超 200 页：预检标红并建议缩页 / 换源", async () => {
+  it("MinerU 官网 启用且页码范围超 200 页：预检标红并建议缩页 / 换源", async () => {
     useField.setState({
       mineru: {
         ...useField.getState().mineru,
@@ -1527,26 +1529,21 @@ describe("ImportPreflight · 导入清单的提交前预检", () => {
       },
     });
     await pickTwo();
-    const preflight = screen.getByLabelText("提交前预检");
-    expect(within(preflight).getByText(/共 250 页/)).toBeInTheDocument();
-    expect(within(preflight).getByText(/超过官方 API 单文件 200 页上限/)).toBeInTheDocument();
-    expect(within(preflight).getByText(/缩小页码范围/)).toBeInTheDocument();
+    expect(screen.getByText(/选了 250 页，MinerU 官网每个文件最多 200 页/)).toBeInTheDocument();
+    expect(screen.getByText(/缩小页码范围/)).toBeInTheDocument();
   });
 
-  it("官方 API 启用 + 页码范围 all：显示限额与预计篇数，不给猜测页数", async () => {
+  it("MinerU 官网 启用 + 页码范围 all：没有要提醒的就不显示", async () => {
     useField.setState({
       mineru: { ...useField.getState().mineru, api: { ...useField.getState().mineru.api, hasToken: true } },
     });
     await pickTwo();
-    const preflight = screen.getByLabelText("提交前预检");
-    expect(within(preflight).getByText(/本批 2 篇/)).toBeInTheDocument();
-    expect(within(preflight).getByText(/单文件 ≤200MB \/ ≤200 页/)).toBeInTheDocument();
-    expect(within(preflight).getByText(/实际页数在提交时由桌面端核验/)).toBeInTheDocument();
+    expect(document.querySelector(".ef-import-preflight")).toBeNull();
   });
 
-  it("只用本地 / SSH（未存官方 Token）：不渲染预检区", async () => {
+  it("只用本地 / SSH（未存官方 Token）：不提醒", async () => {
     await pickTwo();
-    expect(screen.queryByLabelText("提交前预检")).toBeNull();
+    expect(document.querySelector(".ef-import-preflight")).toBeNull();
   });
 });
 
@@ -1563,7 +1560,7 @@ describe("ConfirmReparseDialog · 重新解析已有全文的确认", () => {
     } as unknown as PaperDetail;
   }
 
-  it("说明重新提交语义、将用哪个源与旧版概览；确认走 submitMineruRetry，取消关闭", async () => {
+  it("说明会替换现在的全文；确认走 submitMineruRetry，取消关闭", async () => {
     const submitMineruRetry = vi.fn(async () => undefined);
     const closeDialog = vi.fn();
     useField.setState({
@@ -1575,16 +1572,12 @@ describe("ConfirmReparseDialog · 重新解析已有全文的确认", () => {
       closeDialog,
     });
     render(<ConfirmReparseDialog />);
-    const semantics = screen.getByText(/本轮解析进度会作废/);
-    expect(semantics.textContent).toContain("重新提交");
-    expect(semantics.textContent).toContain("本地 CLI");
-    const summary = screen.getByText(/当前全文约/);
-    expect(summary.textContent).toContain("2 个小节");
-    expect(summary.textContent).toContain("官方 API");
-    expect(screen.getByText(/当日页数额度/)).toBeInTheDocument();
+    expect(screen.getByText("解析成功后会替换现在的全文。")).toBeInTheDocument();
+    // 只启用了一个（或没有）解析服务时不用选。
+    expect(screen.queryByLabelText("解析服务")).toBeNull();
     expect(screen.getByRole("button", { name: "先导出全文" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "确认重新解析" }));
+    fireEvent.click(screen.getByRole("button", { name: "重新解析" }));
     await waitFor(() => expect(submitMineruRetry).toHaveBeenCalledWith("p1", { provider: undefined }));
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(closeDialog).toHaveBeenCalled();
@@ -1607,43 +1600,32 @@ describe("ConfirmReparseDialog · 重新解析已有全文的确认", () => {
       },
     });
     render(<ConfirmReparseDialog />);
-    fireEvent.change(screen.getByLabelText("单篇解析源"), { target: { value: "api" } });
-    fireEvent.change(screen.getByLabelText("单篇页码范围"), { target: { value: "1-20" } });
-    fireEvent.click(screen.getByRole("button", { name: "确认重新解析" }));
+    fireEvent.change(screen.getByLabelText("解析服务"), { target: { value: "api" } });
+    fireEvent.change(screen.getByLabelText("页码范围"), { target: { value: "1-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "重新解析" }));
     await waitFor(() => expect(submitMineruRetry).toHaveBeenCalledWith("p1", { provider: "api", pageRange: "1-20" }));
     // 说明随选择切换
-    expect(screen.getByText(/本轮解析进度会作废/).textContent).toContain("官方 API");
-  });
-
-  it("没有生效源时说明将按回退顺序自动选择", () => {
-    useField.setState({
-      dialog: "confirm-reparse",
-      dialogPaperId: "p1",
-      paper: parsedDetail(),
-      effectiveProvider: null,
-    });
-    render(<ConfirmReparseDialog />);
-    const semantics = screen.getByText(/本轮解析进度会作废/);
-    expect(semantics.textContent).toContain("自动选择的解析源");
+    expect(screen.getByText(/会再用掉 MinerU 官网当天的页数额度/)).toBeInTheDocument();
   });
 });
 
 describe("ConfirmReparseDialog · 预检跟随本次选择", () => {
-  it("按填的页码范围提醒；改用本地 CLI 后不再提官方额度", () => {
+  it("按填的页码范围提醒；改用本机 后不再提官方额度", () => {
     const base = useField.getState().mineru;
     useField.setState({
       dialog: "confirm-reparse",
       dialogPaperId: "p1",
       paper: { ...paperOf("/library/a.pdf"), id: "p1", parsedMarkdown: "# 全文", authors: [], notes: {} } as unknown as PaperDetail,
+      effectiveProvider: "api",
       mineru: { ...base, pageRange: "all", local: { ...base.local, enabled: true }, api: { ...base.api, hasToken: true } },
     });
     render(<ConfirmReparseDialog />);
-    fireEvent.change(screen.getByLabelText("单篇页码范围"), { target: { value: "1-250" } });
-    expect(screen.getByText(/超过官方 API 单文件 200 页上限/)).toBeInTheDocument();
-    expect(screen.getByText(/当日页数额度/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("单篇解析源"), { target: { value: "local" } });
-    expect(screen.queryByText(/超过官方 API/)).toBeNull();
-    expect(screen.queryByText(/当日页数额度/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("页码范围"), { target: { value: "1-250" } });
+    expect(screen.getByText(/MinerU 官网每个文件最多 200 页/)).toBeInTheDocument();
+    expect(screen.getByText(/当天的页数额度/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("解析服务"), { target: { value: "local" } });
+    expect(screen.queryByText(/MinerU 官网每个文件/)).toBeNull();
+    expect(screen.queryByText(/当天的页数额度/)).toBeNull();
   });
 });
 
@@ -1668,11 +1650,11 @@ describe("DomainPickerDialog · 移动时论文所在的领域", () => {
   });
 });
 
-describe("DomainDialog · 强调色键盘操作", () => {
+describe("DomainDialog · 颜色键盘操作", () => {
   it("方向键移动并选中，整组只有一个 Tab 停靠点", () => {
     useField.setState({ dialog: "domain" });
     render(<DomainDialog />);
-    const group = screen.getByRole("radiogroup", { name: "领域强调色" });
+    const group = screen.getByRole("radiogroup", { name: "领域颜色" });
     const swatches = within(group).getAllByRole("radio");
     swatches[0]!.focus();
     fireEvent.keyDown(swatches[0]!, { key: "ArrowRight" });
