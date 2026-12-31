@@ -1048,7 +1048,7 @@ kbd {
   width: 56px;
   min-height: 54px;
 }
-/* Rail icon lift is the only icon motion in the shell: dock & toolbar icons stay put. */
+/* Rail icons also lift; every icon's own hover motion comes from Icon (ui.tsx). */
 .ef-mode .ef-ico {
   width: 20px;
   height: 20px;

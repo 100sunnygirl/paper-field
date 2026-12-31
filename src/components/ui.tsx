@@ -1,5 +1,32 @@
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import ActivityIcon from "kubai-icons-react/line/icons/activity";
+import ArchiveIcon from "kubai-icons-react/line/icons/archive";
+import CheckIcon from "kubai-icons-react/line/icons/check";
+import CheckboxIcon from "kubai-icons-react/line/icons/checkbox";
+import ChevronDownIcon from "kubai-icons-react/line/icons/chevron-down";
+import ChevronRightIcon from "kubai-icons-react/line/icons/chevron-right";
+import ChevronUpIcon from "kubai-icons-react/line/icons/chevron-up";
+import CodeIcon from "kubai-icons-react/line/icons/code";
+import CopyIcon from "kubai-icons-react/line/icons/copy";
+import ExternalLinkIcon from "kubai-icons-react/line/icons/external-link";
+import FileTextIcon from "kubai-icons-react/line/icons/file-text";
+import FocusIcon from "kubai-icons-react/line/icons/focus";
+import InboxArrowDownIcon from "kubai-icons-react/line/icons/inbox-arrow-down";
+import LayoutGridIcon from "kubai-icons-react/line/icons/layout-grid";
+import Link2Icon from "kubai-icons-react/line/icons/link-2";
+import MenuIcon from "kubai-icons-react/line/icons/menu";
+import MinusIcon from "kubai-icons-react/line/icons/minus";
+import MoreHorizontalIcon from "kubai-icons-react/line/icons/more-horizontal";
+import PencilIcon from "kubai-icons-react/line/icons/pencil";
+import PinIcon from "kubai-icons-react/line/icons/pin";
+import PlusIcon from "kubai-icons-react/line/icons/plus";
+import SearchIcon from "kubai-icons-react/line/icons/search";
+import SettingsIcon from "kubai-icons-react/line/icons/settings";
+import SidebarIcon from "kubai-icons-react/line/icons/sidebar";
+import SparklesIcon from "kubai-icons-react/line/icons/sparkles";
+import TrashIcon from "kubai-icons-react/line/icons/trash";
+import XIcon from "kubai-icons-react/line/icons/x";
 import { biblioProviderLabel, FIELD_SOURCE_LABELS, OPEN_SOURCE_LABELS, type FieldSource, type OpenSource } from "../lib/types";
 import { formatDate } from "../lib/util";
 import { openExternal, safeHttpUrl } from "../lib/urls";
@@ -16,71 +43,49 @@ export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "link"
 export type ButtonSize = "md" | "sm";
 
 const ICONS = {
-  grid: (
-    <>
-      <rect x="3" y="3" width="7" height="7" />
-      <rect x="14" y="3" width="7" height="7" />
-      <rect x="3" y="14" width="7" height="7" />
-      <rect x="14" y="14" width="7" height="7" />
-    </>
-  ),
-  archive: <path d="M4 8h16v12H4zM3 4h18v4H3zM9 12h6" />,
-  inbox: <path d="M4 4h16l2 11v5H2v-5zM2 15h6l2 3h4l2-3h6M12 4v8m-3-3 3 3 3-3" />,
-  settings: (
-    <>
-      <path d="m9 3-1 3-3 1 1 3-2 2 2 2-1 3 3 1 1 3h6l1-3 3-1-1-3 2-2-2-2 1-3-3-1-1-3z" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
-  search: (
-    <>
-      <circle cx="10.5" cy="10.5" r="6.5" />
-      <path d="m16 16 5 5" />
-    </>
-  ),
-  sidebar: <path d="M3 4h18v16H3zM9 4v16" />,
-  plus: <path d="M12 5v14M5 12h14" />,
-  minus: <path d="M5 12h14" />,
-  down: <path d="m6 9 6 6 6-6" />,
-  up: <path d="m6 15 6-6 6 6" />,
-  activity: <path d="M3 12h4l3-7 4 14 3-7h4" />,
-  right: <path d="m9 6 6 6-6 6" />,
-  external: <path d="M14 3h7v7m0-7L10 14M10 4H4v16h16v-6" />,
-  file: <path d="M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h6" />,
-  edit: <path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14z" />,
-  focus: <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" />,
-  check: <path d="m5 12 4 4L19 6" />,
-  code: <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-16-2 20" />,
-  link: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3m-6 1 8-8" />,
-  spark: <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM20 2v4m-2-2h4" />,
-  close: <path d="m5 5 14 14M19 5 5 19" />,
-  menu: <path d="M3 6h18M3 12h18M3 18h18" />,
-  more: <path d="M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z" />,
-  trash: <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />,
-  batch: (
-    <>
-      <rect x="4" y="4" width="16" height="16" />
-      <path d="m8 12 3 3 6-7" />
-    </>
-  ),
-  pin: <path d="M9 3h6l-1 7 3 3H7l3-3zM12 13v8" />,
-  copy: (
-    <>
-      <rect x="9" y="9" width="11" height="11" />
-      <path d="M5 15V4h11" />
-    </>
-  ),
+  grid: LayoutGridIcon,
+  archive: ArchiveIcon,
+  inbox: InboxArrowDownIcon,
+  settings: SettingsIcon,
+  search: SearchIcon,
+  sidebar: SidebarIcon,
+  plus: PlusIcon,
+  minus: MinusIcon,
+  down: ChevronDownIcon,
+  up: ChevronUpIcon,
+  activity: ActivityIcon,
+  right: ChevronRightIcon,
+  external: ExternalLinkIcon,
+  file: FileTextIcon,
+  edit: PencilIcon,
+  focus: FocusIcon,
+  check: CheckIcon,
+  code: CodeIcon,
+  link: Link2Icon,
+  spark: SparklesIcon,
+  close: XIcon,
+  menu: MenuIcon,
+  more: MoreHorizontalIcon,
+  trash: TrashIcon,
+  batch: CheckboxIcon,
+  pin: PinIcon,
+  copy: CopyIcon,
 } as const;
 
 export type IconName = keyof typeof ICONS;
 
-export function Icon({ name, className = "" }: { name: IconName; className?: string }) {
-  return (
-    <svg className={`ef-ico ${className}`.trim()} viewBox="0 0 24 24" aria-hidden="true">
-      {ICONS[name]}
-    </svg>
-  );
-}
+/** 组件库的 auto 不让箭头动，也找不到搜索框（它不是按钮）；这几个改由紧邻的父元素触发。 */
+const PARENT_TRIGGER: ReadonlySet<IconName> = new Set<IconName>(["up", "down", "right", "search"]);
+
+/**
+ * 悬停或键盘聚焦所在的按钮、链接时播放一次动效，系统开了「减少动态效果」时不播。
+ * 不在控件里的图标和对勾（状态标记）保持静止；still 用于不可点或已有自己动效的箭头。
+ */
+export const Icon = memo(function Icon({ name, className = "", still = false }: { name: IconName; className?: string; still?: boolean }) {
+  const Glyph = ICONS[name];
+  const trigger = still ? "none" : PARENT_TRIGGER.has(name) ? "parent" : "auto";
+  return <Glyph className={`ef-ico ${className}`.trim()} strokeWidth={1.65} trigger={trigger} />;
+});
 
 /**
  * busy = 这个按钮触发的操作正在进行：文字与宽度不变，300ms 后在左内边距（或图标位置）

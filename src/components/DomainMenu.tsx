@@ -68,7 +68,7 @@ export function DomainMenu() {
       >
         <h2>{domain?.name ?? "未选择领域"}</h2>
         <span className="ef-domain-select" aria-hidden="true">
-          <Icon name="down" />
+          <Icon name="down" still />
         </span>
       </button>
       {open ? (

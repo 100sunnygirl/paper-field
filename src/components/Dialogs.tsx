@@ -1451,6 +1451,7 @@ export function DomainPickerDialog() {
               .join(" ")}
             onClick={() => pick(domain.id)}
             onMouseEnter={() => setActiveIndex(Math.max(0, selectable.indexOf(domain)))}
+            data-kubai-trigger
           >
             <span>
               <strong>{domain.name}</strong>
