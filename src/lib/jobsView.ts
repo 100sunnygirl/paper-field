@@ -190,6 +190,43 @@ export function jobStageLine(
   return stageHint(type, live?.stage ?? inferStage({ type, status }), providerName(live?.provider), live?.pages ?? null);
 }
 
+/** 任务状态小动画（TaskGlyph）的种类：前两种与后三种属于论文，其余对应作业阶段。 */
+export type TaskState =
+  | "fill"
+  | "confirm"
+  | "wait"
+  | "submit"
+  | "parse"
+  | "save"
+  | "think"
+  | "search"
+  | "idle"
+  | "fail"
+  | "done";
+
+/** 作业此刻该放哪个动画：和 jobStageLine 看的是同一个阶段。 */
+export function jobTaskState(type: JobType, status: LlmJob["status"], stage?: JobStage | null): TaskState {
+  if (status === "queued") return "wait";
+  switch (stage ?? inferStage({ type, status })) {
+    case "queue":
+      return "wait";
+    case "submit":
+      return "submit";
+    case "parse":
+      return "parse";
+    case "request":
+      return type === "refreshLinks" ? "search" : "think";
+    case "fetch":
+    case "apply":
+      return "save";
+  }
+}
+
+/** 一处只放得下一个动画时用哪个：有在跑的就放它，都在排队才放等待。 */
+export function leadTask(states: TaskState[]): TaskState | null {
+  return states.find((state) => state !== "wait") ?? states[0] ?? null;
+}
+
 function ms(iso: string | null | undefined): number | null {
   if (!iso) return null;
   const value = Date.parse(iso);

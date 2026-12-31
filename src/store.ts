@@ -84,6 +84,8 @@ import { noteReadingStatus } from "./lib/readingSince";
 import { recordDomainVisit } from "./lib/domainRecent";
 import { domainSpotOf, saveDomainSpot } from "./lib/domainSpot";
 import { hasStructuredQuery, parseSearchQuery } from "./lib/searchQuery";
+import { deferPaper, deferredPaperIds, undeferPaper } from "./lib/deferredPapers";
+import { intakeBoard } from "./lib/intake";
 import { repo } from "./lib/repo";
 import { cancelChat, completeChat, hasUsableProvider, loadSettings, readLlmSettings, saveSettings, type LlmSaveInput } from "./lib/settings";
 import { loadAutoBackfill } from "./lib/aiPrefs";
@@ -164,21 +166,6 @@ export const DEFAULT_ARCHIVE_VIEW: ArchiveView = {
   sort: "recent-read",
   groupByDomain: false,
 };
-
-/** 入库页按解析进度的分组口径（「已解析待读」含无 PDF 的手动条目）。 */
-export type IntakeStage = "error" | "parsing" | "queued" | "pending" | "ready";
-export type IntakeStageFilter = IntakeStage | "all";
-
-/** 入库页的客户端组合筛选：领域 + 入库日期 + 解析源（批次 id 未落库，诚实不做）。 */
-export interface IntakeView {
-  /** null = 全部领域。 */
-  domainId: string | null;
-  period: "all" | "today" | "week" | "month";
-  /** "" = 全部解析源；值为 mineruProvider 原值（local/ssh/api）。 */
-  provider: string;
-}
-
-export const DEFAULT_INTAKE_VIEW: IntakeView = { domainId: null, period: "all", provider: "" };
 
 /** 归档视图偏好（记住上次筛选）的本机存储：开源档 + 客户端视图一起记，坏数据整包丢弃。 */
 const ARCHIVE_PREFS_KEY = "paper-field.archive-view";
@@ -307,12 +294,13 @@ interface FieldState {
   /** 归档客户端视图（领域/年份筛选、排序、分组）；与 archiveFilter 分开存放。 */
   archiveView: ArchiveView;
   setArchiveView: (patch: Partial<ArchiveView>) => void;
-  /** 入库页的解析进度筛选（chips；失败默认置顶展示）。 */
-  intakeStage: IntakeStageFilter;
-  setIntakeStage: (value: IntakeStageFilter) => void;
-  /** 入库页的组合筛选（领域/日期/解析源）。 */
-  intakeView: IntakeView;
-  setIntakeView: (patch: Partial<IntakeView>) => void;
+  /** 「接下来读」：全库未读与在读的论文；intake 是同一批加上还有作业在跑的，不受搜索影响。 */
+  unread: PaperListItem[];
+  /** 解析失败但选了「直接去读」的论文：入库不再催，仍可在「没有解析」里重试。 */
+  deferredParses: string[];
+  deferParse: (paperId: string) => void;
+  /** 重新解析：收回「直接去读」，再失败时照常提醒。 */
+  parsePapers: (paperIds: string[]) => Promise<void>;
   /** 启动时恢复本机记住的上次归档筛选（init 内调用；domains 可选用于剔除已删除的领域）。 */
   applySavedArchiveView: (domains?: Domain[]) => void;
   settings: LlmSettings;
@@ -347,7 +335,6 @@ interface FieldState {
     | "merge-domain"
     | "compare-notes"
     | "export-checked"
-    | "confirm-retry"
     | "pick-domain"
     | "edit-paper"
     | "confirm-reparse"
@@ -642,9 +629,13 @@ interface FieldState {
   setFlash: (flash: Flash | null) => void;
 }
 
-function currentList(state: FieldState): PaperListItem[] {
+/** 当前页面上的论文列表：↑↓ 与「第几篇」都按它算。入库页是要核对的那几篇。 */
+export function currentList(
+  state: Pick<FieldState, "mode" | "archive" | "unread" | "intake" | "papers" | "jobs" | "deferredParses">,
+): PaperListItem[] {
   if (state.mode === "archive") return state.archive;
-  if (state.mode === "intake") return state.intake;
+  if (state.mode === "next") return state.unread;
+  if (state.mode === "intake") return intakeBoard(state.intake, state.jobs, state.deferredParses).review;
   return state.papers;
 }
 
@@ -798,7 +789,7 @@ function pendingViewOf(
   if (state.loadedView && state.loadedView.domainId !== wanted.domainId) return "domain";
   if (state.mode === "system") return null;
   // 列表里有论文、正文却还空着：等的是论文本身。列表是空的就没有可等的，引导照常显示。
-  const list = state.mode === "archive" ? state.archive : state.mode === "intake" ? state.intake : state.papers;
+  const list = currentList(state);
   if (!state.paper && (state.selectedPaperId !== null || list.length > 0)) return "stage";
   if (state.loadedView && state.loadedView.query !== wanted.query) return "query";
   return null;
@@ -885,6 +876,7 @@ function paintPapers(patches: Map<string, InstantPatch>): void {
     papers: paint(state.papers),
     archive: paint(state.archive),
     intake: paint(state.intake),
+    unread: paint(state.unread),
     ...(state.paper && onStage ? { paper: patchPaper(state.paper, onStage, state.domains) } : {}),
     stats: { ...state.stats, read: Math.max(0, read), openSource: Math.max(0, openSource) },
   });
@@ -1008,8 +1000,8 @@ export const useField = create<FieldState>((set, get) => ({
   searchCarried: false,
   archiveFilter: "all",
   archiveView: DEFAULT_ARCHIVE_VIEW,
-  intakeStage: "all",
-  intakeView: DEFAULT_INTAKE_VIEW,
+  unread: [],
+  deferredParses: deferredPaperIds(),
   settings: { version: 2, providers: [], usage: {} },
   mineru: DEFAULT_MINERU,
   biblio: DEFAULT_BIBLIO,
@@ -1390,12 +1382,16 @@ export const useField = create<FieldState>((set, get) => ({
         ...(state.archiveView.searchNotes ? { searchNotes: true } : {}),
         ...(state.archiveView.searchFulltext ? { searchFulltext: true } : {}),
       });
-      let intake = await repo.listIntake(state.mode === "intake" ? state.search : "");
+      let intake = await repo.listIntake("");
+      // 「接下来读」的搜索只筛它自己的列表，入库的待办不受影响。
+      let unread =
+        state.mode === "next" && state.search.trim() ? await repo.listIntake(state.search) : intake;
+      unread = unread.filter((row) => row.readingStatus !== "read");
       // 选中只随用户意图变化：以「现在」的选中为准（不是开始时的快照），论文还在库里就保持，
       // 只是不在当前筛选结果里也不改选；只有被删除、或用户导航要求重选时才回落到第一篇。
       const epoch = selectionEpoch;
       const now = get();
-      const list = now.mode === "archive" ? archive : now.mode === "intake" ? intake : papers;
+      const list = currentList({ ...now, archive, unread, intake, papers, jobs });
       let selectedPaperId = now.selectedPaperId;
       let paper = selectedPaperId ? await repo.getPaper(selectedPaperId) : null;
       const outOfList = Boolean(selectedPaperId) && !list.some((p) => p.id === selectedPaperId);
@@ -1413,14 +1409,15 @@ export const useField = create<FieldState>((set, get) => ({
           .filter((row) => !field || row.domainId === state.selectedDomainId);
         archive = archive.map((row) => withPending(row, domains));
         intake = intake.map((row) => withPending(row, domains));
+        unread = unread.map((row) => withPending(row, domains));
         if (paper) paper = withPending(paper, domains);
       }
       // 勾选集向当前列表裁剪（以现在的勾选为准，刷新期间取消的勾选不会被勾回来）。
-      const visible = latest.mode === "archive" ? archive : latest.mode === "intake" ? intake : papers;
+      const visible = currentList({ ...latest, archive, unread, intake, papers, jobs });
       const checkedPaperIds = latest.checkedPaperIds.filter((id) => visible.some((p) => p.id === id));
       if (epoch !== selectionEpoch) {
         // 刷新期间用户点了别的论文：列表照常更新，选中与详情以用户的选择为准。
-        set({ stats, jobs, domains, papers, archive, intake, checkedPaperIds, pendingView: null, loadedView: wanted, viewError: null });
+        set({ stats, jobs, domains, papers, archive, intake, unread, checkedPaperIds, pendingView: null, loadedView: wanted, viewError: null });
         return;
       }
       set({
@@ -1430,6 +1427,7 @@ export const useField = create<FieldState>((set, get) => ({
         papers,
         archive,
         intake,
+        unread,
         selectedPaperId,
         paper,
         checkedPaperIds,
@@ -1601,9 +1599,14 @@ export const useField = create<FieldState>((set, get) => ({
     saveArchivePrefs(get());
   },
 
-  setIntakeStage: (value) => set({ intakeStage: value }),
 
-  setIntakeView: (patch) => set({ intakeView: { ...get().intakeView, ...patch } }),
+  deferParse: (paperId) => set({ deferredParses: deferPaper(paperId) }),
+
+  parsePapers: async (paperIds) => {
+    for (const id of paperIds) undeferPaper(id);
+    set({ deferredParses: deferredPaperIds() });
+    await get().retryMineruPapers(paperIds);
+  },
 
   applySavedArchiveView: (domains) => {
     const prefs = loadArchivePrefs();
@@ -1894,26 +1897,18 @@ export const useField = create<FieldState>((set, get) => ({
       set({ importFailures: listImportFailures() });
       // 批量小结卡：多文件或含失败时记录（单篇成功不打扰，仍走既有 toast）；
       // 常驻到用户关闭——大批量导入后不必翻日志才知道谁失败了。
-      if (queue.length > 1 || failed.length) {
+      // 从入库页发起的不记：没进来的文件就列在那一页。
+      if (!fromIntake && (queue.length > 1 || failed.length)) {
         set({ importSummary: { created: created.length, skipped: skippedCount, failed, at: Date.now() } });
       }
       // 只关导入对话框本身：长时间导入期间用户打开的其他对话框不被顺手关掉。
       inDialog = get().dialog === "paper";
       if (inDialog) set({ dialog: null });
-      // 首次导入完成标记（本机）：入库页的下一步引导卡据此出现一次。
-      if (created.length && typeof localStorage !== "undefined") {
-        try {
-          localStorage.setItem("paper-field.has-imported", "1");
-        } catch {
-          // 存不下就不显示引导卡，不影响导入。
-        }
+      // 入库发起：留在入库页，不打断正在核对的那篇；其他页面发起：到阅读页选中新导入的第一篇。
+      if (!fromIntake) {
+        if (created[0]) selectionEpoch += 1;
+        set({ selectedPaperId: created[0] ?? get().selectedPaperId, mode: "field" });
       }
-      if (created[0]) selectionEpoch += 1;
-      set({
-        selectedPaperId: created[0] ?? get().selectedPaperId,
-        // 入库发起：留在入库页并选中新批次第一篇（列表里即定位）；现场发起：维持原跳转。
-        ...(fromIntake ? {} : { mode: "field" as const }),
-      });
       await reloadAfterWrite();
       for (const f of failed) log.warn("store", `PDF 导入失败：${f.name}`, f.message);
       // 一次导入只出一条短结果。失败原因与重试在导入小结卡和入库页「导入待重试」，不塞进通知。
@@ -1975,7 +1970,7 @@ export const useField = create<FieldState>((set, get) => ({
       }
       const saying = report(
         "ok",
-        `${fromIntake ? "，已定位到本批第一篇" : ""}，正在用${providerLabel(effective)}解析`,
+        `，正在用${providerLabel(effective)}解析`,
         readFirstAction,
       );
       // 「入库并解析」：解析完不自动排队 AI 补全（host.autoMeta=false）；其余模式与既有流程一致。

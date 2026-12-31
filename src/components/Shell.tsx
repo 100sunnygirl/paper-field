@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { getActivity, subscribeActivity } from "../lib/activity";
-import { deriveJobsView } from "../lib/jobsView";
+import { deriveJobsView, jobTaskState, leadTask } from "../lib/jobsView";
+import { intakeBoard, intakeTodo } from "../lib/intake";
 import { hasUsableProvider } from "../lib/settings";
 import { repo } from "../lib/repo";
 import { domainAccentVar } from "../lib/domainExtras";
@@ -25,12 +26,14 @@ import { shortcut } from "../lib/util";
 import { useField } from "../store";
 import { useUnreadNotices } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
+import { TaskGlyph } from "./TaskGlyph";
 import { Icon } from "./ui";
 import { panelUpRight, useMotionRef } from "./motion";
 import { useReadPulse } from "./useReadPulse";
 
-const MODE_ICONS: Record<AppMode, "grid" | "archive" | "inbox" | "settings"> = {
+const MODE_ICONS: Record<AppMode, "grid" | "menu" | "archive" | "inbox" | "settings"> = {
   field: "grid",
+  next: "menu",
   archive: "archive",
   intake: "inbox",
   system: "settings",
@@ -46,7 +49,19 @@ export function Rail({ mode, open }: { mode: AppMode; open: boolean }) {
   const unread = useUnreadNotices();
   const { domainsFolded } = useSyncExternalStore(subscribeSidebar, getSidebar);
   const census = useDomainTotals();
-  const counts: Partial<Record<AppMode, number>> = census ? { archive: census.read, intake: census.unfinished } : {};
+  const intake = useField((s) => s.intake);
+  const jobs = useField((s) => s.jobs);
+  const deferred = useField((s) => s.deferredParses);
+  const importFailures = useField((s) => s.importFailures);
+  // 入库只数要动手的，做完就没有数字。
+  const todo = useMemo(
+    () => intakeTodo(intakeBoard(intake, jobs, deferred), importFailures),
+    [intake, jobs, deferred, importFailures],
+  );
+  const counts: Partial<Record<AppMode, number>> = {
+    ...(census ? { next: census.unfinished, archive: census.read } : {}),
+    ...(todo ? { intake: todo } : {}),
+  };
   const listed = open && domains.length > 0;
 
   const row = (id: AppMode) => (
@@ -85,6 +100,7 @@ export function Rail({ mode, open }: { mode: AppMode; open: boolean }) {
           ) : null}
         </div>
         {listed && !domainsFolded ? <RailDomains mode={mode} totals={census?.byDomain} /> : null}
+        {row("next")}
         {row("archive")}
         {row("intake")}
       </ScrollArea>
@@ -294,6 +310,7 @@ function JobsToggle() {
   const view = useMemo(() => deriveJobsView({ jobs, activity, now: 0 }), [jobs, activity]);
   const { running, queued } = view.counts;
   const batch = view.batch?.state === "running" ? view.batch : null;
+  const lead = leadTask(view.active.map((job) => jobTaskState(job.type, job.status, job.stage))) ?? "wait";
   const label = running ? `作业运行中 ${running}` : queued ? `作业等待 ${queued}` : "队列空闲";
   const className = ["ef-status-jobs", running || queued ? "busy" : "", jobsOpen ? "is-open" : ""]
     .filter(Boolean)
@@ -308,7 +325,7 @@ function JobsToggle() {
         data-tip={`作业面板（${shortcut("J")}）`}
         onClick={() => setJobsOpen(!jobsOpen)}
       >
-        {running ? <i className="ef-pulse" aria-hidden="true" /> : null}
+        {running || queued ? <TaskGlyph state={lead} /> : null}
         <span>{label}</span>
         {batch ? (
           <>

@@ -14,6 +14,8 @@ import {
   formatElapsed,
   formatEta,
   formatSpan,
+  jobTaskState,
+  leadTask,
   providerName,
   summarizeDomains,
   type ActiveJobView,
@@ -21,6 +23,7 @@ import {
   type HistoryItemView,
   type QueueItemView,
   type SegmentState,
+  type TaskState,
 } from "../lib/jobsView";
 import { repo } from "../lib/repo";
 import {
@@ -43,6 +46,7 @@ import { useField } from "../store";
 import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
+import { TaskGlyph } from "./TaskGlyph";
 import { Button, Icon, Segmented, Switch } from "./ui";
 
 /** 逐篇色块超过该数时改用连续分段条（色块太窄就失去「一篇一格」的意义）。 */
@@ -60,6 +64,16 @@ const SEGMENT_LABELS: Record<SegmentState, string> = {
   pending: "排队",
   paused: "已暂停",
 };
+
+/** 逐篇列表里每一篇的动画；正在处理的那篇跟着作业的阶段走，取消和跳过的不放。 */
+const SEGMENT_TASKS: Partial<Record<SegmentState, TaskState>> = {
+  ok: "done",
+  fail: "fail",
+  pending: "wait",
+  paused: "idle",
+};
+
+const taskOf = (job: ActiveJobView) => jobTaskState(job.type, job.status, job.stage);
 
 const BATCH_STATE_LABELS: Record<BatchView["state"], string> = {
   waiting: "等待",
@@ -181,7 +195,7 @@ function JobsPanelBody() {
           作业面板
         </h2>
         <span className={`ef-jobs-state ${view.busy ? "is-busy" : ""}`.trim()}>
-          {view.busy ? <i className="ef-pulse" aria-hidden="true" /> : null}
+          {view.busy ? <TaskGlyph state={leadTask(view.active.map(taskOf)) ?? "wait"} /> : null}
           {view.busy ? "运行中" : "空闲"}
         </span>
         <span className="ef-jobs-spacer" />
@@ -231,7 +245,7 @@ function JobsPanelBody() {
       <ScrollArea className="ef-jobs-scroll" rootClassName="ef-fill">
         <NoticeList />
 
-        {view.batch ? <BatchCard batch={view.batch} onJump={jump} /> : null}
+        {view.batch ? <BatchCard batch={view.batch} active={view.active} onJump={jump} /> : null}
         {view.waitingBatches.count ? (
           <p className="ef-jobs-note">
             另有 {view.waitingBatches.count} 个批次（{view.waitingBatches.papers} 篇）排队
@@ -423,9 +437,11 @@ function NotifyPrefsBar() {
 
 function BatchCard({
   batch,
+  active,
   onJump,
 }: {
   batch: BatchView;
+  active: ActiveJobView[];
   onJump: (paperId: string, domainId: string | null) => Promise<void>;
 }) {
   const stopMineruBatch = useField((s) => s.stopMineruBatch);
@@ -485,6 +501,11 @@ function BatchCard({
     .join(" · ");
   const unfinished = batch.total - batch.processed;
   const hasWork = Boolean(batch.pending || batch.currentPaperId);
+  const segmentTask = (segment: BatchView["segments"][number]) => {
+    if (segment.state !== "current") return SEGMENT_TASKS[segment.state];
+    const job = active.find((item) => item.paperId === segment.paperId);
+    return job ? taskOf(job) : "wait";
+  };
   const segmentLabel = (segment: BatchView["segments"][number], index: number) =>
     `${pad2(index + 1)} · ${segment.title} — ${SEGMENT_LABELS[segment.state]}${segment.note ? `：${segment.note}` : ""}`;
   return (
@@ -510,20 +531,24 @@ function BatchCard({
 
       {view === "list" ? (
         <ScrollArea as="ol" lane="list" className="ef-seglist" aria-label={`逐篇列表：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}>
-          {batch.segments.map((segment, index) => (
-            <li key={segment.paperId} className={`is-${segment.state}`}>
-              <button
-                type="button"
-                className="ef-seglist-row"
-                onClick={() => void onJump(segment.paperId, null)}
-              >
-                <span className="mono">{pad2(index + 1)}</span>
-                <span className="ef-seglist-title">{segment.title}</span>
-                <span className="ef-seglist-state">{SEGMENT_LABELS[segment.state]}</span>
-              </button>
-              {segment.note ? <span className="ef-seglist-note">{segment.note}</span> : null}
-            </li>
-          ))}
+          {batch.segments.map((segment, index) => {
+            const task = segmentTask(segment);
+            return (
+              <li key={segment.paperId} className={`is-${segment.state}`}>
+                <button
+                  type="button"
+                  className="ef-seglist-row"
+                  onClick={() => void onJump(segment.paperId, null)}
+                >
+                  <span className="mono">{pad2(index + 1)}</span>
+                  {task ? <TaskGlyph state={task} /> : <i className="ef-glyph" aria-hidden="true" />}
+                  <span className="ef-seglist-title">{segment.title}</span>
+                  <span className="ef-seglist-state">{SEGMENT_LABELS[segment.state]}</span>
+                </button>
+                {segment.note ? <span className="ef-seglist-note">{segment.note}</span> : null}
+              </li>
+            );
+          })}
         </ScrollArea>
       ) : batch.total <= SEGMENT_LIMIT ? (
         <ol
@@ -747,7 +772,13 @@ function JobCard({
             aria-current={step.state === "current" ? "step" : undefined}
           >
             <span className="ef-step-mark mono" aria-hidden="true">
-              {step.state === "done" ? <Icon name="check" /> : pad2(i + 1)}
+              {step.state === "done" ? (
+                <Icon name="check" />
+              ) : step.state === "current" ? (
+                <TaskGlyph state={taskOf(job)} />
+              ) : (
+                pad2(i + 1)
+              )}
             </span>
             <span className="ef-step-label">{step.label}</span>
           </li>
@@ -919,6 +950,7 @@ function QueueList({
             return (
               <li key={item.paperId} className={`ef-queue-row${index === 0 && !item.waiting ? " is-next" : ""}`}>
                 <span className="ef-queue-index mono">{pad2(index + 1)}</span>
+                <TaskGlyph state="wait" />
                 <button
                   type="button"
                   className="ef-queue-title"

@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaperListItem } from "../lib/types";
-import { resetActivity, trackJob } from "../lib/activity";
+import { resetActivity } from "../lib/activity";
 import { repo } from "../lib/repo";
-import { deferredPaperIds } from "../lib/deferredPapers";
 import { readNextList } from "../lib/readNext";
 import { useField } from "../store";
 import { PaperNav } from "./FieldView";
@@ -51,239 +50,6 @@ function intakeItem(id: string, mineruStatus: PaperListItem["mineruStatus"]): Pa
 beforeEach(() => {
   useField.setState(useField.getInitialState(), true);
   resetActivity();
-});
-
-describe("PaperNav · 入库文案", () => {
-  it("只有标题，不写说明文字", () => {
-    useField.setState({ mode: "intake", intake: [] });
-    render(<PaperNav />);
-    expect(screen.getByRole("heading", { name: "入库" })).toBeInTheDocument();
-    expect(document.querySelector(".ef-nav-sum")).toBeNull();
-    expect(screen.queryByText(/未读完/)).toBeNull();
-  });
-});
-
-describe("PaperNav · 入库页导入目标常驻", () => {
-  it("INTAKE 头部显示「将导入到：当前领域」并可就地切换", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      domains: [
-        { id: "d-1", name: "多模态", code: "MM-01", summary: null, sortOrder: 1, createdAt: "2024-01-01T00:00:00.000Z" },
-        { id: "d-2", name: "指令对齐", code: "AL-02", summary: null, sortOrder: 2, createdAt: "2024-01-01T00:00:00.000Z" },
-      ],
-      selectedDomainId: "d-1",
-    });
-    render(<PaperNav />);
-    expect(screen.getByText("「多模态」")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /将导入到/ }));
-    fireEvent.click(screen.getByRole("option", { name: /指令对齐/ }));
-    expect(useField.getState().importTargetDomainId).toBe("d-2");
-    expect(screen.getByText("「指令对齐」")).toBeInTheDocument();
-  });
-
-  it("现场页头部不显示导入目标选择器", () => {
-    useField.setState({ mode: "field", selectedDomainId: "d-1", domains: [] });
-    render(<PaperNav />);
-    expect(screen.queryByRole("button", { name: /将导入到/ })).toBeNull();
-  });
-});
-
-describe("PaperNav · INTAKE 导入待重试清单", () => {
-  const failures = [
-    { path: "/x/bad.pdf", name: "bad.pdf", domainId: "d-1", message: "磁盘已满", at: 1 },
-    { path: "/y/worse.pdf", name: "worse.pdf", domainId: "d-2", message: "PDF 不存在", at: 2 },
-  ];
-
-  it("列出失败文件与原因，「仅重试失败文件」触发重试，逐条可移除", () => {
-    const retryImportFailures = vi.fn(async () => undefined);
-    const removeImportFailure = vi.fn();
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      importFailures: failures,
-      retryImportFailures,
-      removeImportFailure,
-    });
-    render(<PaperNav />);
-
-    expect(screen.getByText("导入待重试 · 2 篇")).toBeInTheDocument();
-    expect(screen.getByText("bad.pdf")).toBeInTheDocument();
-    expect(screen.getByText("磁盘已满")).toBeInTheDocument();
-    expect(screen.getByText("worse.pdf")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "仅重试失败文件" }));
-    expect(retryImportFailures).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "放弃重试 bad.pdf" }));
-    expect(removeImportFailure).toHaveBeenCalledWith("/x/bad.pdf");
-  });
-
-  it("清单为空时不显示区块", () => {
-    useField.setState({ mode: "intake", intake: [], importFailures: [] });
-    render(<PaperNav />);
-    expect(screen.queryByText(/导入待重试/)).toBeNull();
-  });
-});
-
-describe("PaperNav · INTAKE 漏斗统计与批量重试入口", () => {
-  function todayItem(id: string, mineruStatus: PaperListItem["mineruStatus"]): PaperListItem {
-    const now = new Date();
-    const p = (n: number) => String(n).padStart(2, "0");
-    return {
-      ...intakeItem(id, mineruStatus),
-      createdAt: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T09:00:00.000`,
-    };
-  }
-
-  it("有解析失败论文时漏斗显示失败计数，「全部重试」打开影响预览对话框", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("a", "error"), intakeItem("b", "error"), intakeItem("c", "done")],
-    });
-
-    render(<PaperNav />);
-    const funnel = document.querySelector(".ef-intake-funnel");
-    expect(funnel?.textContent).toContain("解析中 0");
-    expect(funnel?.textContent).toContain("待读 1");
-    expect(funnel?.textContent).toContain("失败 2");
-    expect(funnel?.textContent).toContain("全库待处理 3 · 当前命中 3");
-
-    fireEvent.click(screen.getByRole("button", { name: "全部重试" }));
-    expect(useField.getState().dialog).toBe("confirm-retry");
-  });
-
-  it("入库批量模式提供「重试所选」：只计勾选中解析失败/尚未提交的篇数并直接重试", async () => {
-    const retryMineruPapers = vi.fn(async () => undefined);
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("a", "error"), intakeItem("b", "error"), intakeItem("c", "done"), intakeItem("d", "pending")],
-      batchMode: true,
-      checkedPaperIds: ["a", "c", "d"],
-      retryMineruPapers,
-    });
-    render(<PaperNav />);
-    // 勾选 a(error) c(done) d(pending)：可重试的是 a、d 两篇。
-    const button = screen.getByRole("button", { name: "重试所选（2）" });
-    fireEvent.click(button);
-    await waitFor(() => {
-      expect(retryMineruPapers).toHaveBeenCalledWith(["a", "d"]);
-    });
-  });
-
-  it("漏斗计数可点即筛选：失败计数进入失败分组", () => {
-    useField.setState({ mode: "intake", intake: [intakeItem("a", "error"), intakeItem("c", "done")] });
-    const { rerender } = render(<PaperNav />);
-    fireEvent.click(screen.getByRole("button", { name: "失败 1" }));
-    rerender(<PaperNav />);
-    expect(useField.getState().intakeStage).toBe("error");
-    expect(document.querySelectorAll(".ef-row")).toHaveLength(1);
-    expect(document.querySelector(".ef-intake-funnel")?.textContent).toContain("当前命中 1");
-  });
-
-  it("今日导入按本地自然日计数", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [todayItem("a", "done"), todayItem("b", "error"), intakeItem("old", "done")],
-    });
-    render(<PaperNav />);
-    expect(document.querySelector(".ef-intake-funnel")?.textContent).toContain("今日导入 2");
-  });
-
-  it("没有失败论文时不显示「全部重试」", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("c", "done")],
-    });
-
-    render(<PaperNav />);
-    expect(screen.queryByRole("button", { name: "全部重试" })).toBeNull();
-  });
-});
-
-describe("PaperNav · INTAKE 任务列表只显示进行中的作业", () => {
-  function job(id: string, status: "queued" | "running" | "done" | "error" | "cancelled") {
-    return {
-      id,
-      paperId: "p-1",
-      type: "mineruParse" as const,
-      status,
-      prompt: null,
-      resultJson: null,
-      error: null,
-      createdAt: "2024-01-01T00:00:00.000Z",
-      startedAt: null,
-      finishedAt: null,
-    };
-  }
-
-  it("完成的作业不再堆在列表里，进行中的照常显示", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      jobs: [
-        job("j1", "done"),
-        job("j2", "running"),
-        job("j3", "queued"),
-        job("j4", "error"),
-        job("j5", "cancelled"),
-      ],
-    });
-
-    render(<PaperNav />);
-    expect(screen.getByText(/MinerU 解析 · 运行中/)).toBeInTheDocument();
-    expect(screen.getByText(/MinerU 解析 · 等待/)).toBeInTheDocument();
-    // 断言限定在作业列表里：头部漏斗行合法地包含「失败 N」计数。
-    const jobList = document.querySelector<HTMLElement>(".ef-job-list")!;
-    expect(within(jobList).queryByText(/完成/)).toBeNull();
-    expect(within(jobList).queryByText(/失败/)).toBeNull();
-    expect(within(jobList).queryByText(/已取消/)).toBeNull();
-  });
-
-  it("没有进行中作业时不显示作业行", () => {
-    useField.setState({ mode: "intake", intake: [], jobs: [job("j1", "done")] });
-    render(<PaperNav />);
-    expect(document.querySelector(".ef-job-row")).toBeNull();
-    expect(screen.getByRole("button", { name: /作业面板/ })).toBeInTheDocument();
-  });
-
-  it("作业行带论文标题与阶段一句话（与面板同口径），点击在面板高亮对应卡", () => {
-    const highlightJob = vi.fn();
-    trackJob("j1", "p-1", "parse", { provider: "api", pages: { done: 3, total: 10 } });
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      highlightJob,
-      jobs: [{ ...job("j1", "running"), paperTitle: "Attention Is All You Need", paperTitleZh: null }],
-    });
-
-    render(<PaperNav />);
-    expect(screen.getByText("Attention Is All You Need")).toBeInTheDocument();
-    // 阶段一句话与作业面板同一来源（含解析源与页进度）。
-    expect(screen.getByText("已解析 3 / 10 页")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Attention Is All You Need/ }));
-    expect(highlightJob).toHaveBeenCalledWith("j1");
-  });
-
-  it("进行中作业超过 6 条时可就地展开，不必跳作业面板", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      jobs: Array.from({ length: 8 }, (_, i) => job(`j${i}`, "running")),
-    });
-
-    render(<PaperNav />);
-    expect(screen.getByRole("button", { name: "另有 2 条进行中作业 · 就地展开" })).toBeInTheDocument();
-    expect(document.querySelectorAll(".ef-job-row-main")).toHaveLength(6);
-
-    fireEvent.click(screen.getByRole("button", { name: "另有 2 条进行中作业 · 就地展开" }));
-    expect(document.querySelectorAll(".ef-job-row-main")).toHaveLength(8);
-    expect(screen.getByRole("button", { name: "收起进行中作业" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "收起进行中作业" }));
-    expect(document.querySelectorAll(".ef-job-row-main")).toHaveLength(6);
-  });
 });
 
 describe("PaperNav · 归档筛选、分组与排序", () => {
@@ -595,156 +361,6 @@ describe("PaperNav · 阅读成果统计卡与归档空态指引", () => {
   });
 });
 
-describe("PaperNav · 入库按解析状态分组（失败置顶）", () => {
-  it("下拉带计数：选择只留该状态；失败永远排在最前", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [
-        intakeItem("a", "done"),
-        intakeItem("b", "error"),
-        intakeItem("c", "parsing"),
-        intakeItem("d", "queued"),
-        intakeItem("e", "pending"),
-        intakeItem("f", null),
-      ],
-    });
-    const { rerender } = render(<PaperNav />);
-    const stage = () => screen.getByLabelText("按解析状态筛选") as HTMLSelectElement;
-    const options = [...stage().options].map((option) => option.textContent).join("|");
-    expect(options).toContain("全部 6");
-    expect(options).toContain("解析失败 1");
-    expect(options).toContain("解析中 1");
-    expect(options).toContain("排队中 1");
-    expect(options).toContain("待解析 1");
-    expect(options).toContain("已解析待读 2");
-
-    // 失败置顶：error 行出现在 done 行之前。
-    const titles = () => [...document.querySelectorAll(".ef-row h3")].map((n) => n.textContent);
-    expect(titles().indexOf("论文 b")).toBeLessThan(titles().indexOf("论文 a"));
-
-    // 点「已解析待读」：只剩 done 与无 PDF 条目。
-    fireEvent.change(stage(), { target: { value: "ready" } });
-    rerender(<PaperNav />);
-    expect(document.querySelectorAll(".ef-row")).toHaveLength(2);
-    expect(useField.getState().intakeStage).toBe("ready");
-
-    // 空筛选给可行动文案。
-    fireEvent.change(stage(), { target: { value: "queued" } });
-    useField.setState({ intake: useField.getState().intake.filter((p) => p.mineruStatus !== "queued") });
-    rerender(<PaperNav />);
-    expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
-  });
-
-  it("空入库不渲染分组行", () => {
-    useField.setState({ mode: "intake", intake: [] });
-    render(<PaperNav />);
-    expect(screen.queryByLabelText("按解析状态筛选")).toBeNull();
-  });
-});
-
-describe("PaperNav · 入库行组合状态标签", () => {
-  function job(id: string, paperId: string, type: "prepareMeta", status: "running" | "queued" | "done") {
-    return {
-      id,
-      paperId,
-      type,
-      status,
-      prompt: null,
-      resultJson: null,
-      error: null,
-      createdAt: "2024-01-01T00:00:00.000Z",
-      startedAt: null,
-      finishedAt: null,
-    };
-  }
-
-  it("组合标签同时透出解析与补全两条流水线", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [
-        { ...intakeItem("done-meta", "done"), llmPreparedAt: "2026-01-02T00:00:00.000Z" },
-        intakeItem("done-wait", "done"),
-        intakeItem("err", "error"),
-        { ...intakeItem("noped", null), pdfPath: null },
-      ],
-      jobs: [job("j1", "done-wait", "prepareMeta", "running")],
-    });
-    render(<PaperNav />);
-    expect(screen.getByText("解析完成 · 信息已补全")).toBeInTheDocument();
-    expect(screen.getByText("解析完成 · 信息补全中")).toBeInTheDocument();
-    expect(screen.getByText("解析失败 · 信息待补全")).toBeInTheDocument();
-    expect(screen.getByText("无 PDF · 信息待补全")).toBeInTheDocument();
-  });
-
-  it("排队中的补全作业同样显示「信息补全中」", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("q", "done")],
-      jobs: [job("j2", "q", "prepareMeta", "queued")],
-    });
-    render(<PaperNav />);
-    expect(screen.getByText("解析完成 · 信息补全中")).toBeInTheDocument();
-  });
-});
-
-describe("PaperNav · 失败原因可见与聚类", () => {
-  function failedItem(id: string, error: string): PaperListItem {
-    return { ...intakeItem(id, "error"), mineruError: error };
-  }
-
-  it("失败行显示类别与原因摘要（前 40 字），带单篇重试与查看解决办法", async () => {
-    const retryMineru = vi.fn(async () => undefined);
-    const openSystemCard = vi.fn();
-    useField.setState({
-      mode: "intake",
-      intake: [failedItem("a", "A0202: invalid token"), intakeItem("ok", "done")],
-      retryMineru,
-      openSystemCard,
-    });
-    render(<PaperNav />);
-    const reason = screen.getByText(/原因 · Token 问题：A0202: invalid token/);
-    expect(reason).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    await waitFor(() => {
-      expect(retryMineru).toHaveBeenCalledWith("a");
-    });
-    fireEvent.click(screen.getByRole("button", { name: "查看解决办法" }));
-    expect(openSystemCard).toHaveBeenCalledWith("mineru");
-  });
-
-  it("失败计数可展开：按根因聚类分组，附建议、重试此类与查看解决办法", async () => {
-    const retryMineruPapers = vi.fn(async () => undefined);
-    const openSystemCard = vi.fn();
-    useField.setState({
-      mode: "intake",
-      intake: [
-        failedItem("a", "A0202: invalid token"),
-        failedItem("b", "Token 过期"),
-        failedItem("c", "error -60018 daily quota"),
-      ],
-      retryMineruPapers,
-      openSystemCard,
-    });
-    render(<PaperNav />);
-    expect(screen.queryByText(/Token 问题 · 2 篇/)).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "查看失败原因（3）" }));
-    expect(screen.getByText("Token 问题 · 2 篇")).toBeInTheDocument();
-    expect(screen.getByText("额度用尽 · 1 篇")).toBeInTheDocument();
-    expect(screen.getByText(/Token 无效或已过期/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button", { name: "重试此类" })[0]);
-    await waitFor(() => {
-      expect(retryMineruPapers).toHaveBeenCalledWith(["a", "b"]);
-    });
-    fireEvent.click(screen.getAllByRole("button", { name: "查看解决办法" })[0]);
-    expect(openSystemCard).toHaveBeenCalledWith("mineru");
-
-    fireEvent.click(screen.getByRole("button", { name: "收起失败原因" }));
-    expect(screen.queryByText(/Token 问题 · 2 篇/)).toBeNull();
-  });
-});
-
 describe("PaperNav · 接下来读（建议与个人短队列）", () => {
   beforeEach(() => {
     localStorage.removeItem("paper-field.read-next");
@@ -757,8 +373,8 @@ describe("PaperNav · 接下来读（建议与个人短队列）", () => {
   it("下一篇建议 = 已解析完成里最早导入的一篇，可直接开始阅读", async () => {
     const openPaperFulltext = vi.fn(async () => undefined);
     useField.setState({
-      mode: "intake",
-      intake: [
+      mode: "next",
+      unread: [
         intakeItem("pending1", "pending"),
         doneItem("new", "2026-03-01T00:00:00.000Z"),
         doneItem("old", "2026-01-01T00:00:00.000Z"),
@@ -776,8 +392,8 @@ describe("PaperNav · 接下来读（建议与个人短队列）", () => {
   it("行内「+ 接下来读」入队，队列可置顶 / 移出，点标题开始阅读", async () => {
     const openPaperFulltext = vi.fn(async () => undefined);
     useField.setState({
-      mode: "intake",
-      intake: [doneItem("a", "2026-01-01T00:00:00.000Z"), doneItem("b", "2026-02-01T00:00:00.000Z"), doneItem("c", "2026-03-01T00:00:00.000Z")],
+      mode: "next",
+      unread: [doneItem("a", "2026-01-01T00:00:00.000Z"), doneItem("b", "2026-02-01T00:00:00.000Z"), doneItem("c", "2026-03-01T00:00:00.000Z")],
       openPaperFulltext,
     });
     render(<PaperNav />);
@@ -800,217 +416,6 @@ describe("PaperNav · 接下来读（建议与个人短队列）", () => {
       expect(openPaperFulltext).toHaveBeenCalledWith("a");
     });
     localStorage.removeItem("paper-field.read-next");
-  });
-});
-
-describe("PaperNav · 失败论文暂缓处理", () => {
-  beforeEach(() => {
-    localStorage.removeItem("paper-field.intake-deferred");
-  });
-
-  it("失败行「暂缓处理」后移出主列表、折叠到次要区，可恢复", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("a", "error"), intakeItem("b", "done")],
-    });
-    const { rerender } = render(<PaperNav />);
-    fireEvent.click(screen.getByRole("button", { name: "暂缓处理" }));
-    expect(deferredPaperIds()).toEqual(["a"]);
-
-    rerender(<PaperNav />);
-    // 主列表只剩 done；折叠区显示暂缓篇目与恢复按钮。
-    const titles = [...document.querySelectorAll(".ef-row h3")].map((n) => n.textContent);
-    expect(titles).toEqual(["论文 b"]);
-    expect(screen.getByText("暂缓处理 · 1 篇")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "恢复处理" }));
-    expect(deferredPaperIds()).toEqual([]);
-    rerender(<PaperNav />);
-    expect([...document.querySelectorAll(".ef-row h3")].map((n) => n.textContent)).toEqual(["论文 a", "论文 b"]);
-    localStorage.removeItem("paper-field.intake-deferred");
-  });
-
-  it("没有暂缓篇目时不渲染折叠区", () => {
-    useField.setState({ mode: "intake", intake: [intakeItem("a", "error")] });
-    render(<PaperNav />);
-    expect(screen.queryByText(/暂缓处理 · /)).toBeNull();
-  });
-});
-
-describe("PaperNav · 入库组合筛选（领域/日期/解析源）", () => {
-  function createdItem(id: string, createdAt: string, provider: string | null): PaperListItem {
-    return { ...intakeItem(id, "done"), createdAt, mineruProvider: provider };
-  }
-
-  const domains = [
-    { id: "d-1", name: "多模态", code: "MM-01", summary: null, sortOrder: 1, createdAt: "2024-01-01T00:00:00.000Z" },
-    { id: "d-2", name: "指令对齐", code: "IA-02", summary: null, sortOrder: 2, createdAt: "2024-01-01T00:00:00.000Z" },
-  ];
-
-  it("领域 / 日期 / 解析源组合筛选与一键清空", () => {
-    const now = new Date();
-    const p = (n: number) => String(n).padStart(2, "0");
-    const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T09:00:00.000`;
-    const lastWeek = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate() - 10)}T09:00:00.000`;
-    useField.setState({
-      mode: "intake",
-      domains,
-      intake: [
-        { ...createdItem("a", today, "local"), domainId: "d-1" },
-        { ...createdItem("b", today, "api"), domainId: "d-2" },
-        createdItem("c", lastWeek, null),
-      ],
-    });
-    const { rerender } = render(<PaperNav />);
-    expect(document.querySelectorAll(".ef-row")).toHaveLength(3);
-
-    // d-1 有 a（今天）与 c（十天前）两篇。
-    fireEvent.change(screen.getByLabelText("按领域筛选入库"), { target: { value: "d-1" } });
-    rerender(<PaperNav />);
-    expect(document.querySelectorAll(".ef-row")).toHaveLength(2);
-
-    fireEvent.change(screen.getByLabelText("按入库日期筛选"), { target: { value: "today" } });
-    fireEvent.change(screen.getByLabelText("按领域筛选入库"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("按解析源筛选"), { target: { value: "local" } });
-    rerender(<PaperNav />);
-    // 今天 + 本地 CLI → 只剩 a（c 十天前导入且无来源记录）。
-    expect(document.querySelectorAll(".ef-row")).toHaveLength(1);
-
-    // 清空条件回到全量（解析状态分组保留）。
-    fireEvent.click(screen.getByRole("button", { name: "清空条件" }));
-    rerender(<PaperNav />);
-    expect(useField.getState().intakeView).toEqual({ domainId: null, period: "all", provider: "" });
-    expect(document.querySelectorAll(".ef-row")).toHaveLength(3);
-    // 没有条件时按钮不在；焦点留在筛选区，不掉回页面开头。
-    expect(screen.queryByRole("button", { name: "清空条件" })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByLabelText("按领域筛选入库"));
-  });
-
-  it("解析源下拉含「未记录来源」并可筛选", () => {
-    useField.setState({
-      mode: "intake",
-      domains,
-      intake: [createdItem("a", "2026-01-01T00:00:00.000Z", "local"), createdItem("b", "2026-01-02T00:00:00.000Z", null)],
-    });
-    const { rerender } = render(<PaperNav />);
-    fireEvent.change(screen.getByLabelText("按解析源筛选"), { target: { value: "__none__" } });
-    rerender(<PaperNav />);
-    const titles = [...document.querySelectorAll(".ef-row h3")].map((n) => n.textContent);
-    expect(titles).toEqual(["论文 b"]);
-  });
-});
-
-describe("PaperNav · INTAKE 完成时刻与首次导入引导", () => {
-  beforeEach(() => {
-    localStorage.removeItem("paper-field.intake-guide-dismissed");
-    localStorage.removeItem("paper-field.has-imported");
-  });
-
-  it("首次导入后给出入口：开始读第一篇 / 检查解析源 / 不再显示", () => {
-    const openPaperFulltext = vi.fn(async () => undefined);
-    const openSystemCard = vi.fn();
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("a", "done")],
-      openPaperFulltext,
-      openSystemCard,
-    });
-    const { rerender } = render(<PaperNav />);
-    // 尚未导入过：不显示。
-    expect(screen.queryByRole("button", { name: "开始读第一篇" })).toBeNull();
-
-    localStorage.setItem("paper-field.has-imported", "1");
-    rerender(<PaperNav />);
-
-    fireEvent.click(screen.getByRole("button", { name: "开始读第一篇" }));
-    expect(openPaperFulltext).toHaveBeenCalledWith("a");
-    fireEvent.click(screen.getByRole("button", { name: "检查解析源" }));
-    expect(openSystemCard).toHaveBeenCalledWith("mineru");
-
-    fireEvent.click(screen.getByRole("button", { name: "不再显示" }));
-    rerender(<PaperNav />);
-    expect(screen.queryByRole("button", { name: "开始读第一篇" })).toBeNull();
-    expect(localStorage.getItem("paper-field.intake-guide-dismissed")).toBe("1");
-  });
-
-  it("全部清空时显示「队列已清空」与「去看已读归档」出口", async () => {
-    const setMode = vi.fn(async () => undefined);
-    useField.setState({ mode: "intake", intake: [], jobs: [], setMode });
-    render(<PaperNav />);
-    expect(screen.getByText(/队列已清空/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "去看已读归档" }));
-    expect(setMode).toHaveBeenCalledWith("archive");
-  });
-
-  it("有作业进行中时不显示清空空态", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      jobs: [
-        {
-          id: "j1",
-          paperId: "p1",
-          type: "mineruParse" as const,
-          status: "running" as const,
-          prompt: null,
-          resultJson: null,
-          error: null,
-          createdAt: "2024-01-01T00:00:00.000Z",
-          startedAt: null,
-          finishedAt: null,
-        },
-      ],
-    });
-    render(<PaperNav />);
-    expect(screen.queryByText(/队列已清空/)).toBeNull();
-  });
-});
-
-describe("PaperNav · 空闲区三类能力配置状态", () => {
-  it("无进行中作业时逐行说明解析 / 文献库 / 模型的配置状态并链接设置卡", () => {
-    const openSystemCard = vi.fn();
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      jobs: [],
-      mineru: { ...useField.getState().mineru, configured: true },
-      biblio: { ...useField.getState().biblio, email: "" },
-      settings: { version: 2, providers: [], usage: {} },
-      openSystemCard,
-    });
-    render(<PaperNav />);
-    const panel = document.querySelector(".ef-idle-capabilities")!;
-    expect(panel.textContent).toContain("PDF 解析");
-    expect(panel.textContent).toContain("本地 CLI");
-    expect(panel.textContent).toContain("文献库查询未配置");
-    expect(panel.textContent).toContain("AI 补全未配置");
-
-    const buttons = [...panel.querySelectorAll("button")];
-    fireEvent.click(buttons[1]!);
-    expect(openSystemCard).toHaveBeenLastCalledWith("biblio");
-  });
-
-  it("有进行中作业时不渲染能力状态区", () => {
-    useField.setState({
-      mode: "intake",
-      intake: [],
-      jobs: [
-        {
-          id: "j1",
-          paperId: "p1",
-          type: "mineruParse" as const,
-          status: "running" as const,
-          prompt: null,
-          resultJson: null,
-          error: null,
-          createdAt: "2024-01-01T00:00:00.000Z",
-          startedAt: null,
-          finishedAt: null,
-        },
-      ],
-    });
-    render(<PaperNav />);
-    expect(document.querySelector(".ef-idle-capabilities")).toBeNull();
   });
 });
 
@@ -1181,14 +586,14 @@ describe("PaperNav · 领域标题与批量入口", () => {
 });
 
 describe("PaperNav · 搜索与添加论文住在列表栏", () => {
-  it.each(["field", "archive", "intake"] as const)("%s 模式在列表上方渲染搜索框", (mode) => {
+  it.each(["field", "next", "archive"] as const)("%s 模式在列表上方渲染搜索框", (mode) => {
     useField.setState({ mode });
     render(<PaperNav />);
     expect(screen.getByLabelText("搜索论文")).toBeInTheDocument();
   });
 
-  it.each(["field", "intake"] as const)("%s 模式在列表底部提供「添加论文」，点击打开添加对话框", (mode) => {
-    useField.setState({ mode });
+  it("阅读页在列表底部提供「添加论文」，点击打开添加对话框", () => {
+    useField.setState({ mode: "field" });
     render(<PaperNav />);
     fireEvent.click(screen.getByRole("button", { name: /添加论文/ }));
     expect(useField.getState().dialog).toBe("paper");
@@ -1252,39 +657,6 @@ describe("PaperNav · 搜索残留横幅与零命中清空", () => {
   });
 });
 
-describe("PaperNav · INTAKE 标题待确认集中校对", () => {
-  function fileTitleItem(id: string): PaperListItem {
-    return {
-      ...intakeItem(id, null),
-      title: `${id}-filename-title`,
-      fieldSources: { title: "file" },
-    };
-  }
-
-  it("列出标题仍是文件名的论文，可重查著录与编辑标题", async () => {
-    const runRefreshLinks = vi.fn(async () => undefined);
-    useField.setState({
-      mode: "intake",
-      intake: [fileTitleItem("a"), intakeItem("b", null)],
-      runRefreshLinks,
-    });
-    render(<PaperNav />);
-    expect(screen.getByText("标题待确认 · 1 篇")).toBeInTheDocument();
-    // 同名标题也会出现在上方论文列表里：把断言限定在校对区容器内
-    const section = document.querySelector(".ef-import-retry.is-title-review")!;
-    expect(section.textContent).toContain("a-filename-title");
-
-    fireEvent.click(screen.getByRole("button", { name: "重查著录" }));
-    expect(runRefreshLinks).toHaveBeenCalledWith("a");
-  });
-
-  it("没有这类论文时不显示区块", () => {
-    useField.setState({ mode: "intake", intake: [intakeItem("b", null)] });
-    render(<PaperNav />);
-    expect(screen.queryByText(/标题待确认/)).toBeNull();
-  });
-});
-
 describe("PaperNav · 批量导入小结卡", () => {
   const summary = {
     created: 2,
@@ -1295,7 +667,7 @@ describe("PaperNav · 批量导入小结卡", () => {
     at: 1_700_000_000_000,
   };
 
-  it("现场页与入库页显示小结：成功/跳过/失败与原因，可整批重试、可关闭", async () => {
+  it("阅读页显示小结：成功/跳过/失败与原因，可整批重试、可关闭", async () => {
     const retryImportFailures = vi.fn(async () => undefined);
     useField.setState({
       mode: "field",
@@ -1320,7 +692,7 @@ describe("PaperNav · 批量导入小结卡", () => {
   });
 
   it("无小结时不显示区块；归档页不显示", () => {
-    useField.setState({ mode: "intake", importSummary: null });
+    useField.setState({ mode: "field", importSummary: null });
     const { unmount } = render(<PaperNav />);
     expect(screen.queryByText(/导入小结/)).toBeNull();
     unmount();
@@ -1331,7 +703,7 @@ describe("PaperNav · 批量导入小结卡", () => {
   });
 });
 
-describe("PaperNav · 批量工具栏扩展（移动 / 标状态 / 标签 / 入库作业）", () => {
+describe("PaperNav · 批量工具栏扩展（移动 / 标状态 / 标签）", () => {
   it("批量模式提供移动、标为已读、标为在读、标签与删除；点击走对应动作或对话框", () => {
     const setCheckedReadingStatus = vi.fn(async () => undefined);
     useField.setState({
@@ -1369,30 +741,6 @@ describe("PaperNav · 批量工具栏扩展（移动 / 标状态 / 标签 / 入�
     expect(screen.getByRole("button", { name: "移动到领域" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "标为已读" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "标签…" })).toBeDisabled();
-  });
-
-  it("入库页批量工具栏额外提供「解析选中」「补全选中」；阅读页不提供", () => {
-    const retryMineruPapers = vi.fn(async () => undefined);
-    const retryFailedMetaJobs = vi.fn(async () => undefined);
-    useField.setState({
-      mode: "intake",
-      intake: [intakeItem("a", "error")],
-      batchMode: true,
-      checkedPaperIds: ["a"],
-      retryMineruPapers,
-      retryFailedMetaJobs,
-    });
-    const { unmount } = render(<PaperNav />);
-    fireEvent.click(screen.getByRole("button", { name: "解析选中" }));
-    expect(retryMineruPapers).toHaveBeenCalledWith(["a"]);
-    fireEvent.click(screen.getByRole("button", { name: "补全选中" }));
-    expect(retryFailedMetaJobs).toHaveBeenCalledWith(["a"]);
-    unmount();
-
-    useField.setState({ mode: "field", papers: [intakeItem("a", null)], intake: [] });
-    render(<PaperNav />);
-    expect(screen.queryByRole("button", { name: "解析选中" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "补全选中" })).toBeNull();
   });
 });
 
@@ -1582,8 +930,8 @@ describe("PaperNav · ↑↓ 选中的论文滚进列表可视区", () => {
     try {
       vi.spyOn(repo, "getPaper").mockResolvedValue(null);
       useField.setState({
-        mode: "intake",
-        intake: [intakeItem("a", null), intakeItem("b", null), intakeItem("c", null)],
+        mode: "next",
+        unread: [intakeItem("a", null), intakeItem("b", null), intakeItem("c", null)],
         selectedPaperId: "a",
       });
       render(<PaperNav />);
