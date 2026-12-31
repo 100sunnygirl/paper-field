@@ -222,6 +222,11 @@ export function jobTaskState(type: JobType, status: LlmJob["status"], stage?: Jo
   }
 }
 
+/** 一处只放得下一个动画时用哪个：有在跑的就放它，都在排队才放等待。 */
+export function leadTask(states: TaskState[]): TaskState | null {
+  return states.find((state) => state !== "wait") ?? states[0] ?? null;
+}
+
 function ms(iso: string | null | undefined): number | null {
   if (!iso) return null;
   const value = Date.parse(iso);

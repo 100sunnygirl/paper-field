@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { jobTaskState, type TaskState } from "../lib/jobsView";
+import { jobTaskState, leadTask, type TaskState } from "../lib/jobsView";
 import { TaskGlyph } from "./TaskGlyph";
 
 const css = readFileSync(`${process.cwd()}/src/styles/workstation.css`, "utf8");
@@ -17,6 +17,12 @@ describe("任务状态小动画", () => {
     expect(jobTaskState("prepareMeta", "running")).toBe("think");
     expect(jobTaskState("refreshLinks", "running")).toBe("search");
     expect(jobTaskState("draftNotes", "running", "apply")).toBe("save");
+  });
+
+  it("只放一个时先放在跑的，都在排队才放等待", () => {
+    expect(leadTask(["wait", "parse", "think"])).toBe("parse");
+    expect(leadTask(["wait", "wait"])).toBe("wait");
+    expect(leadTask([])).toBeNull();
   });
 
   it("对读屏隐藏；换状态时重新开始", () => {

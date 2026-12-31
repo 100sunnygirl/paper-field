@@ -4419,7 +4419,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-status-jobs.is-open button { background: var(--pf-surface); color: var(--pf-ink); }
 .ef-status-jobs button:focus-visible { outline-offset: -2px; }
-.ef-status-jobs .ef-pulse { margin-right: 0; }
 .ef-status-jobs .ef-ico { width: 12px; height: 12px; opacity: 0.75; }
 .ef-status-sep { color: var(--pf-muted); }
 /* 本批进度微表（只在批次进行中出现）。 */
@@ -5976,7 +5975,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-weight: 400;
 }
 .ef-jobs-state.is-busy { color: var(--pf-ink); }
-.ef-jobs-state .ef-pulse { width: 6px; height: 6px; }
+.ef-jobs-state .ef-glyph { margin-right: var(--pf-space-2); }
 .ef-jobs-spacer { flex: 1; }
 .ef-jobs-head .ef-icon-btn { width: 32px; min-height: 32px; }
 
@@ -6343,7 +6342,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   line-height: var(--pf-lh-ui);
   color: var(--pf-muted);
 }
-/* 阶段：已完成 = 墨底白勾、当前 = 信号黄底墨字、未到 = 浅灰。 */
+/* 阶段：已完成 = 墨底白勾、当前 = 信号黄底上的状态动画、未到 = 浅灰。 */
 .ef-steps {
   list-style: none;
   margin: var(--pf-space-3) 0 var(--pf-space-2);
@@ -6379,6 +6378,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 .ef-steps li.is-current { color: var(--pf-ink); font-weight: 600; }
 .ef-steps li.is-current .ef-step-mark {
+  width: 40px;
+  height: 28px;
   background: var(--pf-signal);
   color: var(--pf-ink);
 }

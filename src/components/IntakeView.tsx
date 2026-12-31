@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, t
 import { getActivity, subscribeActivity } from "../lib/activity";
 import { splitAuthorList } from "../lib/authorList";
 import { activePaperJobs, intakeBoard, looksLikeTitle } from "../lib/intake";
-import { jobStageLine, jobTaskState } from "../lib/jobsView";
+import { jobStageLine, jobTaskState, leadTask } from "../lib/jobsView";
 import { openLocalPdf } from "../lib/mineru";
 import { classifyParseError, parseErrorSummary } from "../lib/parseErrors";
 import { FIELD_SOURCE_LABELS, JOB_TYPE_LABELS, type Author, type PaperDetail, type PaperListItem } from "../lib/types";
@@ -422,8 +422,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
     if (job) return jobTaskState(job.type, job.status, activity.jobs[job.id]?.stage);
     return paper.mineruStatus === "queued" ? "wait" : "parse";
   };
-  // 收起时只放一个：有在跑的就放它，不放还在排队的。
-  const lead = working.map(workState).sort((a, b) => Number(a === "wait") - Number(b === "wait"))[0];
+  const lead = leadTask(working.map(workState));
   const ids = (papers: PaperListItem[]) => papers.map((paper) => paper.id);
 
   return (
