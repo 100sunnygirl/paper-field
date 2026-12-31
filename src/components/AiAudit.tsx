@@ -101,7 +101,7 @@ export function AiDiffDialog() {
                     <span className="ef-diff-field">{META_FIELD_LABELS[change.field]}</span>
                     <span className="ef-diff-pair">
                       <del>{clampText(change.from) || "（空白）"}</del>
-                      <Icon name="right" />
+                      <Icon name="right" still />
                       <ins>{clampText(change.to) || "（空白）"}</ins>
                     </span>
                   </li>
@@ -118,7 +118,7 @@ export function AiDiffDialog() {
                     <span className="ef-diff-field">{NOTE_LABELS[change.kind].zh}</span>
                     <span className="ef-diff-pair">
                       <del>{clampText(change.from) || "（空白）"}</del>
-                      <Icon name="right" />
+                      <Icon name="right" still />
                       <ins>{clampText(change.to) || "（空白）"}</ins>
                     </span>
                   </li>
@@ -220,7 +220,7 @@ export function MetaPreviewDialog() {
                 <span className="ef-diff-field">{META_FIELD_LABELS[change.field]}</span>
                 <span className="ef-diff-pair">
                   <del>{clampText(change.from) || "（空白）"}</del>
-                  <Icon name="right" />
+                  <Icon name="right" still />
                   <ins>{clampText(change.to) || "（空白）"}</ins>
                 </span>
                 <span className="ef-preview-source">
@@ -340,7 +340,7 @@ export function NotePreviewDialog() {
                     {changed ? (
                       <>
                         <del>{clampDraft(current) || "（空白）"}</del>
-                        <Icon name="right" />
+                        <Icon name="right" still />
                         <ins>{clampDraft(drafted)}</ins>
                       </>
                     ) : (

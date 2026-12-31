@@ -1556,6 +1556,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                 <button
                   type="button"
                   className="ef-row-group-head"
+                  data-kubai-trigger
                   aria-expanded={!collapsed}
                   aria-label={`${collapsed ? "展开" : "折叠"}领域分组：${group.domain.name}`}
                   onClick={() => toggleArchiveGroup(group.domain.id)}
