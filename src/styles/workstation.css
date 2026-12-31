@@ -40,6 +40,11 @@
   --pf-accent: #1c1e1a;
   /* 选中的实底：在选中的行里 --pf-ink 与 --pf-accent 会换成白色，这个不变。 */
   --pf-selected: #1c1e1a;
+  /* 运行中的任务：由浅到墨的四档，都从界面自己的灰绿里取，不引入新的色相。 */
+  --pf-silk-pale: #f1f2ec;
+  --pf-silk-sage: #ced2c5;
+  --pf-silk-moss: #7d8274;
+  --pf-silk-ink: #1c1e1a;
   --pf-halo: 0 0 0 3px color-mix(in srgb, var(--pf-accent) 20%, transparent);
   --pf-signal: #fffa00;
   --pf-success: #27724c;
@@ -173,6 +178,8 @@
   --pf-t-band: 1200ms linear;
   /* 任务状态小动画走一轮；每段的快慢写在关键帧里。 */
   --pf-t-glyph: 2600ms linear;
+  /* 运行中任务的褶皱来回摆一次。 */
+  --pf-t-silk: 5200ms var(--pf-ease-loop);
   /* 模式切换：第一帧即可读，只做不超过 150ms 的轻微透明过渡。 */
   --pf-t-mode: 150ms var(--pf-ease-out);
   /* Press geometry: :active sinks 1px. */
@@ -783,6 +790,78 @@ kbd {
 @keyframes glyph-check {
   from { stroke-dashoffset: 100; }
 }
+
+/* ---- 运行中的任务 ----
+   JobSilk.tsx：文字在浅的一段，数字在墨的一段，中间的过渡里不放字。 */
+.ef-silk {
+  --pf-silk-turn: 66%;
+  --pf-silk-ramp: 9%;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pf-silk-turn) minmax(0, 1fr);
+  align-items: center;
+  min-height: 72px;
+  overflow: hidden;
+  color: var(--pf-ink);
+  background: linear-gradient(
+    90deg,
+    var(--pf-silk-pale),
+    var(--pf-silk-sage) var(--pf-silk-turn),
+    var(--pf-silk-moss) calc(var(--pf-silk-turn) + var(--pf-silk-ramp)),
+    var(--pf-silk-ink) calc(var(--pf-silk-turn) + 2 * var(--pf-silk-ramp))
+  );
+}
+.ef-silk-cloth { position: absolute; inset: 0; pointer-events: none; content-visibility: auto; }
+/* 褶皱走到数字底下时压暗，白字对比度不掉。 */
+.ef-silk-cloth::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent calc(var(--pf-silk-turn) + var(--pf-silk-ramp)),
+    color-mix(in srgb, var(--pf-silk-ink) 80%, transparent) calc(var(--pf-silk-turn) + 2 * var(--pf-silk-ramp))
+  );
+}
+.ef-silk-front { position: absolute; inset: 0; transform: translateX(calc(var(--pf-silk) * 100%)); transition: transform var(--pf-t-draw); }
+.ef-silk-front svg { position: absolute; left: -120px; width: 160px; height: 100%; overflow: visible; }
+.ef-silk-fold {
+  transform: skewX(calc(12deg - var(--pf-fold) * 5deg));
+  transform-origin: 0 50px;
+  opacity: calc(1 - var(--pf-fold) * 0.13);
+  animation: silk-sway var(--pf-t-silk) infinite;
+  animation-delay: calc(var(--pf-fold) * -2 * var(--pf-t-late));
+}
+@keyframes silk-sway {
+  0%, 100% { transform: skewX(-15deg); }
+  50% { transform: skewX(15deg); }
+}
+.ef-silk-fold .is-edge { fill: none; stroke: #fff; stroke-width: 1; stroke-opacity: 0.55; vector-effect: non-scaling-stroke; }
+.ef-silk-text { position: relative; min-width: 0; padding: var(--pf-space-3) 0 var(--pf-space-3) var(--pf-space-4); }
+.ef-silk-num {
+  position: relative;
+  padding-right: var(--pf-space-4);
+  color: var(--pf-on-dark);
+  font-size: var(--pf-fs-h1);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--pf-lh-tight);
+  text-align: right;
+}
+.ef-silk .ef-jobcard-title { margin-top: 0; }
+.ef-silk .ef-jobcard-meta { color: var(--pf-body); }
+/* 窄栏里的一行：图标、名称、状态，数字小一档。 */
+.ef-silk.is-row { --pf-silk-turn: 67%; --pf-silk-ramp: 5.5%; min-height: 56px; }
+.ef-silk.is-row .ef-silk-text {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--pf-space-1) var(--pf-space-3);
+  padding: var(--pf-space-2) 0 var(--pf-space-2) var(--pf-space-3);
+}
+.ef-silk.is-row .ef-silk-text > :not(.ef-glyph) { grid-column: 2; }
+.ef-silk.is-row :is(b, button.is-title) { font-weight: 600; }
+.ef-silk.is-row small { color: var(--pf-body); font-size: var(--pf-fs-caption); }
+.ef-silk.is-row .ef-silk-num { padding-right: var(--pf-space-3); font-size: var(--pf-fs-title); }
+.ef-silk-defs { position: absolute; width: 0; height: 0; }
 
 /* ---- Shell ---- */
 .ef-shell {
@@ -2162,6 +2241,10 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   font-size: var(--pf-fs-caption);
 }
 .ef-intake-tray-group li > :not(.ef-glyph) { grid-column: 2; }
+/* 底色通栏，图标和数字仍在原来的左右线上。 */
+.ef-intake-tray-group li > .ef-silk { grid-column: 1 / -1; margin: 0 calc(-1 * var(--pf-nav-inset)); }
+.ef-intake-tray-group .ef-silk .ef-silk-text { padding-left: var(--pf-nav-inset); }
+.ef-intake-tray-group .ef-silk .ef-silk-num { padding-right: var(--pf-nav-inset); }
 .ef-intake-tray-group li + li { border-top: var(--pf-hair); }
 .ef-intake-tray-group button.is-title { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 @media (hover: hover) {
@@ -2332,6 +2415,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   color: var(--pf-secondary);
   padding: var(--pf-space-1) 0;
 }
+.ef-job-row > .ef-silk { flex: 1 1 100%; }
 .ef-job-row > span { display: flex; align-items: center; gap: var(--pf-space-2); }
 .ef-job-row .status-running { color: var(--pf-ink); font-weight: 600; }
 .ef-job-row .status-error { color: var(--pf-danger); font-weight: 600; }
@@ -4424,8 +4508,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 /* 本批进度微表（只在批次进行中出现）。 */
 .ef-status-meter {
   position: relative;
-  width: 44px;
-  height: 4px;
+  width: 72px;
+  height: 8px;
   overflow: hidden;
   background: var(--pf-line-strong);
 }
@@ -4434,7 +4518,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--pf-meter, 0%);
-  background: var(--pf-accent);
+  background: linear-gradient(90deg, var(--pf-silk-sage), var(--pf-silk-moss) 45%, var(--pf-silk-ink));
   transition: width var(--pf-t-settle);
 }
 
@@ -4692,9 +4776,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   padding-top: var(--pf-space-6);
   border-top: var(--pf-edge);
 }
-/* Import-progress sweep bar: decorative 3px track, always alongside the
-   aria-live text status, never replacing it. */
-.ef-dialog-body .pf-sweep { margin: var(--pf-space-2) 0 var(--pf-space-2); }
 .ef-import-actions {
   display: flex;
   flex-wrap: wrap;
@@ -6383,8 +6464,6 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   background: var(--pf-signal);
   color: var(--pf-ink);
 }
-.ef-jobcard-progress { display: flex; flex-direction: column; gap: var(--pf-space-2); }
-.ef-jobcard-progress .ef-progress { margin-top: 0; }
 .ef-jobcard-hint {
   display: flex;
   justify-content: space-between;
@@ -6710,26 +6789,6 @@ html[data-receded] body { background: var(--pf-canvas); }
 .ef-backdrop .pf-enter {
   animation: pf-rise var(--pf-t-enter) both;
 }
-/* Sweep loading indicator: 3px track, ≤40% accent block, the single
-   rhythm of .loading-cal's calSweep. Decorative only: it accompanies a text
-   status, never replaces one. */
-.ef-shell .pf-sweep,
-.ef-backdrop .pf-sweep {
-  height: 3px;
-  width: 100%;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--pf-ink) 12%, transparent);
-}
-.ef-shell .pf-sweep::before,
-.ef-backdrop .pf-sweep::before {
-  content: "";
-  display: block;
-  height: 100%;
-  width: 40%;
-  background: var(--pf-accent);
-  animation: calSweep var(--pf-t-sweep) infinite;
-}
-
 /* 启动画面：品牌字标 + 扫动条。 */
 .loading-cal {
   height: 100%;
