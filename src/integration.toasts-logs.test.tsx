@@ -274,7 +274,7 @@ afterEach(() => {
 // ---------- 通知 × 日志联动（store → toasts → logger → LogPanel 全链） ----------
 
 describe("通知 × 日志联动（错误通知自动记 error 日志、发出与关闭留痕）", () => {
-  it("错误通知自动记 error 日志并即时出现在运行日志面板（warn→warn、ok→info）", () => {
+  it("错误通知自动记 error 日志并即时出现在日志面板（warn→warn、ok→info）", () => {
     render(<LogPanel />);
     act(() => {
       useField.getState().setFlash({ tone: "error", text: "保存失败：网络错误" });
@@ -289,7 +289,7 @@ describe("通知 × 日志联动（错误通知自动记 error 日志、发出�
     // 通知堆叠三口径一致：flash 镜像、toasts 堆叠、LogPanel 行。
     expect(useField.getState().flash).toEqual({ tone: "ok", text: "已保存。" });
     expect(getToasts().map((t) => t.text)).toEqual(["保存失败：网络错误", "请先保存笔记", "已保存。"]);
-    const list = screen.getByRole("log", { name: "运行日志" });
+    const list = screen.getByRole("log", { name: "日志" });
     expect(within(list).getByText(/保存失败：网络错误/)).toBeInTheDocument();
     // 「错误」过滤后只剩 error 行：错误通知在面板中按 error 级别归档。
     fireEvent.click(screen.getByRole("radio", { name: "错误" }));
@@ -300,7 +300,7 @@ describe("通知 × 日志联动（错误通知自动记 error 日志、发出�
 
   it("通知发出与关闭都留痕：setFlash(null) 清空堆叠并逐条记「通知关闭」", () => {
     act(() => {
-      useField.getState().setFlash({ tone: "error", text: "导入失败：文件损坏，数据未改动。" });
+      useField.getState().setFlash({ tone: "error", text: "导入失败：文件损坏。" });
     });
     expect(getEntries()).toHaveLength(1);
     act(() => {
@@ -309,8 +309,8 @@ describe("通知 × 日志联动（错误通知自动记 error 日志、发出�
     expect(getToasts()).toHaveLength(0);
     expect(useField.getState().flash).toBeNull();
     expect(getEntries().map((e) => `${e.level}:${e.message}`)).toEqual([
-      "error:导入失败：文件损坏，数据未改动。",
-      "info:通知关闭（手动关闭）：导入失败：文件损坏，数据未改动。",
+      "error:导入失败：文件损坏。",
+      "info:通知关闭（手动关闭）：导入失败：文件损坏。",
     ]);
   });
 
@@ -389,12 +389,12 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
     // 通知触达：导入 ok（带生效源名）+ 解析完成 ok。
     expect(useField.getState().flash?.tone).toBe("ok");
     expect(getToasts().map((t) => t.text)).toEqual([expect.stringContaining("已导入 1 篇")]);
-    expect(getToasts()[0]!.text).toContain("本地 CLI");
+    expect(getToasts()[0]!.text).toContain("本机");
     // 日志留痕：批次起止（mineru 维度 info）+ 两条用户可见通知（ui 维度 info）。
     const messages = getEntries().map((e) => `${e.level}/${e.scope}/${e.message}`);
     expect(messages).toContain("info/mineru/解析批次开始：共 1 篇");
     expect(messages).toContain("info/mineru/解析批次结束：成功 1 篇，失败 0 篇");
-    expect(messages).toContainEqual(expect.stringMatching(/^info\/ui\/MinerU 解析完成 1 篇：.*阅读状态未改动。$/));
+    expect(messages).toContainEqual(expect.stringMatching(/^info\/ui\/MinerU 解析完成 1 篇：.*$/));
     // 全文、解析状态与作业 done 同一个事务提交
     const committed = vi.mocked(repo.finishJob).mock.calls.find(([, status]) => status === "done");
     expect(committed?.[2]?.steps?.some((step) => step.params?.includes("# 全文"))).toBe(true);
@@ -402,7 +402,7 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
 
   it("解析失败：mineru 维度 error 与用户可见 error 通知同时留痕", async () => {
     primeImport();
-    vi.mocked(mineruSubmit).mockRejectedValue(new Error("SSH 远程：curl: (28) Operation timed out"));
+    vi.mocked(mineruSubmit).mockRejectedValue(new Error("远程电脑：curl: (28) Operation timed out"));
 
     await act(async () => {
       await useField.getState().importPdfs(["/papers/a.pdf"]);
@@ -413,7 +413,7 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
 
     expect(getNotices()[0]).toMatchObject({
       tone: "error",
-      body: expect.stringMatching(/可在入库页重试；反复失败可.+。/),
+      body: expect.stringMatching(/可以在入库重试。还不行就.+。/),
       needsDecision: true,
     });
     const entries = getEntries();
@@ -421,14 +421,14 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
     const uiError = entries.find((e) => e.level === "error" && e.scope === "ui");
     expect(mineruError?.message).toBe("论文解析失败（p-1）");
     expect(mineruError?.detail).toContain("Operation timed out");
-    expect(uiError?.message).toMatch(/MinerU 解析失败 1 篇：.*可在入库页重试；反复失败可.+。/);
+    expect(uiError?.message).toMatch(/MinerU 解析失败 1 篇：.*可以在入库重试。还不行就.+。/);
     // 作业失败与论文解析状态同一个事务落库
     const failed = vi.mocked(repo.finishJob).mock.calls.find(([, status]) => status === "error");
-    expect(failed?.[2]).toMatchObject({ error: "SSH 远程：curl: (28) Operation timed out" });
+    expect(failed?.[2]).toMatchObject({ error: "远程电脑：curl: (28) Operation timed out" });
     expect(failed?.[2]?.steps?.[0]?.sql).toContain("mineru_status = 'error'");
   });
 
-  it("导入成功但无可用解析源：warn 通知指引设置页，且不提交解析", async () => {
+  it("导入成功但无可用解析服务：warn 通知指引设置页，且不提交解析", async () => {
     primeImport();
     useField.setState({ effectiveProvider: null });
     vi.mocked(mineruProbe).mockResolvedValue([]);
@@ -439,10 +439,10 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
 
     expect(useField.getState().flash).toMatchObject({
       tone: "warn",
-      text: expect.stringContaining("当前没有可用的 MinerU 解析源"),
+      text: expect.stringContaining("没有可用的解析服务"),
     });
     expect(getEntries()).toContainEqual(
-      expect.objectContaining({ level: "warn", scope: "ui", message: expect.stringContaining("未解析") }),
+      expect.objectContaining({ level: "warn", scope: "ui", message: expect.stringContaining("还没有解析") }),
     );
     expect(mineruSubmit).not.toHaveBeenCalled();
   });
@@ -485,7 +485,7 @@ describe("导入 × MinerU 解析联动的通知触达", () => {
 // ---------- MinerU 解析后的自动补全（saveLlmSettings → backfillMeta → runJob 深链） ----------
 
 describe("设置保存 × MinerU 补全深链路", () => {
-  it("保存 AI 设置（带可用提供商）→ 后台补全 1 篇 → ok 通知与 llm 作业日志；quiet 补全不刷「AI 作业完成」", async () => {
+  it("保存 AI 设置（带可用 AI 服务）→ 后台补全 1 篇 → ok 通知与 llm 任务日志；quiet 补全不刷「AI 任务完成」", async () => {
     vi.mocked(saveSettings).mockResolvedValue({ version: 2, providers: [], usage: {} });
     vi.mocked(loadSettings).mockResolvedValue({
       version: 2,
@@ -522,7 +522,7 @@ describe("设置保存 × MinerU 补全深链路", () => {
       reads += 1;
       return detailOf("p-9", {
         pdfPath: "/papers/9.pdf",
-        parsedMarkdown: "# 已解析全文",
+        parsedMarkdown: "# 已全文",
         llmPreparedAt: reads >= 3 ? "2024-01-02T00:00:00.000Z" : null,
       });
     });
@@ -550,9 +550,9 @@ describe("设置保存 × MinerU 补全深链路", () => {
     // 「已保存」写在设置卡的按钮旁，不再弹短通知；日志照留。
     expect(getToasts()).toEqual([]);
     const messages = getEntries().map((e) => `${e.level}/${e.scope}/${e.message}`);
-    expect(messages).toContain("info/store/AI 服务设置已保存");
-    expect(messages).toContain("info/llm/AI 作业开始（job-bf）");
-    expect(messages).toContain("info/llm/AI 作业完成（job-bf）");
+    expect(messages).toContain("info/store/AI 服务已保存");
+    expect(messages).toContain("info/llm/AI 任务开始（job-bf）");
+    expect(messages).toContain("info/llm/AI 任务完成（job-bf）");
     // 自动补全 overwrite=false（用户编辑锁）+ quiet（不刷「AI 作业完成。」通知）。
     // 第四参带上开始时的 meta_rev 与作业 id，写入时再对一次，飞行中的手改不会被盖掉。
     expect(repo.applyPreparedMeta).toHaveBeenCalledWith(
@@ -561,7 +561,7 @@ describe("设置保存 × MinerU 补全深链路", () => {
       false,
       expect.objectContaining({ source: "llm", jobId: "job-bf" }),
     );
-    expect(getToasts().some((t) => t.text === "AI 作业完成。阅读状态未改动。")).toBe(false);
+    expect(getToasts().some((t) => t.text === "AI 任务完成。")).toBe(false);
   });
 
   it("保存 AI 设置失败：留 error 日志并向上抛出，由设置卡就地显示（数据未改动）", async () => {
@@ -575,11 +575,11 @@ describe("设置保存 × MinerU 补全深链路", () => {
 
     expect(getToasts()).toEqual([]);
     expect(getEntries()).toContainEqual(
-      expect.objectContaining({ level: "error", scope: "store", message: "保存 AI 服务设置失败", detail: "磁盘只读" }),
+      expect.objectContaining({ level: "error", scope: "store", message: "保存失败", detail: "磁盘只读" }),
     );
   });
 
-  it("保存提供商但无任何可用（缺 Key）：留 warn 日志，提醒由设置卡就地显示", async () => {
+  it("保存 AI 服务但无任何可用（缺 Key）：留 warn 日志，提醒由设置卡就地显示", async () => {
     vi.mocked(saveSettings).mockResolvedValue({ version: 2, providers: [], usage: {} });
     vi.mocked(loadSettings).mockResolvedValue({
       version: 2,
@@ -620,7 +620,7 @@ describe("设置保存 × MinerU 补全深链路", () => {
       expect.objectContaining({
         level: "warn",
         scope: "store",
-        message: "提供商列表已保存，但当前没有可用的 AI 服务",
+        message: "AI 服务列表已保存，但当前没有可用的 AI 服务",
       }),
     );
   });
@@ -655,7 +655,7 @@ describe("设置保存 × MinerU 补全深链路", () => {
 
     expect(getToasts()).toEqual([]);
     expect(getEntries()).toContainEqual(
-      expect.objectContaining({ level: "info", scope: "mineru", message: "MinerU 设置已保存，重新探测各解析源" }),
+      expect.objectContaining({ level: "info", scope: "mineru", message: "MinerU 设置已保存，重新测试解析服务" }),
     );
   });
 });
@@ -723,10 +723,10 @@ describe("领域管理的通知触达", () => {
 
     expect(useField.getState().flash).toMatchObject({
       tone: "error",
-      text: "删除领域失败：领域下仍有 12 篇论文，数据未改动。",
+      text: "删除领域失败：领域下仍有 12 篇论文。",
     });
     expect(getEntries()).toContainEqual(
-      expect.objectContaining({ level: "error", scope: "ui", message: "删除领域失败：领域下仍有 12 篇论文，数据未改动。" }),
+      expect.objectContaining({ level: "error", scope: "ui", message: "删除领域失败：领域下仍有 12 篇论文。" }),
     );
   });
 
@@ -807,7 +807,7 @@ describe("持久化异常 × 通知层互不破坏（Tauri 分支）", () => {
 
     // 降级只写一条 warn（logger 自身不走通知层，用户不可见，缓冲可查）。
     expect(
-      getEntries().some((e) => e.level === "warn" && e.message.includes("运行日志落盘失败")),
+      getEntries().some((e) => e.level === "warn" && e.message.includes("日志没能存到本机")),
     ).toBe(true);
     expect(fakeStore.set).toHaveBeenCalledTimes(1);
 
@@ -868,20 +868,20 @@ describe("既有行为回归基线", () => {
     useField.getState().setNoteDraft("p-1", "summary", null);
   });
 
-  it("LogPanel 的「复制当前结果」提示也走通知链：留 ok 日志且面板无需重挂载即可见", async () => {
+  it("LogPanel 的「复制」提示也走通知链：留 ok 日志且面板无需重挂载即可见", async () => {
     const writeText = vi.fn(async (_text: string) => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<LogPanel />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "复制当前结果" }));
+      fireEvent.click(screen.getByRole("button", { name: "复制" }));
     });
 
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(getToasts().map((t) => t.text)).toEqual(["已复制当前筛选结果（0 条）到剪贴板。"]);
-    expect(getEntries().at(-1)).toMatchObject({ level: "info", scope: "ui", message: "已复制当前筛选结果（0 条）到剪贴板。" });
+    expect(getToasts().map((t) => t.text)).toEqual(["已复制 0 条日志。"]);
+    expect(getEntries().at(-1)).toMatchObject({ level: "info", scope: "ui", message: "已复制 0 条日志。" });
     // 通知产生的新日志即时反映在已挂载面板（useSyncExternalStore 订阅链未断）。
-    expect(await screen.findByText(/已复制当前筛选结果（0 条）到剪贴板。/)).toBeInTheDocument();
+    expect(await screen.findByText(/已复制 0 条日志。/)).toBeInTheDocument();
   });
 
   it("错误通知自动消退（8s）也留「自动消退」关闭痕迹", async () => {

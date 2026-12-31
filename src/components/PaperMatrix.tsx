@@ -23,7 +23,7 @@ export function TitlePendingBadge({ onEdit }: { onEdit: () => void }) {
     <button
       type="button"
       className="ef-title-pending"
-      data-tip="这个标题来自文件名，是占位值。点击打开论文信息修改，或到文献库重查著录。"
+      data-tip="标题来自文件名，点击修改"
       onClick={(event) => {
         event.stopPropagation();
         onEdit();

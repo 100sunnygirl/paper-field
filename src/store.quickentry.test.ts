@@ -43,14 +43,14 @@ describe("createQuickEntry · 粘贴建档", () => {
     // 标识符建档不写标题：无来源标记的「未命名论文」可被文献库替换
     expect(paper?.title).toBe("未命名论文");
     expect(paper?.fieldSources?.title).toBeUndefined();
-    expect(useField.getState().flash?.text).toContain("已按 arXiv:2401.12345 建档");
+    expect(useField.getState().flash?.text).toContain("已添加 arXiv:2401.12345");
   });
 
   it("DOI：规整后入库", async () => {
     await useField.getState().createQuickEntry("https://doi.org/10.1038/s41586-024-12345-6");
     const paper = await repo.getPaper(useField.getState().selectedPaperId!);
     expect(paper?.doi).toBe("10.1038/s41586-024-12345-6");
-    expect(useField.getState().flash?.text).toContain("已按 DOI");
+    expect(useField.getState().flash?.text).toContain("已添加 DOI");
   });
 
   it("普通文字按标题建档（手动拥有的标题）", async () => {
@@ -64,7 +64,7 @@ describe("createQuickEntry · 粘贴建档", () => {
   it("空输入报错且不建档；过长非标识符内容拒绝当标题", async () => {
     await expect(useField.getState().createQuickEntry("   ")).rejects.toThrow("先粘贴");
     const before = (await repo.listPapers(domainId)).length;
-    await expect(useField.getState().createQuickEntry("很".repeat(201))).rejects.toThrow("200 字以内");
+    await expect(useField.getState().createQuickEntry("很".repeat(201))).rejects.toThrow("最多 200 字");
     expect((await repo.listPapers(domainId)).length).toBe(before);
   });
 });

@@ -60,7 +60,7 @@ function meta(patch: Partial<PreparedMeta> = {}): PreparedMeta {
   };
 }
 
-describe("著录合并：只补空白，飞行中的手改不被覆盖", () => {
+describe("论文信息合并：只补空白，飞行中的手改不被覆盖", () => {
   it("文件名标题可被文献库替换，用户填写的期刊保持 source=user", async () => {
     const domain = await repo.createDomain({ name: "多模态", code: "MM-01" });
     const paper = await repo.createPaper({
@@ -251,8 +251,8 @@ describe("笔记覆盖时来源写成模型", () => {
   });
 });
 
-describe("作业取消与写入竞态", () => {
-  it("取消之后的完成写入无效，著录也不再套用", async () => {
+describe("任务取消与写入竞态", () => {
+  it("取消之后的完成写入无效，论文信息也不再套用", async () => {
     const domain = await repo.createDomain({ name: "多模态", code: "MM-01" });
     const paper = await repo.createPaper({ domainId: domain.id });
     const job = await repo.createJob(paper.id, "prepareMeta", "prompt");

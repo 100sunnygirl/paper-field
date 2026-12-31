@@ -46,7 +46,7 @@ describe("Rail · 展开的侧边栏", () => {
     expect(button("入库")).not.toHaveAttribute("aria-describedby");
   });
 
-  it("入库的数字只数要动手的：核对标题、解析失败、没导进来", async () => {
+  it("入库的数字只数要动手的：核对标题、解析失败、导入失败", async () => {
     const paper = (id: string, extra: object) =>
       ({ id, title: id, readingStatus: "unread", pdfPath: `/x/${id}.pdf`, mineruStatus: "done", ...extra }) as PaperListItem;
     useField.setState({

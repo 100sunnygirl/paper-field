@@ -67,7 +67,7 @@ describe("MergeDomainDialog · 合并领域", () => {
 
     // 来源改成与目标相同：已选的目标留在下拉里照常显示，并说明原因。
     fireEvent.change(screen.getByLabelText("来源领域"), { target: { value: "d-2" } });
-    await screen.findByText("来源与目标是同一个领域，请换一个目标。");
+    await screen.findByText("请选两个不同的领域。");
     expect(screen.getByLabelText("目标领域")).toHaveValue("d-2");
     expect(screen.getByLabelText("目标领域")).toHaveDisplayValue(/指令对齐/);
     expect(screen.getByRole("button", { name: "确认合并" })).toBeDisabled();

@@ -41,8 +41,8 @@ describe("attachPaperPdf · 为已有论文关联/替换本机 PDF", () => {
     expect(fresh?.mineruStatus).toBe("pending");
     // 测试环境未配置解析源：诚实提示「尚未启用解析源」
     expect(useField.getState().flash?.tone).toBe("ok");
-    expect(useField.getState().flash?.text).toContain("已关联 PDF（late.pdf）");
-    expect(useField.getState().flash?.text).toContain("尚未启用解析源");
+    expect(useField.getState().flash?.text).toContain("已添加 PDF（late.pdf）");
+    expect(useField.getState().flash?.text).toContain("还没有启用解析服务");
   });
 
   it("替换已有 PDF：新文件覆盖旧路径（旧文件名不再保留）", async () => {
@@ -56,12 +56,12 @@ describe("attachPaperPdf · 为已有论文关联/替换本机 PDF", () => {
   it("重复关联同一文件给友好提示，不重复复制", async () => {
     const paper = await repo.createPaper({ domainId, title: "T", pdfPath: "/library/a.pdf", pdfOriginalPath: "/papers/a.pdf" });
     await useField.getState().attachPaperPdf(paper.id, "/papers/a.pdf");
-    expect(useField.getState().flash?.text).toBe("这篇论文已经关联这个文件。");
+    expect(useField.getState().flash?.text).toBe("这篇论文已经有这个 PDF 了。");
     const fresh = await repo.getPaper(paper.id);
     expect(fresh?.pdfPath).toBe("/library/a.pdf");
   });
 
-  it("文件打不开时重新关联：选回同一个原文件也重新收进来；别的论文的文件仍然拦下", async () => {
+  it("文件打不开时重新选择：选回同一个原文件也重新收进来；别的论文的文件仍然拦下", async () => {
     const paper = await repo.createPaper({ domainId, title: "T", pdfPath: "library/lost.pdf", pdfOriginalPath: "/papers/a.pdf" });
     await repo.createPaper({ domainId, title: "另一篇", pdfPath: "/library/b.pdf", pdfOriginalPath: "/papers/b.pdf" });
     await useField.getState().attachPaperPdf(paper.id, "/papers/a.pdf", { relink: true });

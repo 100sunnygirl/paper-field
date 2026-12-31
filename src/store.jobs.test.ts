@@ -92,8 +92,8 @@ afterEach(() => {
   handle.close();
 });
 
-describe("AI 作业的阶段实况", () => {
-  it("查文献库 → 请求模型 → 写入结果 → 结束：静默补全标注自动，完成计入本次完成", async () => {
+describe("AI 任务的阶段实况", () => {
+  it("查文献库 → AI 处理 → 保存 → 结束：静默补全标注自动，完成计入本次完成", async () => {
     const id = await makePaper();
     const reply = deferred<string>();
     vi.mocked(completeChat).mockReturnValue(reply.promise);
@@ -113,7 +113,7 @@ describe("AI 作业的阶段实况", () => {
     expect((await repo.listJobs())[0].status).toBe("done");
   });
 
-  it("模型报错：作业移出实况并计入本次失败，作业行记为失败", async () => {
+  it("模型报错：任务移出实况并计入本次失败，任务行记为失败", async () => {
     const id = await makePaper();
     vi.mocked(completeChat).mockRejectedValue(new Error("LLM HTTP 429"));
     await useField.getState().runPrepareMeta(id);
@@ -141,7 +141,7 @@ describe("AI 作业的阶段实况", () => {
     expect((await repo.listJobs())[0].status).toBe("cancelled");
   });
 
-  it("回写那一刻被取消：笔记与作业 done 同一个事务，整批不写", async () => {
+  it("回写那一刻被取消：笔记与任务 done 同一个事务，整批不写", async () => {
     const id = await makePaper();
     vi.mocked(completeChat).mockImplementation(async (input) => {
       // 模型返回后、回写之前作业被取消
@@ -153,7 +153,7 @@ describe("AI 作业的阶段实况", () => {
     expect(getActivity().tally.cancelled).toBe(1);
   });
 
-  it("双击起草只跑一个作业", async () => {
+  it("双击起草只跑一个任务", async () => {
     const id = await makePaper();
     const reply = deferred<string>();
     vi.mocked(completeChat).mockReturnValue(reply.promise);
@@ -165,8 +165,8 @@ describe("AI 作业的阶段实况", () => {
   });
 });
 
-describe("作业面板的队列操作", () => {
-  it("setJobsOpen 开关作业面板", () => {
+describe("任务面板的队列操作", () => {
+  it("setJobsOpen 开关任务面板", () => {
     useField.getState().setJobsOpen(true);
     expect(useField.getState().jobsOpen).toBe(true);
     useField.getState().setJobsOpen(false);
@@ -184,7 +184,7 @@ describe("作业面板的队列操作", () => {
     expect(await repo.listPendingMineru()).toEqual([p1]);
   });
 
-  it("停止批次：取消当前篇的进行中作业，其余排队论文全部移出并落库", async () => {
+  it("停止批次：取消当前篇的进行中任务，其余排队论文全部移出并落库", async () => {
     const [p1, p2, p3] = [await makePaper(true), await makePaper(true), await makePaper(true)];
     await repo.resetMineru([p1, p2, p3]);
     const batchId = queueBatch("mineru", [p1, p2, p3]);
@@ -210,7 +210,7 @@ describe("作业面板的队列操作", () => {
     for (const id of [p1, p2, p3]) expect((await repo.getPaper(id))!.mineruStatus).toBe("cancelled");
     expect(getActivity().batches[0].results).toEqual({ [p2]: "cancelled", [p3]: "cancelled" });
     expect(useField.getState().flash?.text).toBe(
-      "已在本机停止解析，3 篇不再写入。远端任务不撤回，可能仍在继续，配额或页数可能已经计入。",
+      "已停止解析，3 篇没有解析。已经提交的仍可能计入额度。",
     );
   });
 
@@ -235,7 +235,7 @@ describe("作业面板的队列操作", () => {
     // 确认后：旧版（含上次用的源）已快照，解析状态重置为 queued 并入链强制重提。
     expect(getReparseRecord(id)?.prev).toMatchObject({ provider: "api", markdown: "# 旧版全文" });
     expect((await repo.getPaper(id))!.mineruStatus).toBe("queued");
-    expect(useField.getState().flash?.text).toContain("对照新旧两版");
+    expect(useField.getState().flash?.text).toContain("对比新旧两版");
     await vi.waitFor(() => expect(vi.mocked(mineruSubmit)).toHaveBeenCalled());
   });
 
@@ -249,7 +249,7 @@ describe("作业面板的队列操作", () => {
     await useField.getState().retryMineru(id);
 
     expect(useField.getState().dialog).toBeNull();
-    expect(useField.getState().flash?.text).toContain("已将这篇论文发送到 MinerU 解析");
+    expect(useField.getState().flash?.text).toContain("已开始解析");
     await vi.waitFor(() => expect(vi.mocked(mineruSubmit)).toHaveBeenCalled());
   });
 
@@ -268,8 +268,7 @@ describe("作业面板的队列操作", () => {
     expect((await repo.getPaper(p2))!.mineruStatus).toBe("cancelled");
     expect((await repo.getPaper(p1))!.mineruStatus).toBe("queued");
     const flash = useField.getState().flash;
-    expect(flash?.text).toContain("已移出 2 篇排队论文，正在解析的一篇继续收尾");
-    expect(flash?.text).toContain("远端任务不撤回");
+    expect(flash?.text).toContain("已移出 2 篇，正在解析的一篇会继续");
     expect(flash?.action?.label).toBe("重新排队 2 篇");
     flash?.action?.run();
     await vi.waitFor(() => expect(retryMineruPapers).toHaveBeenCalledWith([p2, p3]));
@@ -288,7 +287,7 @@ describe("作业面板的队列操作", () => {
 
     const flash = useField.getState().flash;
     expect(flash?.text).toBe(
-      "已在本机停止解析，2 篇不再写入。远端任务不撤回，可能仍在继续，配额或页数可能已经计入。",
+      "已停止解析，2 篇没有解析。已经提交的仍可能计入额度。",
     );
     expect(flash?.action?.label).toBe("重新排队 2 篇");
     flash?.action?.run();
@@ -310,13 +309,13 @@ describe("作业面板的队列操作", () => {
     });
     await useField.getState().submitMineruRetry(id, { provider: "local" });
     expect(useField.getState().flash?.tone).toBe("warn");
-    expect(useField.getState().flash?.text).toContain("未启用");
+    expect(useField.getState().flash?.text).toContain("还没有启用");
 
     // 指定已启用的官方 API：直接重提，提示写明指定源；提交挂起不断言其后的轮询。
     vi.mocked(mineruSubmit).mockClear();
     await useField.getState().submitMineruRetry(id, { provider: "api" });
     expect((await repo.getPaper(id))!.mineruStatus).toBe("queued");
-    expect(useField.getState().flash?.text).toContain("指定官方 API");
+    expect(useField.getState().flash?.text).toContain("已开始解析（MinerU 官网）");
     // 提交在后台链上跑（默认失败收场不堵链）；第 4 参 = 指定源。
     await vi.waitFor(() => expect(vi.mocked(mineruSubmit).mock.calls.length).toBeGreaterThanOrEqual(1), 5000);
     const overrideCall = vi.mocked(mineruSubmit).mock.calls.find((call) => call[3] === "api");
@@ -329,7 +328,7 @@ describe("作业面板的队列操作", () => {
     beginBatchItem(batchId, "p1");
     await useField.getState().stopMineruBatch(batchId);
     expect(getActivity().batches[0].results).toEqual({ p2: "cancelled" });
-    expect(useField.getState().flash?.text).toBe("已停止补全，2 篇不再写入。");
+    expect(useField.getState().flash?.text).toBe("已停止，2 篇没有补全。");
   });
 
   it("清空其余：保留下一篇排队论文，其余移出并落库为已取消", async () => {
@@ -347,7 +346,7 @@ describe("作业面板的队列操作", () => {
     expect(getActivity().batches[0].results).toEqual({ [p3]: "cancelled", [p4]: "cancelled" });
     expect(getActivity().batches[0].paperIds).toEqual([p1, p2, p3, p4]);
     for (const id of [p3, p4]) expect((await repo.getPaper(id))!.mineruStatus).toBe("cancelled");
-    expect(useField.getState().flash?.text).toBe("已移出 2 篇，保留下一篇继续解析。");
+    expect(useField.getState().flash?.text).toBe("已移出 2 篇。");
   });
 
   it("reorderQueue 调整批次内排队顺序（置顶后 p3 排在 p2 前面）", () => {
@@ -358,7 +357,7 @@ describe("作业面板的队列操作", () => {
     expect(getActivity().batches[0].paperIds).toEqual(["p1", "p3", "p2"]);
   });
 
-  it("继续本批：解析源测试通过后只恢复未完成篇（已完成与移出的不动）", async () => {
+  it("继续本批：解析服务测试通过后只恢复未完成篇（已完成与移出的不动）", async () => {
     const [p1, p2, p3] = [await makePaper(true), await makePaper(true), await makePaper(true)];
     await repo.resetMineru([p1, p2, p3]);
     const batchId = queueBatch("mineru", [p1, p2, p3]);
@@ -374,7 +373,7 @@ describe("作业面板的队列操作", () => {
     await useField.getState().resumeHaltedBatch(batchId);
 
     expect(useField.getState().flash?.tone).toBe("ok");
-    expect(useField.getState().flash?.text).toContain("已恢复本批剩余 1 篇");
+    expect(useField.getState().flash?.text).toContain("已继续解析剩下的 1 篇");
     expect((await repo.getPaper(p2))!.mineruStatus).toBe("queued");
     expect((await repo.getPaper(p3))!.mineruStatus).toBe("cancelled");
     // 恢复只带未完成的那一篇，作为新批次入链。
@@ -382,7 +381,7 @@ describe("作业面板的队列操作", () => {
     expect(resumed?.paperIds).toEqual([p2]);
   });
 
-  it("继续本批：解析源全部不可用时不恢复，论文状态不动", async () => {
+  it("继续本批：解析服务全部不可用时不恢复，论文状态不动", async () => {
     const p1 = await makePaper(true);
     const batchId = queueBatch("mineru", [p1]);
     startBatch(batchId);
@@ -394,7 +393,7 @@ describe("作业面板的队列操作", () => {
     await useField.getState().resumeHaltedBatch(batchId);
 
     expect(useField.getState().flash?.tone).toBe("warn");
-    expect(useField.getState().flash?.text).toContain("解析源测试未通过");
+    expect(useField.getState().flash?.text).toContain("解析服务连不上");
     expect((await repo.getPaper(p1))!.mineruStatus).toBe("pending");
   });
 
@@ -402,10 +401,10 @@ describe("作业面板的队列操作", () => {
     const batchId = queueBatch("mineru", ["p1", "p2"]);
     startBatch(batchId);
     useField.getState().pauseBatchAfterCurrent(batchId);
-    expect(useField.getState().flash?.text).toContain("当前一篇完成后暂停本批");
+    expect(useField.getState().flash?.text).toContain("这篇完成后会暂停");
   });
 
-  it("openPaperFulltext：跳到该论文并自动展开「解析全文」折叠区", async () => {
+  it("openPaperFulltext：跳到该论文并自动展开「全文」折叠区", async () => {
     const id = await makePaper(true);
     await repo.saveParsedMarkdown(id, "# 全文");
     // 阅读页的全文折叠区：挂一个同 id 的 details 模拟挂载后的 DOM。
@@ -428,7 +427,7 @@ describe("作业面板的队列操作", () => {
     expect(useField.getState().selectedPaperId).toBe("keep");
   });
 
-  it("删除论文先取消它的在途作业", async () => {
+  it("删除论文先取消它的在途任务", async () => {
     const id = await makePaper();
     const reply = deferred<string>();
     vi.mocked(completeChat).mockReturnValue(reply.promise);

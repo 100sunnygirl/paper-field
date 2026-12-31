@@ -88,6 +88,6 @@ export function restoreSummaryLines(backup: BackupSummary, current: number, lost
     `当前文库：${current} 篇文献`,
     ...(lost > 0 ? [`⚠ 当前文库有 ${lost} 篇不在备份里，恢复后这些论文会丢失。`] : []),
     ...(backup.settingsNotice ? [backup.settingsNotice] : []),
-    "恢复会用备份替换当前文库，原文件会移到 pre-restore 目录。确定后应用将重启。",
+    "恢复会替换现在的文库，原来的数据会另存一份。确定后会重启。",
   ];
 }

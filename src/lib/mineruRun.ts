@@ -73,7 +73,7 @@ export function setMineruTiming(next: Partial<typeof timing>): void {
   Object.assign(timing, next);
 }
 
-export const STALE_CRED_ERROR = "设置已变或升级缺指纹，请重新解析";
+export const STALE_CRED_ERROR = "设置变了，请重新解析";
 
 async function resumeAllowed(paper: {
   mineruStatus: string | null;
@@ -280,7 +280,7 @@ async function pollStatuses(
   const detail = last instanceof Error ? last.message : String(last);
   // 恢复/轮询仅同源：源级错误不自动换源（short_id 与 batch_id 命名空间不同），
   // 指引用户点「重新解析」由后端按回退顺序重选源重新提交。
-  throw new Error(`解析源不可用（${detail}）。可点击重新解析换源重提。`);
+  throw new Error(`解析服务连不上（${detail}）。`);
 }
 
 /**
@@ -493,19 +493,18 @@ const CONSECUTIVE_FAIL_LIMIT = 3;
 export function minuDowngradeAdvice(settings: MineruSettingsV2): string {
   const hasDoclib = settings.local.enabled || settings.ssh.enabled;
   const hasApi = settings.api.hasToken;
+  if (!hasDoclib && !hasApi) return "启用一个解析服务";
   const parts: string[] = [];
-  if (hasDoclib && settings.tier !== "flash") parts.push("把解析档位降到 flash 再试");
-  if (hasApi && settings.api.modelVersion !== "pipeline") parts.push("官方 API 换回 pipeline 模型版本");
-  if (settings.pageRange !== "all") parts.push("或把页码范围再缩小（如先解析前 20 页）分批解析");
-  else parts.push("或缩小页码范围（如 1-20）分批解析");
-  if (hasApi && (hasDoclib || !parts.length)) parts.push("确认官方 API Token 仍有效");
-  if (!hasDoclib && !hasApi) parts.push("先在设置页启用一个解析源");
-  return parts.slice(0, 2).join("，");
+  if (hasDoclib && settings.tier !== "flash") parts.push("把解析质量降到 flash");
+  if (hasApi && settings.api.modelVersion !== "pipeline") parts.push("把 MinerU 官网的模型换回「快速」");
+  parts.push(settings.pageRange === "all" ? "缩小页码范围，例如 1-20" : "缩小页码范围");
+  if (hasApi) parts.push("检查 Token 是否过期");
+  return parts.slice(0, 2).join("，或");
 }
 
-export const PAUSED_ERROR = "连续失败已暂停，可在 INTAKE 页重试";
+export const PAUSED_ERROR = "连续失败，已暂停";
 /** 用户「当前篇完成后暂停」写进论文的暂停原因（「继续本批」恢复）。 */
-export const USER_PAUSED_ERROR = "已按要求暂停，可在作业面板继续本批";
+export const USER_PAUSED_ERROR = "已暂停";
 
 /** 「当前篇完成后暂停」标记：当前篇正常收尾后，剩余论文按暂停口径写库（可「继续本批」）。 */
 const pauseAfterCurrent = new Set<number>();
@@ -640,7 +639,7 @@ export async function runMineruBatch(
     if (pausedCount) {
       if (pausedByUser) {
         log.info("mineru", `按要求暂停批次：剩余 ${pausedCount} 篇`);
-        host.flash("ok", `已按要求暂停，剩余 ${pausedCount} 篇未处理。稍后可在作业面板「继续本批」。`);
+        host.flash("ok", `已暂停，还剩 ${pausedCount} 篇没有处理。`);
         return;
       }
       log.warn("mineru", `连续失败 ${consecutiveFails} 篇，熔断暂停剩余 ${pausedCount} 篇`);
@@ -649,14 +648,14 @@ export async function runMineruBatch(
         key: "parse-paused",
         tone: "error",
         title: "MinerU 解析已暂停",
-        body: `连续失败 ${consecutiveFails} 篇，剩余 ${pausedCount} 篇未处理。下一步建议：${minuDowngradeAdvice(host.mineru())}，再到入库页重试。`,
+        body: `连续失败 ${consecutiveFails} 篇，剩余 ${pausedCount} 篇没有处理。请${minuDowngradeAdvice(host.mineru())}，再到入库重试。`,
         needsDecision: true,
         actions: [
           { label: "去入库", to: "intake" },
           { label: "去设置", to: "settings", target: "mineru" },
         ],
       });
-      notifyAway(prefs, "MinerU 解析已暂停", `连续失败 ${consecutiveFails} 篇，剩余 ${pausedCount} 篇未处理`, true);
+      notifyAway(prefs, "MinerU 解析已暂停", `连续失败 ${consecutiveFails} 篇，剩余 ${pausedCount} 篇没有处理`, true);
       return;
     }
     state = "done";
@@ -670,7 +669,7 @@ export async function runMineruBatch(
         key: "parse-failed",
         tone: "error",
         title: `MinerU 解析失败 ${fail} 篇`,
-        body: `${ok ? `另有 ${ok} 篇完成 · ` : ""}用时 ${elapsedText}。可在入库页重试；反复失败可${minuDowngradeAdvice(host.mineru())}。`,
+        body: `${ok ? `另有 ${ok} 篇完成 · ` : ""}用时 ${elapsedText}。可以在入库重试。还不行就${minuDowngradeAdvice(host.mineru())}。`,
         needsDecision: true,
         // 关掉提醒：不弹卡片，但失败仍进列表和未读数。
         silent: !prefs.enabled,
@@ -684,7 +683,7 @@ export async function runMineruBatch(
       host.notice({
         tone: "ok",
         title: `MinerU 解析完成 ${ok} 篇`,
-        body: `用时 ${elapsedText}。${noAi ? "已查询文献库补著录；尚未配置 AI，其余字段可配置后再补。" : "阅读状态未改动。"}`,
+        body: `用时 ${elapsedText}。${noAi ? "设置 AI 服务后可以补全更多信息。" : ""}`,
         actions: [
           ...(noAi ? [{ label: "去设置", to: "settings" as const, target: "llm" }] : []),
           ...(firstOk ? [{ label: ok === 1 ? "查看全文" : "去读第一篇", to: "fulltext" as const, target: firstOk }] : []),
@@ -721,8 +720,8 @@ export async function resumeMineru(host: Host): Promise<void> {
     host.notice({
       key: "parse-stale",
       tone: "error",
-      title: `${stale} 篇论文没有续上解析`,
-      body: "解析源设置已变，或这几篇是旧版本提交的，上次的任务不能继续。请在入库页重新解析。",
+      title: `${stale} 篇论文需要重新解析`,
+      body: "上次的任务不能继续了，请在入库重新解析。",
       needsDecision: true,
       actions: [{ label: "去入库", to: "intake" }],
     });
@@ -770,11 +769,11 @@ export async function backfillMeta(host: Host): Promise<void> {
           key: "meta-paused",
           tone: "error",
           title: "AI 补全已暂停",
-          body: `连续失败 ${consecutiveFails} 篇，剩余 ${next.length} 篇未处理。请检查 AI 服务的 Key、地址和模型，保存设置后会再试一次。`,
+          body: `连续失败 ${consecutiveFails} 篇，剩余 ${next.length} 篇没有处理。请检查 AI 服务的 Key、地址和模型。`,
           needsDecision: true,
           actions: [{ label: "去设置", to: "settings", target: "llm" }],
         });
-        notifyAway(prefs, "AI 补全已暂停", `连续失败 ${consecutiveFails} 篇，剩余 ${next.length} 篇未处理`, true);
+        notifyAway(prefs, "AI 补全已暂停", `连续失败 ${consecutiveFails} 篇，剩余 ${next.length} 篇没有处理`, true);
         return;
       }
       const id = next[0];
@@ -809,7 +808,7 @@ export async function backfillMeta(host: Host): Promise<void> {
     journalFinish(journalId, state);
   }
   if (pausedByUser) {
-    host.flash("ok", "已按要求暂停补全，剩余论文可稍后在作业面板「继续本批」。");
+    host.flash("ok", "已暂停补全。");
     return;
   }
   const elapsedText = formatSpan(Date.now() - startedAtMs);
@@ -819,7 +818,7 @@ export async function backfillMeta(host: Host): Promise<void> {
     host.notice({
       tone: filled ? "warn" : "error",
       title: `AI 补全失败 ${failed} 篇`,
-      body: `${filled ? `另有 ${filled} 篇已补全 · ` : ""}用时 ${elapsedText}。失败原因与重试在作业面板的「最近结束」。`,
+      body: `${filled ? `另有 ${filled} 篇已补全 · ` : ""}用时 ${elapsedText}。`,
       silent: !prefs.enabled,
       actions: [{ label: "查看失败", to: "jobs" }],
     });
@@ -828,7 +827,7 @@ export async function backfillMeta(host: Host): Promise<void> {
     host.notice({
       tone: "ok",
       title: `已为 ${filled} 篇论文补全信息`,
-      body: `用时 ${elapsedText}。阅读状态未改动。`,
+      body: `用时 ${elapsedText}。`,
       actions: firstOk
         ? [
             single

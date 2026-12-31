@@ -157,7 +157,7 @@ describe("检测 · Tauri 落盘", () => {
     await vi.advanceTimersByTimeAsync(0);
     const entries = fresh.getEntries();
     expect(entries[0]!.message).toBe("早期条目");
-    expect(entries.some((e) => e.level === "warn" && e.message.includes("读取失败"))).toBe(true);
+    expect(entries.some((e) => e.level === "warn" && e.message.includes("没能读出来"))).toBe(true);
   });
 
   it("启动回读与 clear() 竞态：清空之后不应被在途回读复活旧日志", async () => {
@@ -236,7 +236,7 @@ describe("检测 · Tauri 落盘", () => {
     const entries = fresh.getEntries();
     expect(entries).toHaveLength(1);
     expect(entries[0]!.level).toBe("warn");
-    expect(entries[0]!.message).toContain("读取失败");
+    expect(entries[0]!.message).toContain("没能读出来");
     // 降级后继续写入：不再有任何落盘动作
     fresh.log.error("app", "降级后的错误");
     await vi.advanceTimersByTimeAsync(60_000);

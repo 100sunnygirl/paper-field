@@ -62,10 +62,10 @@ export function TaskProgress({
     ? "正在停止，等当前这一项完成"
     : total
       ? left === null
-        ? "正在估算剩余时间"
+        ? "正在估算"
         : `已用 ${formatSpanShort(spent)} · 预计剩余 ${formatSpanShort(left)}`
       : spent >= LOADING_LONG_MS
-        ? "比平时久。可以先去做别的，完成后会在右下角提示"
+        ? "比平时久，完成后会提醒你"
         : `已用 ${formatSpanShort(spent)}`;
   return (
     <div className="ef-task">

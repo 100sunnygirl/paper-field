@@ -88,7 +88,7 @@ export async function runTracked(
   let error: string | null = null;
   // AI 作业逐个留日志（解析作业由批次日志覆盖，不再逐篇刷）。
   const aiJob = options.type !== "mineruParse";
-  if (aiJob) log.info("llm", `AI 作业开始（${job.id}）`);
+  if (aiJob) log.info("llm", `AI 任务开始（${job.id}）`);
   const ctx: JobCtx = {
     jobId: job.id,
     paperId: options.paperId,
@@ -110,7 +110,7 @@ export async function runTracked(
     });
   try {
     outcome = await body(ctx);
-    if (aiJob && outcome === "done") log.info("llm", `AI 作业完成（${job.id}）`);
+    if (aiJob && outcome === "done") log.info("llm", `AI 任务完成（${job.id}）`);
     // body 落库失败返回 cancelled 不一定是作业已被取消（也可能是所有权被收回），作业行不能挂在 running。
     if (outcome === "cancelled") await finishCancelled();
     return { jobId: job.id, outcome, error: null };
@@ -127,7 +127,7 @@ export async function runTracked(
     });
     // 落库时作业已被取消：以取消收场，不报失败。
     outcome = marked ? "error" : "cancelled";
-    if (aiJob && marked) log.error("llm", `AI 作业失败（${job.id}）`, error);
+    if (aiJob && marked) log.error("llm", `AI 任务失败（${job.id}）`, error);
     return { jobId: job.id, outcome, error: marked ? error : null };
   } finally {
     live.delete(job.id);

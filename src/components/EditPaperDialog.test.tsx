@@ -103,14 +103,15 @@ afterEach(() => {
 let noopWindowKeydown = () => {};
 
 describe("EditPaperDialog · 年份校验（F9：NaN 不落库）", () => {
-  it('年份输入 "abc" 显示行内错误并禁用保存', () => {
+  it('年份输入 "abc" 显示行内错误，保存不提交', () => {
     openWith(fakeDetail());
     render(<EditPaperDialog />);
     const year = screen.getByLabelText("年份");
     fireEvent.change(year, { target: { value: "abc" } });
     expect(year).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText(/年份需为数字，例如 2024。当前输入不会被保存。/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存论文信息" })).toBeDisabled();
+    expect(screen.getByText("年份要写成数字，例如 2024")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(useField.getState().savePaperPatch).not.toHaveBeenCalled();
   });
 
   it('改回 "2024" 后可保存且提交数字年份', async () => {
@@ -120,8 +121,8 @@ describe("EditPaperDialog · 年份校验（F9：NaN 不落库）", () => {
     const year = screen.getByLabelText("年份");
     fireEvent.change(year, { target: { value: "abc" } });
     fireEvent.change(year, { target: { value: "2024" } });
-    expect(screen.queryByText(/年份需为数字/)).toBeNull();
-    const save = screen.getByRole("button", { name: "保存论文信息" });
+    expect(screen.queryByText(/年份要写成数字/)).toBeNull();
+    const save = screen.getByRole("button", { name: "保存" });
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() => expect(useField.getState().savePaperPatch).toHaveBeenCalledTimes(1));
@@ -132,7 +133,7 @@ describe("EditPaperDialog · 年份校验（F9：NaN 不落库）", () => {
     openWith(fakeDetail());
     render(<EditPaperDialog />);
     fireEvent.change(screen.getByLabelText("年份"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().savePaperPatch).toHaveBeenCalled());
     expect(vi.mocked(useField.getState().savePaperPatch).mock.calls[0]![1]).toMatchObject({ year: null });
   });
@@ -149,7 +150,7 @@ describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     // 提示写在对话框里（短通知会被对话框的焦点圈挡住）。
-    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存。可保存后关闭，或再按一次 Esc 放弃修改。");
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改还没保存。再按一次 Esc 会放弃。");
     expect(useField.getState().flash).toBeNull();
 
     fireEvent.mouseDown(backdropOf());
@@ -181,7 +182,7 @@ describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
     expect(appLevelClose).not.toHaveBeenCalled();
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改还没保存");
 
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
@@ -190,24 +191,6 @@ describe("EditPaperDialog · dirty 关闭否决（F8）", () => {
   it("非 dirty 时一次 Esc 即关闭", async () => {
     openWith(fakeDetail());
     render(<EditPaperDialog />);
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(useField.getState().dialog).toBeNull());
-  });
-
-  it("保存后 dirty 解除：Esc 一次即关闭（不再否决）", async () => {
-    const detail = fakeDetail();
-    const savePaperPatch = vi.fn(async (_id: string, _patch: Parameters<typeof repo.updatePaper>[1]) => undefined);
-    // 模拟保存成功后 store.refresh 带回新 paper 的闭环。
-    useField.setState({ dialog: "edit-paper", dialogPaperId: detail.id, paper: detail, selectedPaperId: detail.id, savePaperPatch });
-    render(<EditPaperDialog />);
-    fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "Saved Title" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
-    await waitFor(() => expect(savePaperPatch).toHaveBeenCalledTimes(1));
-    // 保存成功即清掉 dirty：一次 Esc 就关闭，不再误报「尚未保存」。
-    // 让保存完成后的状态更新落地
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
   });
@@ -224,7 +207,7 @@ describe("EditPaperDialog · 作者编辑", () => {
     fireEvent.click(screen.getByRole("button", { name: "编辑作者" }));
     const inputs = screen.getAllByLabelText("机构");
     fireEvent.change(inputs[0], { target: { value: "MIT" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存作者" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().saveAuthors).toHaveBeenCalledTimes(1));
     const saved = vi.mocked(useField.getState().saveAuthors).mock.calls[0]![1];
     expect(saved[0].affiliation).toBe("MIT");
@@ -288,7 +271,7 @@ describe("ConfirmMetaDialog · 字段级对照勾选", () => {
       selectedPaperId: "paper-1",
     });
     render(<ConfirmMetaDialog />);
-    expect(screen.getByText(/没有可逐项选择的字段/)).toBeInTheDocument();
+    expect(screen.getByText(/会覆盖全部字段/)).toBeInTheDocument();
   });
 });
 
@@ -362,7 +345,7 @@ describe("EditPaperDialog · 按打开快照保存（M7）", () => {
 
     expect(screen.getByLabelText("英文标题")).toHaveValue("User Title");
     expect(screen.getByLabelText("摘要")).toHaveValue("filled by llm");
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().savePaperPatch).toHaveBeenCalledTimes(1));
     const patch = vi.mocked(useField.getState().savePaperPatch).mock.calls[0]![1];
     expect(patch).toEqual({ title: "User Title" });
@@ -387,18 +370,18 @@ describe("EditPaperDialog · 按打开快照保存（M7）", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改还没保存");
   });
 });
 
-describe("EditPaperDialog · 目标锁定与「完成」", () => {
-  it("「完成」走未保存检查：有未保存修改时不直接关闭", () => {
+describe("EditPaperDialog · 目标锁定与「取消」", () => {
+  it("「取消」走未保存检查：有未保存修改时不直接关闭", () => {
     openWith(fakeDetail());
     render(<EditPaperDialog />);
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "改了没存" } });
-    fireEvent.click(screen.getByRole("button", { name: "完成" }));
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(useField.getState().dialog).toBe("edit-paper");
-    expect(screen.getByRole("alert")).toHaveTextContent("有修改尚未保存");
+    expect(screen.getByRole("alert")).toHaveTextContent("有修改还没保存");
     fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
     expect(useField.getState().dialog).toBeNull();
   });
@@ -409,11 +392,11 @@ describe("EditPaperDialog · 目标锁定与「完成」", () => {
     useField.setState({ savePaperPatch });
     render(<EditPaperDialog />);
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "没存上的标题" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("没有保存：磁盘只读。输入已保留，可直接重试。");
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("没有保存：磁盘只读。输入还在，可以重试。");
     expect(screen.getByLabelText("英文标题")).toHaveValue("没存上的标题");
     savePaperPatch.mockResolvedValue(undefined);
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
@@ -427,7 +410,7 @@ describe("EditPaperDialog · 目标锁定与「完成」", () => {
     act(() => useField.setState({ selectedPaperId: "paper-b", paper: fakeDetail({ id: "paper-b", title: "B" }) }));
     await waitFor(() => expect(screen.getByLabelText("英文标题")).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "A 的新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().savePaperPatch).toHaveBeenCalled());
     expect(vi.mocked(useField.getState().savePaperPatch).mock.calls[0]![0]).toBe("paper-a");
   });
@@ -455,22 +438,22 @@ describe("EditPaperDialog · 选中被改走时保留未保存的修改", () => 
     await act(async () => resolveLoad(detail));
     expect(getPaper).toHaveBeenCalledWith("paper-1");
     expect(screen.getByLabelText("英文标题")).toHaveValue("Unsaved Title");
-    fireEvent.click(screen.getByRole("button", { name: "保存论文信息" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().savePaperPatch).toHaveBeenCalledTimes(1));
     expect(vi.mocked(useField.getState().savePaperPatch).mock.calls[0]![0]).toBe("paper-1");
     getPaper.mockRestore();
   });
 });
 
-describe("EditPaperDialog · 保存全部并关闭", () => {
-  it("一次提交著录与作者两处修改并关闭对话框", async () => {
+describe("EditPaperDialog · 一次保存论文信息和作者", () => {
+  it("一次提交论文信息与作者两处修改并关闭对话框", async () => {
     openWith(fakeDetail());
     render(<EditPaperDialog />);
     fireEvent.change(screen.getByLabelText("英文标题"), { target: { value: "New Title" } });
     fireEvent.click(screen.getByRole("button", { name: "编辑作者" }));
     fireEvent.change(screen.getByLabelText("作者 1"), { target: { value: "Alice Smith" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存全部并关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
     expect(useField.getState().savePaperPatch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(useField.getState().savePaperPatch).mock.calls[0]![1]).toMatchObject({ title: "New Title" });
@@ -486,7 +469,7 @@ describe("EditPaperDialog · 保存全部并关闭", () => {
     fireEvent.click(screen.getByRole("button", { name: "编辑作者" }));
     fireEvent.change(screen.getByLabelText("作者 1"), { target: { value: "Alice Smith" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存全部并关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.getByLabelText("年份")).toHaveFocus());
     expect(useField.getState().dialog).toBe("edit-paper");
     expect(useField.getState().savePaperPatch).not.toHaveBeenCalled();
@@ -496,13 +479,13 @@ describe("EditPaperDialog · 保存全部并关闭", () => {
   it("没有修改时直接关闭，不触发任何保存", async () => {
     openWith(fakeDetail());
     render(<EditPaperDialog />);
-    fireEvent.click(screen.getByRole("button", { name: "保存全部并关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().dialog).toBeNull());
     expect(useField.getState().savePaperPatch).not.toHaveBeenCalled();
     expect(useField.getState().saveAuthors).not.toHaveBeenCalled();
   });
 
-  it("保存失败时留在对话框：成功的著录不重复提交，作者仍可重试", async () => {
+  it("保存失败时留在对话框：成功的论文信息不重复提交，作者仍可重试", async () => {
     const detail = fakeDetail();
     useField.setState({
       dialog: "edit-paper",
@@ -519,7 +502,7 @@ describe("EditPaperDialog · 保存全部并关闭", () => {
     fireEvent.click(screen.getByRole("button", { name: "编辑作者" }));
     fireEvent.change(screen.getByLabelText("作者 1"), { target: { value: "Alice Smith" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存全部并关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().saveAuthors).toHaveBeenCalledTimes(1));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -539,14 +522,14 @@ describe("EditPaperDialog · 作者名单粘贴自动拆分", () => {
     fireEvent.change(screen.getByLabelText("粘贴作者名单"), {
       target: { value: "1. Alice Smith (MIT)\n（2）Bob Lee（北大）\n③ Carol Wu、张三" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "拆分为作者行" }));
+    fireEvent.click(screen.getByRole("button", { name: "拆分" }));
 
     expect((screen.getByLabelText("作者 1") as HTMLInputElement).value).toBe("Alice Smith");
     expect((screen.getByLabelText("作者 2") as HTMLInputElement).value).toBe("Bob Lee");
     expect((screen.getByLabelText("作者 3") as HTMLInputElement).value).toBe("Carol Wu");
     expect((screen.getByLabelText("作者 4") as HTMLInputElement).value).toBe("张三");
-    // 拆分即视为修改：直接保存作者会把新名单落库
-    fireEvent.click(screen.getByRole("button", { name: "保存作者" }));
+    // 拆分即视为修改：直接保存会把新名单落库
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().saveAuthors).toHaveBeenCalledTimes(1));
     const saved = vi.mocked(useField.getState().saveAuthors).mock.calls[0]![1];
     expect(saved.map((a) => a.name)).toEqual(["Alice Smith", "Bob Lee", "Carol Wu", "张三"]);
@@ -558,9 +541,9 @@ describe("EditPaperDialog · 作者名单粘贴自动拆分", () => {
     fireEvent.click(screen.getByRole("button", { name: "编辑作者" }));
     fireEvent.click(screen.getByRole("button", { name: "粘贴整段名单…" }));
     fireEvent.change(screen.getByLabelText("粘贴作者名单"), { target: { value: "  、；, and " } });
-    fireEvent.click(screen.getByRole("button", { name: "拆分为作者行" }));
+    fireEvent.click(screen.getByRole("button", { name: "拆分" }));
 
-    expect(screen.getByText(/没有识别到作者姓名/)).toBeInTheDocument();
+    expect(screen.getByText(/没认出作者姓名/)).toBeInTheDocument();
     expect((screen.getByLabelText("作者 1") as HTMLInputElement).value).toBe("Haotian Liu");
   });
 
@@ -572,7 +555,7 @@ describe("EditPaperDialog · 作者名单粘贴自动拆分", () => {
     fireEvent.change(screen.getByLabelText("粘贴作者名单"), {
       target: { value: "Alice Smith, Bob Lee, Carol Wu" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "拆分为作者行" }));
+    fireEvent.click(screen.getByRole("button", { name: "拆分" }));
 
     // 下移第一位 → [Bob, Alice, Carol]
     fireEvent.click(screen.getByRole("button", { name: "下移作者 1" }));
@@ -584,7 +567,7 @@ describe("EditPaperDialog · 作者名单粘贴自动拆分", () => {
     // 首位不能上移
     expect(screen.getByRole("button", { name: "上移作者 1" })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "保存作者" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(useField.getState().saveAuthors).toHaveBeenCalledTimes(1));
     expect(vi.mocked(useField.getState().saveAuthors).mock.calls[0]![1].map((a) => a.name)).toEqual([
       "Bob Lee",
@@ -601,17 +584,17 @@ describe("EditPaperDialog · 关联/替换本机 PDF", () => {
   it("浏览器预览：字段保持只读，不显示选择按钮", () => {
     openWith(fakeDetail({ pdfPath: null }));
     render(<EditPaperDialog />);
-    expect((screen.getByLabelText("本地 PDF") as HTMLInputElement).value).toBe("尚未关联本地 PDF");
-    expect(screen.queryByRole("button", { name: "关联 PDF 文件…" })).toBeNull();
+    expect((screen.getByLabelText("本地 PDF") as HTMLInputElement).value).toBe("还没有 PDF");
+    expect(screen.queryByRole("button", { name: "添加 PDF…" })).toBeNull();
   });
 
-  it("已关联 PDF 的论文显示文件名与「替换 PDF 文件…」", () => {
+  it("已添加 PDF 的论文显示文件名与「替换 PDF…」", () => {
     asTauri();
     openWith(fakeDetail());
     useField.setState({ attachPaperPdf: vi.fn(async () => undefined) });
     render(<EditPaperDialog />);
     expect((screen.getByLabelText("本地 PDF") as HTMLInputElement).value).toBe("/local/llava.pdf");
-    expect(screen.getByRole("button", { name: "替换 PDF 文件…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "替换 PDF…" })).toBeInTheDocument();
   });
 
   it("桌面端：选择文件后交给 attachPaperPdf（替换已有文件时按钮文案跟着变）", async () => {
@@ -621,10 +604,10 @@ describe("EditPaperDialog · 关联/替换本机 PDF", () => {
     openWith(fakeDetail({ pdfPath: null }));
     useField.setState({ attachPaperPdf });
     render(<EditPaperDialog />);
-    fireEvent.click(screen.getByRole("button", { name: "关联 PDF 文件…" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加 PDF…" }));
     await waitFor(() => expect(pickPdfFiles).toHaveBeenCalledWith(false));
     vi.mocked(pickPdfFiles).mockResolvedValueOnce(["/papers/llava-v2.pdf"]);
-    fireEvent.click(screen.getByRole("button", { name: "关联 PDF 文件…" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加 PDF…" }));
     await waitFor(() => expect(attachPaperPdf).toHaveBeenCalledWith("paper-1", "/papers/llava-v2.pdf"));
   });
 

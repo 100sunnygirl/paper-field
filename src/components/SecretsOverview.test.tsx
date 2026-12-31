@@ -49,29 +49,30 @@ function primeState() {
   });
 }
 
-describe("SecretsOverview · 密钥与令牌总览", () => {
+describe("SecretsOverview · 密钥总览", () => {
   beforeEach(() => {
     useField.setState(useField.getInitialState(), true);
     localStorage.clear();
   });
 
-  it("逐项显示保存状态：已保存 / 未配置，未保存项没有清除按钮", () => {
+  it("只列已保存的密钥", () => {
     primeState();
     render(<SecretsOverview />);
-    const block = screen.getByRole("article", { name: "密钥与令牌" });
+    const block = screen.getByRole("article", { name: "密钥" });
     expect(withinText(block, "AI Key · DeepSeek")).toMatch(/已保存/);
-    expect(withinText(block, "AI Key · 自定义服务")).toMatch(/未配置/);
-    expect(withinText(block, "MinerU Token · 官方 API")).toMatch(/已保存/);
+    expect(block.textContent).not.toContain("AI Key · 自定义服务");
+    expect(withinText(block, "MinerU Token")).toMatch(/已保存/);
     expect(withinText(block, "OpenAlex API Key")).toMatch(/已保存/);
-    expect(withinText(block, "Semantic Scholar API Key")).toMatch(/未配置/);
+    expect(block.textContent).not.toContain("Semantic Scholar API Key");
     expect(screen.queryByRole("button", { name: "清除 AI Key · 自定义服务" })).not.toBeInTheDocument();
   });
 
-  it("「定位」跳到对应设置卡（openSystemCard）", () => {
+  it("「修改」跳到对应设置卡（openSystemCard）", () => {
     const openSystemCard = vi.fn();
+    primeState();
     useField.setState({ openSystemCard });
     render(<SecretsOverview />);
-    fireEvent.click(screen.getByRole("button", { name: "定位 MinerU Token · 官方 API" }));
+    fireEvent.click(screen.getByRole("button", { name: "修改 MinerU Token" }));
     expect(openSystemCard).toHaveBeenCalledWith("mineru");
   });
 
@@ -95,8 +96,8 @@ describe("SecretsOverview · 密钥与令牌总览", () => {
     primeState();
     useField.setState({ saveMineruSettings });
     render(<SecretsOverview />);
-    fireEvent.click(screen.getByRole("button", { name: "清除 MinerU Token · 官方 API" }));
-    fireEvent.click(screen.getByRole("button", { name: "确认清除 MinerU Token · 官方 API" }));
+    fireEvent.click(screen.getByRole("button", { name: "清除 MinerU Token" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认清除 MinerU Token" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
     expect(saveMineruSettings.mock.calls[0]![0].api.token).toBe("");
     expect(saveMineruSettings.mock.calls[0]![0].order).toEqual(DEFAULT_MINERU.order);
@@ -127,7 +128,7 @@ describe("SecretsOverview · 密钥与令牌总览", () => {
     await waitFor(() => expect(saveLlmSettings).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(saveBiblioSettings).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/已全部清除（3 项）/)).toBeInTheDocument();
+    expect(await screen.findByText(/已清除 3 项/)).toBeInTheDocument();
   });
 
   it("没有已保存密钥时不显示全部清除，显示空态说明", () => {

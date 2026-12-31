@@ -44,8 +44,8 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-describe("PremigrateList · 升级前的数据库快照列表", () => {
-  it("展示版本跨度、篇数与大小；支持定位文件、确认后回滚并重启、二次确认删除；禁用高于当前版本的快照", async () => {
+describe("PremigrateList · 升级前的备份列表", () => {
+  it("展示版本跨度、篇数与大小；支持打开所在文件夹、确认后恢复并重启、二次确认删除；禁用高于当前版本的快照", async () => {
     const core = await import("@tauri-apps/api/core");
     const dialog = await import("@tauri-apps/plugin-dialog");
     const proc = await import("@tauri-apps/plugin-process");
@@ -81,13 +81,13 @@ describe("PremigrateList · 升级前的数据库快照列表", () => {
 
     // 高于当前应用版本的快照禁止回滚
     const futureRestoreBtn = screen.getByRole("button", {
-      name: "回滚到 paper-field.db.premigrate-v98-to-v99-1770000000000",
+      name: "恢复到 paper-field.db.premigrate-v98-to-v99-1770000000000",
     });
     expect(futureRestoreBtn).toBeDisabled();
 
     // 定位文件
     fireEvent.click(
-      screen.getByRole("button", { name: "定位快照 paper-field.db.premigrate-v6-to-v7-1760000000000" }),
+      screen.getByRole("button", { name: "打开所在文件夹 paper-field.db.premigrate-v6-to-v7-1760000000000" }),
     );
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("reveal_premigrate_backup", {
@@ -98,7 +98,7 @@ describe("PremigrateList · 升级前的数据库快照列表", () => {
     // 回滚到此快照：确认后调用 restore_premigrate_backup 并重启
     askMock.mockResolvedValueOnce(true);
     fireEvent.click(
-      screen.getByRole("button", { name: "回滚到 paper-field.db.premigrate-v6-to-v7-1760000000000" }),
+      screen.getByRole("button", { name: "恢复到 paper-field.db.premigrate-v6-to-v7-1760000000000" }),
     );
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("restore_premigrate_backup", {
@@ -110,7 +110,7 @@ describe("PremigrateList · 升级前的数据库快照列表", () => {
     // 删除快照：确认后从列表移除
     askMock.mockResolvedValueOnce(true);
     fireEvent.click(
-      screen.getByRole("button", { name: "删除快照 paper-field.db.premigrate-1750000000000" }),
+      screen.getByRole("button", { name: "删除备份 paper-field.db.premigrate-1750000000000" }),
     );
     await waitFor(() => {
       expect(screen.queryByText(/数据库 v5/)).toBeNull();
@@ -124,11 +124,11 @@ describe("PremigrateList · 升级前的数据库快照列表", () => {
       return undefined;
     });
 
-    render(<PremigrateList allowDelete={false} heading="可回滚的升级前数据库快照" />);
+    render(<PremigrateList allowDelete={false} heading="升级前的备份" />);
     await waitFor(() => {
-      expect(screen.getByText("可回滚的升级前数据库快照")).toBeInTheDocument();
+      expect(screen.getByText("升级前的备份")).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: /删除快照/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /回滚到/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /恢复到/ })).toBeInTheDocument();
   });
 });

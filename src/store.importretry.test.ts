@@ -59,7 +59,7 @@ describe("retry failed imports", () => {
     await useField.getState().importPdfs(["/x/ok.pdf", "/x/bad.pdf"]);
     const toast = getToasts().find((t) => t.text.includes("失败"))!;
     expect(toast.tone).toBe("warn");
-    expect(toast.text).toMatch(/^已导入 1 篇，1 篇失败。/);
+    expect(toast.text).toMatch(/^已导入 1 篇，1 篇失败，/);
     expect(toast.action?.label).toBe("查看");
 
     importLocalPdfs.mockClear();
@@ -156,7 +156,7 @@ describe("import failure list persistence", () => {
 
   it("清单为空时重试给提示不报错", async () => {
     await useField.getState().retryImportFailures();
-    expect(getToasts().some((t) => t.text.includes("没有待重试的导入失败文件"))).toBe(true);
+    expect(getToasts().some((t) => t.text.includes("没有"))).toBe(true);
   });
 });
 
@@ -230,7 +230,7 @@ describe("importPdfsPerFile · 逐文件目标领域", () => {
     expect(importLocalPdfs).toHaveBeenCalledTimes(1);
     expect(outcome.created).toBe(1);
     expect(outcome.failed).toEqual([
-      { name: "orphan.pdf", path: "/x/orphan.pdf", domainId: "", message: "未指定目标领域" },
+      { name: "orphan.pdf", path: "/x/orphan.pdf", domainId: "", message: "先选一个领域" },
     ]);
   });
 
@@ -260,27 +260,27 @@ describe("attachPdfToPaper · 为已有条目补充文件", () => {
   const attach = repo.attachPdfToPaper as unknown as ReturnType<typeof vi.fn>;
   const getPaper = repo.getPaper as unknown as ReturnType<typeof vi.fn>;
 
-  it("复制进文库后挂到目标论文；无解析源时不排队只提示", async () => {
+  it("复制进文库后挂到目标论文；无解析服务时不排队只提示", async () => {
     adoptManualPdf.mockResolvedValue({ libraryPath: "library/a-1.pdf", originalPath: "/x/a.pdf" });
     attach.mockResolvedValue("attached");
     getPaper.mockResolvedValue({ id: "p-1", title: "Attention Is All You Need", titleZh: null, domainId: "d-1" });
     await useField.getState().attachPdfToPaper("p-1", "/x/a.pdf");
     expect(adoptManualPdf).toHaveBeenCalledWith("/x/a.pdf");
     expect(attach).toHaveBeenCalledWith("p-1", { libraryPath: "library/a-1.pdf", originalPath: "/x/a.pdf" });
-    expect(getToasts().some((t) => t.text.includes("已把文件补充到「Attention Is All You Need」"))).toBe(true);
-    expect(getToasts().some((t) => t.text.includes("没有可用的解析源"))).toBe(true);
+    expect(getToasts().some((t) => t.text.includes("已把 PDF 加到「Attention Is All You Need」"))).toBe(true);
+    expect(getToasts().some((t) => t.text.includes("还没有解析"))).toBe(true);
   });
 
-  it("目标论文已有关联 PDF 时不替换，给说明", async () => {
+  it("目标论文已有添加 PDF 时不替换，给说明", async () => {
     adoptManualPdf.mockResolvedValue({ libraryPath: "library/a-1.pdf", originalPath: "/x/a.pdf" });
     attach.mockResolvedValue("has-pdf");
     await useField.getState().attachPdfToPaper("p-1", "/x/a.pdf");
-    expect(getToasts().some((t) => t.text.includes("已有关联 PDF，未替换"))).toBe(true);
+    expect(getToasts().some((t) => t.text.includes("已经有 PDF"))).toBe(true);
   });
 
   it("复制阶段被拦（文件已在库中）时错误上抛并通知", async () => {
     adoptManualPdf.mockRejectedValue(new Error("这个 PDF 已在库中"));
     await expect(useField.getState().attachPdfToPaper("p-1", "/x/a.pdf")).rejects.toThrow("这个 PDF 已在库中");
-    expect(getToasts().some((t) => t.text.includes("补充文件失败"))).toBe(true);
+    expect(getToasts().some((t) => t.text.includes("添加 PDF 失败"))).toBe(true);
   });
 });

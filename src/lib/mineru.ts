@@ -290,7 +290,7 @@ export async function saveMineruSettings(input: MineruSaveInput): Promise<Mineru
 
 /** 单源测试连接（读已保存的磁盘配置），返回中文结果。 */
 export async function testMineru(provider: MineruProviderKind): Promise<string> {
-  if (!isTauri()) throw new Error("浏览器预览无法连接 MinerU，请使用桌面应用。");
+  if (!isTauri()) throw new Error("解析 PDF 请用桌面版。");
   return invoke<string>("mineru_test", { provider });
 }
 
@@ -315,24 +315,24 @@ export async function mineruProbe(): Promise<ProviderHealth[]> {
  * Rust 记下这些路径，之后导入只认它们（渲染进程不能再递任意路径给后端）。
  */
 export async function pickPdfFiles(multiple: boolean): Promise<string[] | null> {
-  if (!isTauri()) throw new Error("请在桌面应用中选择 PDF。");
+  if (!isTauri()) throw new Error("选择 PDF 请用桌面版。");
   return invoke<string[] | null>("pick_pdf_files", { multiple });
 }
 
 /** 选文件夹并列出其中（一层）的 PDF；用户取消时为 null。 */
 export async function pickPdfFolder(): Promise<string[] | null> {
-  if (!isTauri()) throw new Error("请在桌面应用中选择目录。");
+  if (!isTauri()) throw new Error("选择文件夹请用桌面版。");
   return invoke<string[] | null>("pick_pdf_folder");
 }
 
 export async function openLocalPdf(path: string): Promise<void> {
-  if (!isTauri()) throw new Error("请在桌面应用中打开本地 PDF。");
+  if (!isTauri()) throw new Error("打开本机 PDF 请用桌面版。");
   await invoke("open_pdf", { path });
 }
 
 /** 读出本地 PDF 的内容，在应用里显示首页用。 */
 export async function readLocalPdf(path: string): Promise<Uint8Array> {
-  if (!isTauri()) throw new Error("请在桌面应用中打开本地 PDF。");
+  if (!isTauri()) throw new Error("打开本机 PDF 请用桌面版。");
   return new Uint8Array(await invoke<ArrayBuffer>("read_pdf", { path }));
 }
 

@@ -158,7 +158,7 @@ describe("logger · Tauri 落盘", () => {
     fresh.log.info("app", "I1");
     await vi.advanceTimersByTimeAsync(3100);
     expect(
-      fresh.getEntries().some((e) => e.level === "warn" && e.message.includes("落盘失败")),
+      fresh.getEntries().some((e) => e.level === "warn" && e.message.includes("没能存到本机")),
     ).toBe(true);
     fakeStore.set.mockClear();
     fakeStore.save.mockClear();
@@ -209,7 +209,7 @@ describe("logger · Tauri 落盘", () => {
     const fresh = await freshLogger();
     await vi.advanceTimersByTimeAsync(0);
     expect(
-      fresh.getEntries().some((e) => e.level === "warn" && e.message.includes("读取失败")),
+      fresh.getEntries().some((e) => e.level === "warn" && e.message.includes("没能读出来")),
     ).toBe(true);
   });
 });

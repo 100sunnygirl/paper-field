@@ -96,10 +96,10 @@ describe("SystemView · MinerU 三源卡片", () => {
     localStorage.clear();
   });
 
-  it("渲染三张来源卡片：本地 CLI / SSH 远程 / 官方 API，各带测试连接按钮", () => {
+  it("渲染三张来源卡片：本机 / 远程电脑 / MinerU 官网，各带测试连接按钮", () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
     renderPage("PDF 解析");
-    for (const label of ["本地 CLI", "SSH 远程", "官方 API"]) {
+    for (const label of ["本机", "远程电脑", "MinerU 官网"]) {
       expect(screen.getByRole("region", { name: label })).toBeInTheDocument();
     }
     const buttons = screen.getAllByRole("button", { name: "测试连接" });
@@ -109,22 +109,22 @@ describe("SystemView · MinerU 三源卡片", () => {
   it("SSH 卡片保留 doclib.sock 兼容字段（主机/端口/私钥/远程 Socket/暂存目录）", () => {
     useField.setState({ mineru: mineruState() });
     renderPage("PDF 解析");
-    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    const ssh = screen.getByRole("region", { name: "远程电脑" });
     fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
     for (const label of ["主机", "端口", "用户", "私钥路径", "远程 Socket 路径", "远程暂存目录"]) {
       expect(within(ssh).getByText(label)).toBeInTheDocument();
     }
   });
 
-  it("生效源显示「当前生效」与卡片「生效中」徽章", () => {
+  it("生效源显示「当前生效」与卡片「使用中」徽章", () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: "ssh" });
     renderPage("PDF 解析");
-    expect(screen.getByText(/当前生效：/)).toHaveTextContent("SSH 远程");
-    const sshCard = screen.getByRole("region", { name: "SSH 远程" });
-    expect(within(sshCard).getByText("生效中")).toBeInTheDocument();
+    expect(screen.getByText(/正在使用：/)).toHaveTextContent("远程电脑");
+    const sshCard = screen.getByRole("region", { name: "远程电脑" });
+    expect(within(sshCard).getByText("使用中")).toBeInTheDocument();
   });
 
-  it("已启用但全部探测失败：显示失败原因聚合（分号分隔，含各源中文标签）", () => {
+  it("已启用但全部探测失败：失败原因写在各自的卡片里", () => {
     useField.setState({
       mineru: mineruState(),
       effectiveProvider: null,
@@ -135,44 +135,36 @@ describe("SystemView · MinerU 三源卡片", () => {
       ]),
     });
     renderPage("PDF 解析");
-    expect(screen.getByText(/解析源均未通过探测/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/本地 CLI：socket 文件不存在；SSH 远程：连接超时；官方 API：Token 无效/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/都连不上/)).toBeInTheDocument();
+    // 原因写在各自的卡片里，不在上面重复一遍。
+    for (const [label, reason] of [
+      ["本机", /socket 文件不存在/],
+      ["远程电脑", /连接超时/],
+      ["MinerU 官网", /Token 无效/],
+    ] as const) {
+      expect(within(screen.getByRole("region", { name: label })).getByText(reason)).toBeInTheDocument();
+    }
   });
 
-  it("未启用任何源：显示「尚未启用解析源」", () => {
+  it("未启用任何源：显示「还没有启用解析服务」", () => {
     useField.setState({ mineru: mineruState({ configured: false, local: { enabled: false, socketPath: "~/.mineru/doclib.sock" }, ssh: { ...DEFAULT_MINERU.ssh }, api: { ...DEFAULT_MINERU.api } }) });
     renderPage("PDF 解析");
-    expect(screen.getByText("尚未启用解析源")).toBeInTheDocument();
+    expect(screen.getByText("还没有启用解析服务")).toBeInTheDocument();
   });
 
-  it("五态：已启用但尚未探测时提示「尚未探测」，不再直接判不可用", () => {
+  it("五态：已启用但还没有测试时提示「还没有测试」，不再直接判不可用", () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: null, mineruHealth: [], mineruProbing: false });
     renderPage("PDF 解析");
-    expect(screen.getByText("尚未探测")).toBeInTheDocument();
-    expect(screen.queryByText(/解析源均未通过探测/)).toBeNull();
+    expect(screen.getByText("还没有测试")).toBeInTheDocument();
+    expect(screen.queryByText(/都连不上/)).toBeNull();
   });
 
   it("五态：全局探测进行中（启动 / 保存触发）状态条显示探测中，之前不先说未通过", async () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: null, mineruHealth: [], mineruProbing: true });
     renderPage("PDF 解析");
-    expect(screen.queryByText(/解析源均未通过探测/)).toBeNull();
-    expect(await screen.findByText("正在探测各解析源")).toBeInTheDocument();
-    expect(screen.queryByText(/尚未探测/)).toBeNull();
-  });
-
-  it("五态：显示最近一次探测时间", () => {
-    const at = new Date();
-    at.setHours(9, 5, 0, 0);
-    useField.setState({
-      mineru: mineruState(),
-      effectiveProvider: "local",
-      mineruProbedAt: at.getTime(),
-      mineruHealth: healths([["local", true, "doclib 可达"]]),
-    });
-    renderPage("PDF 解析");
-    expect(screen.getByText(/上次探测 今天 09:05/)).toBeInTheDocument();
+    expect(screen.queryByText(/都连不上/)).toBeNull();
+    expect(await screen.findByText("正在测试")).toBeInTheDocument();
+    expect(screen.queryByText(/还没有测试/)).toBeNull();
   });
 
   it("探测成功的源显示延迟毫秒数", () => {
@@ -186,7 +178,7 @@ describe("SystemView · MinerU 三源卡片", () => {
   });
 });
 
-describe("SystemView · MinerU 一键自检与试解析引导", () => {
+describe("SystemView · MinerU 测试与试解析引导", () => {
   beforeEach(() => {
     useField.setState(useField.getInitialState(), true);
     localStorage.clear();
@@ -196,54 +188,17 @@ describe("SystemView · MinerU 一键自检与试解析引导", () => {
     vi.restoreAllMocks();
   });
 
-  it("一键自检逐个测试已启用的源并汇总跳过数", async () => {
-    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
-    const spy = vi.spyOn(mineruModule, "testMineru").mockResolvedValue("连接正常");
-    renderPage("PDF 解析");
-    fireEvent.click(screen.getByRole("button", { name: "一键自检" }));
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
-    for (const provider of ["local", "ssh", "api"]) {
-      expect(spy).toHaveBeenCalledWith(provider);
-    }
-    expect(await screen.findByText(/三个源都已逐个测试/)).toBeInTheDocument();
-    spy.mockRestore();
-  });
-
-  it("自检进行中写明第几项、正在测哪个源", async () => {
-    useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
-    let release = () => {};
-    const spy = vi.spyOn(mineruModule, "testMineru").mockImplementation(
-      () => new Promise((resolve) => (release = () => resolve("连接正常"))),
-    );
-    renderPage("PDF 解析");
-    fireEvent.click(screen.getByRole("button", { name: "一键自检" }));
-    expect(await screen.findByText(/正在自检 1\/3：/)).toBeInTheDocument();
-    release();
-    expect(await screen.findByText(/正在自检 2\/3：/)).toBeInTheDocument();
-    release();
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
-    release();
-    expect(await screen.findByText(/三个源都已逐个测试/)).toBeInTheDocument();
-  });
-
-  it("未启用任何源：自检给配置指引而不是空转", async () => {
-    useField.setState({ mineru: mineruState({ configured: false, local: { enabled: false, socketPath: "~/.mineru/doclib.sock" }, ssh: { ...DEFAULT_MINERU.ssh }, api: { ...DEFAULT_MINERU.api } }) });
-    renderPage("PDF 解析");
-    fireEvent.click(screen.getByRole("button", { name: "一键自检" }));
-    expect(await screen.findByText(/尚未启用任何解析源：先在下方勾选/)).toBeInTheDocument();
-  });
-
   it("测试失败时在卡片上给出修复建议", async () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
     const spy = vi.spyOn(mineruModule, "testMineru").mockRejectedValue(new Error("Token 无效或已过期"));
     renderPage("PDF 解析");
-    const apiCard = screen.getByRole("region", { name: "官方 API" });
+    const apiCard = screen.getByRole("region", { name: "MinerU 官网" });
     fireEvent.click(within(apiCard).getByRole("button", { name: "测试连接" }));
-    expect(await within(apiCard).findByText(/建议：到 mineru\.net 重新获取 Token/)).toBeInTheDocument();
+    expect(await within(apiCard).findByText(/到 mineru\.net 重新获取 Token/)).toBeInTheDocument();
     spy.mockRestore();
   });
 
-  it("测试成功后提供「用一篇 PDF 试解析」，点击提交最早一篇", async () => {
+  it("测试成功后提供「先试一篇」，点击提交最早一篇", async () => {
     const saveMineruSettings = vi.fn(async (_input: MineruSaveInput, _options?: { deferJobs?: boolean }) => undefined);
     useField.setState({
       mineru: mineruState(),
@@ -255,13 +210,13 @@ describe("SystemView · MinerU 一键自检与试解析引导", () => {
     vi.spyOn(mineruModule, "testMineru").mockResolvedValue("连接正常");
     renderPage("PDF 解析");
     // 与既有 deferJobs 流程一致：先改脏一个字段（测试连接会先落盘），成功后给试解析引导。
-    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    const ssh = screen.getByRole("region", { name: "远程电脑" });
     fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
     fireEvent.change(within(ssh).getByLabelText("主机"), { target: { value: "new-imac" } });
     fireEvent.click(within(ssh).getByRole("button", { name: "测试连接" }));
-    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析源" }).closest("article") as HTMLElement;
-    expect(await within(block).findByText(/未自动续跑解析/)).toBeInTheDocument();
-    fireEvent.click(within(block).getByRole("button", { name: "用一篇 PDF 试解析" }));
+    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析服务" }).closest("article") as HTMLElement;
+    expect(await within(block).findByText(/测试通过，设置已保存/)).toBeInTheDocument();
+    fireEvent.click(within(block).getByRole("button", { name: "先试一篇" }));
     await waitFor(() => expect(listPendingMineru).toHaveBeenCalled());
     expect(useField.getState().tryParseOnePaper).toHaveBeenCalledTimes(1);
   });
@@ -273,7 +228,7 @@ describe("SystemView · 页码范围为公共设置", () => {
     localStorage.clear();
   });
 
-  it("只启用官方 API（无本地 / SSH）时页码范围同样可见，无需展开高级项", () => {
+  it("只启用 MinerU 官网（无本地 / SSH）时页码范围同样可见，无需展开高级项", () => {
     useField.setState({
       mineru: mineruState({
         local: { enabled: false, socketPath: "~/.mineru/doclib.sock" },
@@ -284,18 +239,18 @@ describe("SystemView · 页码范围为公共设置", () => {
     render(<SystemView />);
     expect(screen.getByLabelText("页码范围")).toBeInTheDocument();
     // 解析档位仍只在本地 / SSH 启用时出现。
-    expect(screen.queryByLabelText("解析档位")).toBeNull();
+    expect(screen.queryByLabelText("解析质量")).toBeNull();
   });
 });
 
-describe("SystemView · 回退顺序调整", () => {
+describe("SystemView · 使用顺序调整", () => {
   beforeEach(() => {
     useField.setState(useField.getInitialState(), true);
     localStorage.clear();
   });
 
   function orderChips(): string[] {
-    const group = screen.getByRole("group", { name: "回退顺序" });
+    const group = screen.getByRole("group", { name: "使用顺序" });
     return Array.from(group.querySelectorAll(".ef-order-chip")).map(
       (chip) => chip.textContent?.replace(/↑|↓/g, "") ?? "",
     );
@@ -304,13 +259,13 @@ describe("SystemView · 回退顺序调整", () => {
   it("按 order 渲染顺序 chips，首位无上移、末位无下移", () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
     renderPage("PDF 解析");
-    expect(orderChips()).toEqual(["本地 CLI", "SSH 远程", "官方 API"]);
-    expect(screen.getByRole("button", { name: "上移本地 CLI" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "下移官方 API" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "上移SSH 远程" })).toBeEnabled();
+    expect(orderChips()).toEqual(["本机", "远程电脑", "MinerU 官网"]);
+    expect(screen.getByRole("button", { name: "上移本机" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "下移MinerU 官网" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "上移远程电脑" })).toBeEnabled();
   });
 
-  it("点击「上移SSH 远程」立即保存新顺序（顺序即回退优先级）", async () => {
+  it("点击「上移远程电脑」立即保存新顺序（顺序即回退优先级）", async () => {
     const saveMineruSettings = vi.fn(async (_input: MineruSaveInput) => undefined);
     useField.setState({
       mineru: mineruState(),
@@ -318,53 +273,53 @@ describe("SystemView · 回退顺序调整", () => {
       saveMineruSettings,
     });
     renderPage("PDF 解析");
-    fireEvent.click(screen.getByRole("button", { name: "上移SSH 远程" }));
+    fireEvent.click(screen.getByRole("button", { name: "上移远程电脑" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
     const input = saveMineruSettings.mock.calls[0]![0]!;
     expect(input.order).toEqual(["ssh", "local", "api"]);
     // chips 立即反映新顺序
-    expect(orderChips()).toEqual(["SSH 远程", "本地 CLI", "官方 API"]);
+    expect(orderChips()).toEqual(["远程电脑", "本机", "MinerU 官网"]);
   });
 
-  it("点击「下移本地 CLI」相邻交换保存 [ssh, local, api]；再下移到末尾得 [ssh, api, local]", async () => {
+  it("点击「下移本机」相邻交换保存 [ssh, local, api]；再下移到末尾得 [ssh, api, local]", async () => {
     const saveMineruSettings = vi.fn(async (_input: MineruSaveInput) => undefined);
     useField.setState({ mineru: mineruState(), effectiveProvider: null, saveMineruSettings });
     renderPage("PDF 解析");
-    fireEvent.click(screen.getByRole("button", { name: "下移本地 CLI" }));
+    fireEvent.click(screen.getByRole("button", { name: "下移本机" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
     expect(saveMineruSettings.mock.calls[0]![0].order).toEqual(["ssh", "local", "api"]);
     // 本地 CLI 现在排第二，继续下移到末尾。
-    fireEvent.click(screen.getByRole("button", { name: "下移本地 CLI" }));
+    fireEvent.click(screen.getByRole("button", { name: "下移本机" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(2));
     expect(saveMineruSettings.mock.calls[1]![0].order).toEqual(["ssh", "api", "local"]);
   });
 
-  it("「重新探测全部」触发 probeMineru", async () => {
+  it("「全部测试」触发 probeMineru", async () => {
     const probeMineru = vi.fn(async () => []);
     useField.setState({ mineru: mineruState(), effectiveProvider: "local", probeMineru });
     renderPage("PDF 解析");
-    fireEvent.click(screen.getByRole("button", { name: "重新探测全部" }));
+    fireEvent.click(screen.getByRole("button", { name: "全部测试" }));
     await waitFor(() => expect(probeMineru).toHaveBeenCalledTimes(1));
   });
 
   it("「测试连接」失败时在对应卡片显示中文错误（浏览器预览不可连）", async () => {
     useField.setState({ mineru: mineruState(), effectiveProvider: "local" });
     renderPage("PDF 解析");
-    const localCard = screen.getByRole("region", { name: "本地 CLI" });
+    const localCard = screen.getByRole("region", { name: "本机" });
     fireEvent.click(within(localCard).getByRole("button", { name: "测试连接" }));
     await waitFor(() =>
-      expect(within(localCard).getByText(/浏览器预览无法连接 MinerU，请使用桌面应用/)).toBeInTheDocument(),
+      expect(within(localCard).getByText(/解析 PDF 请用桌面版/)).toBeInTheDocument(),
     );
   });
 
-  it("保存设置按钮调用 saveMineruSettings 并显示已启用来源数", async () => {
+  it("保存设置按钮调用 saveMineruSettings 并提示已保存", async () => {
     const saveMineruSettings = vi.fn(async (_input: MineruSaveInput) => undefined);
     useField.setState({ mineru: mineruState(), effectiveProvider: "local", saveMineruSettings });
     renderPage("PDF 解析");
-    const mineruBlock = screen.getByRole("heading", { level: 3, name: "MinerU 解析源" }).closest("article") as HTMLElement;
+    const mineruBlock = screen.getByRole("heading", { level: 3, name: "MinerU 解析服务" }).closest("article") as HTMLElement;
     fireEvent.click(within(mineruBlock).getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/MinerU 设置已保存（已启用 3 个解析源）/)).toBeInTheDocument();
+    expect(await screen.findByText("已保存。")).toBeInTheDocument();
   });
 });
 
@@ -429,14 +384,14 @@ function primeLlmBrowser() {
 }
 
 function llmBlock(): HTMLElement {
-  return screen.getByRole("heading", { level: 3, name: "AI 服务设置" }).closest("article") as HTMLElement;
+  return screen.getByRole("heading", { level: 3, name: "AI 服务" }).closest("article") as HTMLElement;
 }
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
-describe("SystemView · AI 服务设置（多提供商）", () => {
+describe("SystemView · AI 服务（多 AI 服务）", () => {
   beforeEach(() => {
     useField.setState(useField.getInitialState(), true);
     localStorage.clear();
@@ -446,20 +401,19 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     vi.unstubAllGlobals();
   });
 
-  it("状态条统计已启用数、标出首个可用提供商「生效中」，缺 Key 的卡片无徽标", () => {
+  it("首个可用的 AI 服务标「使用中」，缺 Key 的卡片无徽标", () => {
     useField.setState({ settings: llmSettings() });
     renderPage("AI 服务");
-    expect(screen.getByText(/已启用 2 个提供商/)).toHaveTextContent("DeepSeek");
     const first = screen.getByRole("region", { name: "DeepSeek" });
-    expect(within(first).getByText("生效中")).toBeInTheDocument();
+    expect(within(first).getByText("使用中")).toBeInTheDocument();
     const second = screen.getByRole("region", { name: "自定义服务" });
-    expect(within(second).queryByText("生效中")).not.toBeInTheDocument();
+    expect(within(second).queryByText("使用中")).not.toBeInTheDocument();
   });
 
-  it("未配置任何提供商：状态条引导去配置，不渲染卡片与用量表", () => {
+  it("没有 AI 服务：只说一句，不渲染卡片与用量表", () => {
     useField.setState({ settings: { version: 2, providers: [], usage: {} } });
     renderPage("AI 服务");
-    expect(screen.getByText(/尚未配置任何 AI 服务/)).toBeInTheDocument();
+    expect(screen.getByText(/还没有添加 AI 服务/)).toBeInTheDocument();
     expect(llmBlock().querySelectorAll(".ef-provider-card")).toHaveLength(0);
     expect(within(llmBlock()).queryByRole("table")).not.toBeInTheDocument();
   });
@@ -486,7 +440,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
       model: "glm-4.5",
       requiresKey: true,
     });
-    expect(await within(llmBlock()).findByText(/AI 服务设置已保存（已启用 2 个提供商）/)).toBeInTheDocument();
+    expect(await within(llmBlock()).findByText("已保存。")).toBeInTheDocument();
   });
 
   it("保存三态 Key：留空=保留（null）、输入=写入；「清除 Key」两步确认提交空串", async () => {
@@ -495,7 +449,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     renderPage("AI 服务");
     // p-2 尚未配置 Key：输入新 Key；p-1 已存 Key：留空保持。
     const second = screen.getByRole("region", { name: "自定义服务" });
-    fireEvent.change(within(second).getByLabelText("API Key（尚未配置）"), { target: { value: "sk-new" } });
+    fireEvent.change(within(second).getByLabelText("API Key（未填写）"), { target: { value: "sk-new" } });
     fireEvent.click(within(llmBlock()).getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(saveLlmSettings).toHaveBeenCalledTimes(1));
     expect(saveLlmSettings.mock.calls[0]![0].providers.map((p) => p.apiKey)).toEqual([null, "sk-new"]);
@@ -508,7 +462,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     fireEvent.click(within(first).getByRole("button", { name: "确认清除 Key" }));
     await waitFor(() => expect(saveLlmSettings).toHaveBeenCalledTimes(2));
     expect(saveLlmSettings.mock.calls[1]![0].providers.map((p) => p.apiKey)).toEqual(["", "sk-new"]);
-    expect(await within(llmBlock()).findByText(/已清除该提供商在本机保存的 API Key/)).toBeInTheDocument();
+    expect(await within(llmBlock()).findByText("已清除 Key。")).toBeInTheDocument();
     expect(within(first).queryByRole("button", { name: "清除 Key…" })).not.toBeInTheDocument();
   });
 
@@ -524,7 +478,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     // p-1 已存 Key（hasKey=true）：输入新草稿是「替换」而非「保留」，
     // 不先落盘的话后端按盘上旧 Key 测试，会误报「测试通过」。
     const first = screen.getByRole("region", { name: "DeepSeek" });
-    fireEvent.change(within(first).getByLabelText("API Key（已保存 · 留空保持不变）"), {
+    fireEvent.change(within(first).getByLabelText("API Key（已保存）"), {
       target: { value: "sk-2" },
     });
     fireEvent.click(within(first).getByRole("button", { name: "测试连接" }));
@@ -548,7 +502,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     // p-2 未保存到本机镜像：直接指引先保存。
     const second = screen.getByRole("region", { name: "自定义服务" });
     fireEvent.click(within(second).getByRole("button", { name: "测试连接" }));
-    expect(await within(second).findByText(/找不到该提供商配置，请先保存/)).toBeInTheDocument();
+    expect(await within(second).findByText(/先保存/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -559,7 +513,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     renderPage("AI 服务");
     const first = screen.getByRole("region", { name: "DeepSeek" });
     fireEvent.click(within(first).getByRole("button", { name: "测试连接" }));
-    expect(await within(first).findByText(/LLM 鉴权失败：请检查设置页的 API Key/)).toBeInTheDocument();
+    expect(await within(first).findByText(/API Key 不对，请到设置里检查/)).toBeInTheDocument();
   });
 
   it("获取模型列表：候选 = 拉取列表 ∪ 预设推荐（去重）", async () => {
@@ -588,18 +542,18 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     expect(options).toEqual(["deepseek-chat", "deepseek-coder", "deepseek-reasoner"]);
   });
 
-  it("添加提供商（预设 + 自定义）：追加卡片并随保存提交", async () => {
+  it("添加 AI 服务（预设 + 自定义）：追加卡片并随保存提交", async () => {
     const saveLlmSettings = vi.fn(async (_input: LlmSaveInput) => undefined);
     useField.setState({ settings: llmSettings(), saveLlmSettings });
     renderPage("AI 服务");
-    fireEvent.change(screen.getByLabelText("提供商预设"), { target: { value: "ollama" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加提供商" }));
+    fireEvent.change(screen.getByLabelText("选择 AI 服务"), { target: { value: "ollama" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加 AI 服务" }));
     const ollama = screen.getByRole("region", { name: "Ollama 本地" });
     expect(within(ollama).getByLabelText("Base URL")).toHaveValue("http://localhost:11434/v1");
-    expect(within(ollama).getByLabelText("API Key（免 Key 服务 · 可留空）")).toBeInTheDocument();
+    expect(within(ollama).getByLabelText("API Key（可以不填）")).toBeInTheDocument();
     // 自定义：地址与模型留空手填。
-    fireEvent.change(screen.getByLabelText("提供商预设"), { target: { value: "__custom__" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加提供商" }));
+    fireEvent.change(screen.getByLabelText("选择 AI 服务"), { target: { value: "__custom__" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加 AI 服务" }));
     expect(screen.getAllByRole("region", { name: "自定义服务" })).toHaveLength(2);
     fireEvent.click(within(llmBlock()).getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(saveLlmSettings).toHaveBeenCalledTimes(1));
@@ -616,7 +570,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
     expect(providers[3]).toMatchObject({ presetId: null, label: "自定义服务", baseUrl: "", model: "" });
   });
 
-  it("删除提供商：两步确认后立即保存剩余列表", async () => {
+  it("删除 AI 服务：两步确认后立即保存剩余列表", async () => {
     const saveLlmSettings = vi.fn(async (_input: LlmSaveInput) => undefined);
     useField.setState({ settings: llmSettings(), saveLlmSettings });
     renderPage("AI 服务");
@@ -663,7 +617,7 @@ describe("SystemView · AI 服务设置（多提供商）", () => {
   });
 });
 
-describe("SystemView · 运行日志面板", () => {
+describe("SystemView · 日志面板", () => {
   beforeEach(async () => {
     useField.setState(useField.getInitialState(), true);
     localStorage.clear();
@@ -674,7 +628,7 @@ describe("SystemView · 运行日志面板", () => {
     log.info("mineru", "解析批次开始：共 3 篇");
     log.error("ui", "导入失败：文件损坏");
     renderPage("更新与日志");
-    const list = screen.getByRole("log", { name: "运行日志" });
+    const list = screen.getByRole("log", { name: "日志" });
     expect(within(list).getByText(/解析批次开始：共 3 篇/)).toBeInTheDocument();
     expect(within(list).getByText(/导入失败：文件损坏/)).toBeInTheDocument();
     // 最新在上：error 行在 info 行之前
@@ -688,7 +642,7 @@ describe("SystemView · 运行日志面板", () => {
     log.error("ui", "ERROR-ROW");
     renderPage("更新与日志");
     fireEvent.click(screen.getByRole("radio", { name: "错误" }));
-    const list = screen.getByRole("log", { name: "运行日志" });
+    const list = screen.getByRole("log", { name: "日志" });
     expect(within(list).getByText(/ERROR-ROW/)).toBeInTheDocument();
     expect(within(list).queryByText(/INFO-ONLY-ROW/)).not.toBeInTheDocument();
   });
@@ -704,7 +658,7 @@ describe("SystemView · 运行日志面板", () => {
     await waitFor(() => expect(screen.getByText("暂无日志")).toBeInTheDocument());
   });
 
-  it("「复制当前结果」把日志文本写入剪贴板（最新在上、一行一条）", async () => {
+  it("「复制」把日志文本写入剪贴板（最新在上、一行一条）", async () => {
     log.info("app", "COPY-ROW");
     const writeText = vi.fn(async (_text: string) => undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -712,7 +666,7 @@ describe("SystemView · 运行日志面板", () => {
       configurable: true,
     });
     renderPage("更新与日志");
-    fireEvent.click(screen.getByRole("button", { name: "复制当前结果" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0]![0]).toContain("COPY-ROW");
     expect(writeText.mock.calls[0]![0]).toContain("INFO app COPY-ROW");
@@ -728,11 +682,11 @@ describe("SystemView · 运行日志面板", () => {
     });
     renderPage("更新与日志");
     fireEvent.change(screen.getByLabelText("日志关键词筛选"), { target: { value: "导入失败" } });
-    const list = screen.getByRole("log", { name: "运行日志" });
+    const list = screen.getByRole("log", { name: "日志" });
     expect(within(list).getByText(/导入失败：文件损坏/)).toBeInTheDocument();
     expect(within(list).queryByText(/解析批次开始/)).not.toBeInTheDocument();
     expect(screen.getByText("1/2 条")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "复制当前结果" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0]![0]).toContain("导入失败");
     expect(writeText.mock.calls[0]![0]).not.toContain("解析批次开始");
@@ -743,11 +697,11 @@ describe("SystemView · 运行日志面板", () => {
     log.info("ui", "UI-SCOPE-ROW");
     renderPage("更新与日志");
     fireEvent.change(screen.getByLabelText("日志模块筛选"), { target: { value: "ui" } });
-    const list = screen.getByRole("log", { name: "运行日志" });
+    const list = screen.getByRole("log", { name: "日志" });
     expect(within(list).getByText(/UI-SCOPE-ROW/)).toBeInTheDocument();
     expect(within(list).queryByText(/MINERU-SCOPE-ROW/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("日志模块筛选"), { target: { value: "engine" } });
-    expect(within(screen.getByRole("log", { name: "运行日志" })).getByText("没有符合条件的日志")).toBeInTheDocument();
+    expect(within(screen.getByRole("log", { name: "日志" })).getByText("没有符合条件的日志")).toBeInTheDocument();
   });
 
   it("保存为文件：浏览器预览下载 txt 并提示文件名", async () => {
@@ -756,13 +710,13 @@ describe("SystemView · 运行日志面板", () => {
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
     renderPage("更新与日志");
-    fireEvent.click(screen.getByRole("button", { name: "保存为文件" }));
+    fireEvent.click(screen.getByRole("button", { name: "存为文件" }));
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledTimes(1));
     vi.unstubAllGlobals();
   });
 
-  it("「复制诊断包」：版本 + 去密钥设置摘要 + 日志一次复制", async () => {
+  it("「复制诊断信息」：版本 + 去密钥设置摘要 + 日志一次复制", async () => {
     log.info("app", "DIAG-LOG-ROW");
     useField.setState({ settings: llmSettings() });
     const writeText = vi.fn(async (_text: string) => undefined);
@@ -771,7 +725,7 @@ describe("SystemView · 运行日志面板", () => {
       configurable: true,
     });
     renderPage("更新与日志");
-    fireEvent.click(screen.getByRole("button", { name: "复制诊断包" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制诊断信息" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const text = writeText.mock.calls[0]![0];
     expect(text).toContain("# Paper Field 诊断信息");
@@ -801,13 +755,13 @@ describe("SystemView · 设置页顺序与 MinerU 高级项", () => {
     await waitFor(() => expect(document.getElementById("settings-domain-trash")).not.toBeNull());
     const pages: Array<[string, string[]]> = [
       ["上手清单", ["上手清单"]],
-      ["AI 服务", ["AI 服务设置"]],
-      ["PDF 解析", ["MinerU 解析源"]],
+      ["AI 服务", ["AI 服务"]],
+      ["PDF 解析", ["MinerU 解析服务"]],
       ["文献库", ["文献库"]],
-      ["导出与备份", ["数据导出", "备份与恢复", "回收站"]],
+      ["导出与备份", ["导出", "备份与恢复", "回收站"]],
       ["快捷键", ["快捷键"]],
-      ["密钥与令牌", ["密钥与令牌"]],
-      ["更新与日志", ["软件更新", "运行日志"]],
+      ["密钥", ["密钥"]],
+      ["更新与日志", ["软件更新", "日志"]],
     ];
     for (const [page, headings] of pages) {
       openPage(page);
@@ -817,7 +771,7 @@ describe("SystemView · 设置页顺序与 MinerU 高级项", () => {
     expect(screen.queryByText("Socket 路径")).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "English" })).not.toBeInTheDocument();
     openPage("AI 服务");
-    expect(screen.getByRole("button", { name: "添加提供商" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加 AI 服务" })).toBeInTheDocument();
   });
 
   it("切换分类不丢没保存的修改（含不落盘的 Token），目录上标出「未保存」", () => {
@@ -832,16 +786,16 @@ describe("SystemView · 设置页顺序与 MinerU 高级项", () => {
     expect(screen.getByLabelText("Token")).toHaveValue("half-typed");
   });
 
-  it("官方 API 的语言和模型版本直接摊开，并说明 pipeline / vlm", () => {
+  it("MinerU 官网 的语言和模型版本直接摊开，并说明 pipeline / vlm", () => {
     useField.setState({ mineru: mineruState() });
     renderPage("PDF 解析");
-    const api = screen.getByRole("region", { name: "官方 API" });
+    const api = screen.getByRole("region", { name: "MinerU 官网" });
     const language = within(api).getByRole("radiogroup", { name: "解析语言" });
     expect(within(language).getByRole("radio", { name: "英文" })).toBeInTheDocument();
     const version = within(api).getByRole("radiogroup", { name: "模型版本" });
     expect(within(version).getAllByRole("radio")).toHaveLength(2);
-    expect(version).toHaveTextContent(/流水线/);
-    expect(version).toHaveTextContent(/视觉语言模型/);
+    expect(version).toHaveTextContent(/快速/);
+    expect(version).toHaveTextContent(/精准/);
   });
 
   it("已配置正式公钥：桌面应用之外点检查更新只给中文说明，不报 download", async () => {
@@ -874,7 +828,7 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
       "文献库",
       "导出与备份",
       "快捷键",
-      "密钥与令牌",
+      "密钥",
       "更新与日志",
     ]);
     // 每张卡片都带锚点 id，供深链定位
@@ -953,42 +907,27 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
     expect(state.systemFocus).toEqual({ anchor: "mineru", returnTo: { mode: "field", paperId: "p-9" } });
   });
 
-  it("快捷键说明卡：「试用」可直接触发动作（作业面板开合）", () => {
-    renderPage("快捷键");
-    expect(useField.getState().jobsOpen).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "试用：作业面板" }));
-    expect(useField.getState().jobsOpen).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "试用：作业面板" }));
-    expect(useField.getState().jobsOpen).toBe(false);
-  });
-
-  it("快捷键说明卡：「试用添加论文」打开论文对话框", () => {
-    renderPage("快捷键");
-    fireEvent.click(screen.getByRole("button", { name: "试用：添加论文（导入 PDF / 手动录入）" }));
-    expect(useField.getState().dialog).toBe("paper");
-  });
-
   it("快捷键卡列出全部快捷键并可按动作名过滤", () => {
     renderPage("快捷键");
     const block = screen.getByRole("heading", { level: 3, name: "快捷键" }).closest("article") as HTMLElement;
     for (const label of [
-      "在论文列表中移动",
+      "上一篇 / 下一篇",
       "标记已读",
       "搜索",
-      "作业面板",
-      "保存当前笔记块（在笔记编辑框内）",
-      "保存当前笔记块并写下一空块（笔记编辑框内）",
-      "关闭对话框 / 抽屉 / 收起笔记编辑器（保留草稿）",
+      "任务面板",
+      "保存笔记",
+      "保存笔记，写下一块",
+      "关闭或收起",
     ]) {
       expect(within(block).getByText(label)).toBeInTheDocument();
     }
-    for (const label of ["改键：标记已读", "改键：搜索", "改键：作业面板", "改键：添加论文（导入 PDF / 手动录入）", "改键：保存当前笔记块（在笔记编辑框内）"]) {
+    for (const label of ["改键：标记已读", "改键：搜索", "改键：任务面板", "改键：添加论文", "改键：保存笔记"]) {
       expect(within(block).getByRole("button", { name: label })).toBeInTheDocument();
     }
     fireEvent.change(within(block).getByLabelText("查找快捷键"), { target: { value: "已读" } });
     expect(within(block).getByText("标记已读")).toBeInTheDocument();
-    expect(within(block).queryByText("作业面板")).not.toBeInTheDocument();
-    expect(within(block).queryByText("在论文列表中移动")).not.toBeInTheDocument();
+    expect(within(block).queryByText("任务面板")).not.toBeInTheDocument();
+    expect(within(block).queryByText("上一篇 / 下一篇")).not.toBeInTheDocument();
   });
 
   it("改键：捕获新组合立即生效，冲突时拒绝并指明占用者", () => {
@@ -998,7 +937,7 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
     expect(within(block).getByText(/正在为「标记已读」改键/)).toBeInTheDocument();
     // 冲突：⌘N 已被「添加论文」占用
     fireEvent.keyDown(document.body, { key: "n", metaKey: true, bubbles: true, cancelable: true });
-    expect(within(block).getByText(/「添加论文（导入 PDF \/ 手动录入）」已占用这个组合/)).toBeInTheDocument();
+    expect(within(block).getByText(/「添加论文」已经用了这个键/)).toBeInTheDocument();
     expect(within(block).getByText(/正在为「标记已读」改键/)).toBeInTheDocument();
     // 合法组合：⌘M 保存成功，行内键位更新并出现「恢复默认」
     fireEvent.keyDown(document.body, { key: "m", metaKey: true, bubbles: true, cancelable: true });
@@ -1017,21 +956,21 @@ describe("SystemView · 锚点目录、查找设置与深链", () => {
     const block = screen.getByRole("heading", { level: 3, name: "快捷键" }).closest("article") as HTMLElement;
     fireEvent.click(within(block).getByRole("button", { name: "改键：搜索" }));
     fireEvent.keyDown(document.body, { key: "f", metaKey: false, ctrlKey: false, bubbles: true, cancelable: true });
-    expect(within(block).getByText(/请按住 ⌘\/Ctrl/)).toBeInTheDocument();
+    expect(within(block).getByText("要和 ⌘/Ctrl 一起按。")).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "Escape", bubbles: true, cancelable: true });
     expect(within(block).queryByText(/正在为「搜索」改键/)).not.toBeInTheDocument();
-    expect(within(block).queryByText(/请按住/)).not.toBeInTheDocument();
+    expect(within(block).queryByText(/一起按/)).not.toBeInTheDocument();
   });
 });
 
-describe("SystemView · 数据导出（范围与内容选择）", () => {
+describe("SystemView · 导出（范围与内容选择）", () => {
   beforeEach(() => {
     useField.setState(useField.getInitialState(), true);
     localStorage.clear();
   });
 
   function exportBlock(): HTMLElement {
-    return screen.getByRole("heading", { level: 3, name: "数据导出" }).closest("article") as HTMLElement;
+    return screen.getByRole("heading", { level: 3, name: "导出" }).closest("article") as HTMLElement;
   }
 
   it("默认当前领域 + 笔记摘要，预览显示当前领域论文数", () => {
@@ -1059,7 +998,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     fireEvent.click(within(block).getByRole("radio", { name: /已读/ }));
     expect(within(block).getByText("3 篇")).toBeInTheDocument();
     // 关掉笔记与摘要后点导出：提交的范围与内容选择完整传给 store
-    fireEvent.click(within(block).getByRole("checkbox", { name: "现场笔记" }));
+    fireEvent.click(within(block).getByRole("checkbox", { name: "笔记" }));
     fireEvent.click(within(block).getByRole("checkbox", { name: "摘要" }));
     fireEvent.click(within(block).getByRole("button", { name: /^导出$/ }));
     expect(exportPapers).toHaveBeenCalledWith({
@@ -1069,7 +1008,7 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     });
     // 一篇都没勾选：「勾选的论文」不能选，旁边说明原因
     expect(within(block).getByRole("radio", { name: "勾选的论文" })).toBeDisabled();
-    expect(within(block).getByText(/在论文列表里勾选论文后/)).toBeInTheDocument();
+    expect(within(block).getByText(/先在论文列表里勾选/)).toBeInTheDocument();
   });
 
   it("勾选集范围使用勾选数并随勾选变化", () => {
@@ -1086,9 +1025,9 @@ describe("SystemView · 数据导出（范围与内容选择）", () => {
     renderPage("导出与备份");
     const block = exportBlock();
     expect(within(block).getByRole("radio", { name: /文件夹/ })).toBeChecked();
-    expect(within(block).getByRole("checkbox", { name: "现场笔记" })).toBeInTheDocument();
+    expect(within(block).getByRole("checkbox", { name: "笔记" })).toBeInTheDocument();
     fireEvent.click(within(block).getByRole("radio", { name: /BibTeX/ }));
-    expect(within(block).queryByRole("checkbox", { name: "现场笔记" })).not.toBeInTheDocument();
+    expect(within(block).queryByRole("checkbox", { name: "笔记" })).not.toBeInTheDocument();
     fireEvent.click(within(block).getByRole("radio", { name: /已读/ }));
     expect(within(block).getByText("2 条")).toBeInTheDocument();
     fireEvent.click(within(block).getByRole("button", { name: /^导出$/ }));
@@ -1129,7 +1068,7 @@ describe("SystemView · 上手清单（最小可用配置）", () => {
     expect(within(block).getAllByText("可选")).toHaveLength(3);
   });
 
-  it("已配置解析源与 AI：状态显示生效来源，进度按实际计数", () => {
+  it("已设置解析服务与 AI：状态显示生效来源，进度按实际计数", () => {
     useField.setState({
       mineru: mineruState(),
       effectiveProvider: "local",
@@ -1137,7 +1076,7 @@ describe("SystemView · 上手清单（最小可用配置）", () => {
     });
     renderPage("上手清单");
     const block = screen.getByRole("article", { name: "上手清单" });
-    expect(within(block).getByText("本地 CLI")).toBeInTheDocument();
+    expect(within(block).getByText("本机")).toBeInTheDocument();
   });
 
   it("「去配置」跳到对应卡片，「去创建领域」打开领域对话框", () => {
@@ -1177,16 +1116,14 @@ describe("SystemView · 备份状态与预检", () => {
     return screen.getByRole("heading", { level: 3, name: "备份与恢复" }).closest("article") as HTMLElement;
   }
 
-  it("无记录时提示从未备份，并显示预检清单（论文数来自统计）", () => {
+  it("无记录时提示还没有备份", () => {
     useField.setState({ stats: { read: 1, total: 6, openSource: 0, queued: 0, running: 0 } });
     renderPage("导出与备份");
     const block = backupBlock();
-    expect(within(block).getByText("尚未备份")).toBeInTheDocument();
-    expect(within(block).getByText(/PDF/).textContent).toContain("6");
-    expect(within(block).getByText(/PDF/).textContent).toContain("—");
+    expect(within(block).getByText("还没有备份")).toBeInTheDocument();
   });
 
-  it("有记录时显示上次备份时间、规模、位置与距今天数；超过 7 天给过期提醒", () => {
+  it("有记录时显示上次备份时间、位置与距今天数；超过 7 天给过期提醒", () => {
     const at = Date.now() - 10 * 86400_000;
     localStorage.setItem(
       "paper-field.last-backup",
@@ -1195,7 +1132,6 @@ describe("SystemView · 备份状态与预检", () => {
     renderPage("导出与备份");
     const block = backupBlock();
     const status = within(block).getByText(/上次备份/);
-    expect(status.textContent).toContain("共 5 篇");
     expect(status.textContent).toContain("/Volumes/bak/paper-field.zip");
     expect(status.textContent).toContain("10 天");
     expect(status).toHaveClass("is-warn");
@@ -1264,8 +1200,8 @@ describe("SystemView · 未保存修改拦截与草稿保留", () => {
     expect(useField.getState().mode).toBe("system");
     expect(useField.getState().pendingMode).toBe("field");
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("设置页有未保存的修改")).toBeInTheDocument();
-    expect(within(dialog).getByText("AI 服务设置")).toBeInTheDocument();
+    expect(within(dialog).getByText("设置还没保存")).toBeInTheDocument();
+    expect(within(dialog).getByText("AI 服务")).toBeInTheDocument();
     for (const label of ["保存修改并离开", "放弃修改并离开", "留在此页"]) {
       expect(within(dialog).getByRole("button", { name: label })).toBeInTheDocument();
     }
@@ -1317,7 +1253,7 @@ describe("SystemView · 未保存修改拦截与草稿保留", () => {
     unmount();
     // 重新进入设置页：草稿恢复（不含 Key），可一键丢弃
     renderPage("AI 服务");
-    expect(screen.getByText(/已恢复上次未保存的草稿（不含 API Key）/)).toBeInTheDocument();
+    expect(screen.getByText(/已找回上次没保存的修改/)).toBeInTheDocument();
     const row = screen.getByRole("region", { name: "自定义服务" });
     expect(within(row).getByLabelText("Base URL")).toHaveValue("https://draft.example/v1");
     fireEvent.click(screen.getByRole("button", { name: "丢弃草稿" }));
@@ -1331,7 +1267,7 @@ describe("SystemView · 未保存修改拦截与草稿保留", () => {
     useField.setState({ mineru: mineruState() });
     const { unmount } = renderPage("PDF 解析");
     const openSsh = () => {
-      const ssh = screen.getByRole("region", { name: "SSH 远程" });
+      const ssh = screen.getByRole("region", { name: "远程电脑" });
       fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
       return within(ssh).getByLabelText("主机");
     };
@@ -1352,14 +1288,14 @@ describe("SystemView · 未保存修改拦截与草稿保留", () => {
     });
     renderPage("PDF 解析");
     // 改 SSH 主机 → 脏
-    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    const ssh = screen.getByRole("region", { name: "远程电脑" });
     fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
     fireEvent.change(within(ssh).getByLabelText("主机"), { target: { value: "new-host" } });
     await act(async () => {
       await useField.getState().setMode("field");
     });
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("MinerU 解析源")).toBeInTheDocument();
+    expect(within(dialog).getByText("MinerU 解析服务")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "留在此页" }));
     expect(useField.getState().mode).toBe("system");
   });
@@ -1367,7 +1303,7 @@ describe("SystemView · 未保存修改拦截与草稿保留", () => {
   it("已保存 Token 但输入框留空时不算脏（不误报未保存）", () => {
     useField.setState({ mineru: mineruState() });
     renderPage("PDF 解析");
-    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析源" }).closest("article") as HTMLElement;
+    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析服务" }).closest("article") as HTMLElement;
     expect(within(block).queryByText("未保存")).not.toBeInTheDocument();
   });
 });
@@ -1385,7 +1321,7 @@ describe("SystemView · 软件更新（版本预览 / 下载 / 稍后）", () =>
     expect(screen.queryByRole("button", { name: "立即下载并重启" })).not.toBeInTheDocument();
   });
 
-  it("发现新版本：预览版本与说明、提示运行中作业与草稿，稍后可关闭", async () => {
+  it("发现新版本：预览版本与说明、提示进行中任务与草稿，稍后可关闭", async () => {
     const downloadAndInstall = vi.fn(async () => undefined);
     vi.spyOn(updater, "checkAppUpdateInfo").mockResolvedValue({
       status: "available",
@@ -1405,8 +1341,8 @@ describe("SystemView · 软件更新（版本预览 / 下载 / 稍后）", () =>
     fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
     expect(await screen.findByText(/发现新版本/)).toBeInTheDocument();
     expect(screen.getByText("0.3.0")).toBeInTheDocument();
-    expect(screen.getByText(/有 1 个作业正在运行/)).toBeInTheDocument();
-    expect(screen.getByText(/1 篇论文的笔记草稿尚未保存/)).toBeInTheDocument();
+    expect(screen.getByText(/有 1 个任务还没完成/)).toBeInTheDocument();
+    expect(screen.getByText(/1 篇论文有没保存的草稿/)).toBeInTheDocument();
     const notes = screen.getByText("版本说明").parentElement as HTMLElement;
     expect(notes.textContent).toContain("修复了若干问题");
     expect(downloadAndInstall).not.toHaveBeenCalled();
@@ -1432,7 +1368,7 @@ describe("SystemView · 软件更新（版本预览 / 下载 / 稍后）", () =>
     await waitFor(() => expect(downloadAndInstall).toHaveBeenCalledTimes(1));
   });
 
-  it("安装失败给出中文提示且不丢数据说明", async () => {
+  it("安装失败写明原因", async () => {
     vi.spyOn(updater, "checkAppUpdateInfo").mockResolvedValue({
       status: "available",
       message: "发现新版本 0.3.0。",
@@ -1447,7 +1383,7 @@ describe("SystemView · 软件更新（版本预览 / 下载 / 稍后）", () =>
     fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
     await screen.findByText(/发现新版本/);
     fireEvent.click(screen.getByRole("button", { name: "立即下载并重启" }));
-    expect(await screen.findByText(/安装更新失败：signature invalid。笔记数据不受影响/)).toBeInTheDocument();
+    expect(await screen.findByText(/安装更新失败：signature invalid/)).toBeInTheDocument();
   });
 
   afterEach(() => {
@@ -1465,7 +1401,7 @@ describe("SystemView · 测试连接与启用自动处理分离", () => {
     vi.restoreAllMocks();
   });
 
-  it("AI 测试连接：脏表单按 deferBackfill 落盘，成功后提供显式「启用自动补全」", async () => {
+  it("AI 测试连接：脏表单按 deferBackfill 落盘，成功后提供显式「开始补全」", async () => {
     const saveLlmSettings = vi.fn(async (_input: LlmSaveInput, _options?: { deferBackfill?: boolean }) => undefined);
     const startMetaBackfill = vi.fn(async () => 3);
     useField.setState({ settings: llmSettings(), saveLlmSettings, startMetaBackfill });
@@ -1480,10 +1416,10 @@ describe("SystemView · 测试连接与启用自动处理分离", () => {
     fireEvent.click(within(first).getByRole("button", { name: "测试连接" }));
     await waitFor(() => expect(saveLlmSettings).toHaveBeenCalledTimes(1));
     expect(saveLlmSettings.mock.calls[0]![1]).toEqual({ deferBackfill: true });
-    expect(await within(llmBlock()).findByText(/自动补全暂未启动/)).toBeInTheDocument();
-    fireEvent.click(within(llmBlock()).getByRole("button", { name: "启用自动补全" }));
+    expect(await within(llmBlock()).findByText(/测试通过，设置已保存/)).toBeInTheDocument();
+    fireEvent.click(within(llmBlock()).getByRole("button", { name: "开始补全" }));
     await waitFor(() => expect(startMetaBackfill).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(within(llmBlock()).queryByText(/自动补全暂未启动/)).not.toBeInTheDocument());
+    await waitFor(() => expect(within(llmBlock()).queryByText(/测试通过，设置已保存/)).not.toBeInTheDocument());
   });
 
   it("AI 测试连接：表单不脏时不保存也不出现启用入口", async () => {
@@ -1500,26 +1436,26 @@ describe("SystemView · 测试连接与启用自动处理分离", () => {
       expect(within(screen.getByRole("region", { name: "DeepSeek" })).getByText(/连接正常/)).toBeInTheDocument(),
     );
     expect(saveLlmSettings).not.toHaveBeenCalled();
-    expect(within(llmBlock()).queryByText(/自动补全暂未启动/)).not.toBeInTheDocument();
+    expect(within(llmBlock()).queryByText(/测试通过，设置已保存/)).not.toBeInTheDocument();
   });
 
-  it("MinerU 测试连接：脏表单按 deferJobs 落盘，成功后提供显式「继续未完成的解析」", async () => {
+  it("MinerU 测试连接：脏表单按 deferJobs 落盘，成功后提供显式「继续解析」", async () => {
     const saveMineruSettings = vi.fn(async (_input: MineruSaveInput, _options?: { deferJobs?: boolean }) => undefined);
     const resumeMineruParses = vi.fn(async () => 2);
     useField.setState({ mineru: mineruState(), effectiveProvider: null, saveMineruSettings, resumeMineruParses });
     vi.spyOn(mineruModule, "testMineru").mockResolvedValue("连接正常");
     renderPage("PDF 解析");
-    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    const ssh = screen.getByRole("region", { name: "远程电脑" });
     fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
     fireEvent.change(within(ssh).getByLabelText("主机"), { target: { value: "new-imac" } });
     fireEvent.click(within(ssh).getByRole("button", { name: "测试连接" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
     expect(saveMineruSettings.mock.calls[0]![1]).toEqual({ deferJobs: true });
-    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析源" }).closest("article") as HTMLElement;
-    expect(await within(block).findByText(/未自动续跑解析/)).toBeInTheDocument();
-    fireEvent.click(within(block).getByRole("button", { name: "继续未完成的解析" }));
+    const block = screen.getByRole("heading", { level: 3, name: "MinerU 解析服务" }).closest("article") as HTMLElement;
+    expect(await within(block).findByText(/测试通过，设置已保存/)).toBeInTheDocument();
+    fireEvent.click(within(block).getByRole("button", { name: "继续解析" }));
     await waitFor(() => expect(resumeMineruParses).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(within(block).queryByText(/未自动续跑解析/)).not.toBeInTheDocument());
+    await waitFor(() => expect(within(block).queryByText(/测试通过，设置已保存/)).not.toBeInTheDocument());
   });
 });
 
@@ -1534,7 +1470,7 @@ describe("SystemView · 浏览器预览的桌面专属能力标注", () => {
     const block = screen.getByRole("heading", { level: 3, name: "备份与恢复" }).closest("article") as HTMLElement;
     expect(within(block).getByRole("button", { name: "备份" })).toBeDisabled();
     expect(within(block).getByRole("button", { name: "恢复" })).toBeDisabled();
-    expect(within(block).getByText("浏览器预览不能备份 / 恢复")).toBeInTheDocument();
+    expect(within(block).getByText("备份和恢复只在桌面版可用")).toBeInTheDocument();
   });
 });
 
@@ -1543,14 +1479,13 @@ describe("SystemView · 文献库", () => {
     useField.setState(useField.getInitialState(), true);
   });
 
-  it("默认匿名，写明标题会发给文献服务，并链到申请页", () => {
+  it("写明标题会发给文献服务，并链到申请页", () => {
     renderPage("文献库");
     expect(screen.getByRole("heading", { name: "文献库" })).toBeInTheDocument();
-    expect(screen.getByText(/论文标题和 DOI 会发送到这些服务。OpenAlex 会把请求日志保留 90 天。/)).toBeInTheDocument();
-    expect(screen.getAllByText("匿名").length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByRole("button", { name: "openalex.org/settings/api" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "semanticscholar.org/product/api" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存文献库设置" })).toBeInTheDocument();
+    expect(screen.getByText(/论文标题和 DOI 会发给 arXiv、Crossref、OpenAlex 和 Semantic Scholar/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "OpenAlex" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Semantic Scholar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存设置" })).toBeInTheDocument();
   });
 });
 
@@ -1568,8 +1503,8 @@ describe("SystemView · 设置读取失败提示", () => {
     const alerts = screen.getAllByRole("alert").map((a) => a.textContent ?? "");
     openPage("文献库");
     alerts.push(...screen.getAllByRole("alert").map((a) => a.textContent ?? ""));
-    expect(alerts.some((t) => t.includes("MinerU设置文件无法读取") && t.includes("下面显示的是默认值") && t.includes("MinerU 设置无法解析"))).toBe(true);
-    expect(alerts.some((t) => t.includes("文献库设置文件无法读取") && t.includes("文献库设置无法解析"))).toBe(true);
+    expect(alerts.some((t) => t.includes("MinerU 设置读不出来") && t.includes("下面是默认值") && t.includes("MinerU 设置无法解析"))).toBe(true);
+    expect(alerts.some((t) => t.includes("文献库设置读不出来") && t.includes("文献库设置无法解析"))).toBe(true);
   });
 
   it("AI 设置和密钥文件读失败时在 AI 区域显示原文件未改写", () => {
@@ -1603,7 +1538,7 @@ describe("SystemView · 设置读取失败提示", () => {
     expect(screen.getByText(/secrets.json/)).toBeInTheDocument();
     expect(screen.getAllByText(/原文件未改写/).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/API Key（读取失败/)).toBeInTheDocument();
-    expect(screen.queryByText(/尚未配置/)).toBeNull();
+    expect(screen.queryByText(/还没有配置/)).toBeNull();
   });
 
   it("没有读取错误时不显示该 alert", () => {
@@ -1626,7 +1561,7 @@ describe("自动补全开关与待处理篇数预览", () => {
       },
     });
     renderPage("AI 服务");
-    const checkbox = await screen.findByRole("switch", { name: "自动补全旧论文" });
+    const checkbox = await screen.findByRole("switch", { name: "自动补全以前的论文" });
     expect(checkbox).toBeChecked();
     const info = await screen.findByText(/待补全/);
     expect(info.textContent).toContain("3 篇");
@@ -1650,7 +1585,7 @@ describe("自动补全开关与待处理篇数预览", () => {
       },
     });
     renderPage("AI 服务");
-    const checkbox = await screen.findByRole("switch", { name: "自动补全旧论文" });
+    const checkbox = await screen.findByRole("switch", { name: "自动补全以前的论文" });
     expect(checkbox).not.toBeChecked();
     expect(screen.queryByText(/待补全/)).toBeNull();
     localStorage.removeItem("paper-field.auto-backfill");
@@ -1693,7 +1628,7 @@ describe("SystemView · 选择类控件只改它自己", () => {
     localStorage.clear();
   });
 
-  it("调整 AI 回退顺序只保存顺序：没保存的勾选和文字留在表单里", async () => {
+  it("调整 AI 使用顺序只保存顺序：没保存的勾选和文字留在表单里", async () => {
     const saveLlmSettings = vi.fn(async (input: LlmSaveInput) => {
       const views = llmProviderViews();
       useField.setState({
@@ -1709,25 +1644,25 @@ describe("SystemView · 选择类控件只改它自己", () => {
     const sent = saveLlmSettings.mock.calls[0]![0].providers;
     expect(sent.map((row) => row.id)).toEqual(["p-2", "p-1"]);
     expect(sent[0]!.model).toBe("m-2");
-    await within(llmBlock()).findByText("回退顺序已保存。");
+    await within(llmBlock()).findByText("顺序已保存。");
     expect(within(custom()).getByLabelText("模型")).toHaveValue("half-typed");
     expect(within(llmBlock()).getByText("未保存")).toBeInTheDocument();
   });
 
-  it("调整 MinerU 回退顺序只保存顺序：没保存的主机留在表单里", async () => {
+  it("调整 MinerU 使用顺序只保存顺序：没保存的主机留在表单里", async () => {
     const saveMineruSettings = vi.fn(async (input: MineruSaveInput) => {
       useField.setState({ mineru: mineruState({ order: input.order }) });
     });
     useField.setState({ mineru: mineruState(), effectiveProvider: null, saveMineruSettings });
     renderPage("PDF 解析");
-    const ssh = screen.getByRole("region", { name: "SSH 远程" });
+    const ssh = screen.getByRole("region", { name: "远程电脑" });
     fireEvent.click(within(ssh).getByRole("button", { name: "高级" }));
     fireEvent.change(within(ssh).getByLabelText("主机"), { target: { value: "half-typed" } });
-    fireEvent.click(screen.getByRole("button", { name: "上移SSH 远程" }));
+    fireEvent.click(screen.getByRole("button", { name: "上移远程电脑" }));
     await waitFor(() => expect(saveMineruSettings).toHaveBeenCalledTimes(1));
     expect(saveMineruSettings.mock.calls[0]![0].ssh.host).toBe("imac");
     expect(saveMineruSettings.mock.calls[0]![0].order).toEqual(["ssh", "local", "api"]);
-    expect(await screen.findByText("回退顺序已保存，正在重新探测。")).toBeInTheDocument();
+    expect(await screen.findByText("顺序已保存。")).toBeInTheDocument();
     expect(within(ssh).getByLabelText("主机")).toHaveValue("half-typed");
   });
 
@@ -1735,12 +1670,12 @@ describe("SystemView · 选择类控件只改它自己", () => {
     useField.setState({ settings: llmSettings() });
     renderPage("AI 服务");
     const card = screen.getByRole("region", { name: "DeepSeek" });
-    expect(within(card).getByLabelText(/API Key（已保存 · 留空保持不变）/)).toBeInTheDocument();
+    expect(within(card).getByLabelText(/API Key（已保存）/)).toBeInTheDocument();
     fireEvent.change(within(card).getByLabelText("Base URL"), { target: { value: "https://other.example/v1" } });
-    expect(within(card).getByLabelText(/API Key（服务地址已换 · 需要重新填写）/)).toBeInTheDocument();
+    expect(within(card).getByLabelText(/API Key（地址换了，要重新填）/)).toBeInTheDocument();
   });
 
-  it("删除提供商时，指向它的首选模型恢复跟随全局", async () => {
+  it("删除 AI 服务时，指向它的首选模型恢复跟随全局", async () => {
     localStorage.setItem("paper-field.task-primary.meta", "p-1");
     useField.setState({ settings: llmSettings(), saveLlmSettings: vi.fn(async () => undefined) });
     renderPage("AI 服务");

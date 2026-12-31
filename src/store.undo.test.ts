@@ -155,7 +155,7 @@ describe("删除论文的限时撤销", () => {
     expect(useField.getState().flash?.text).toContain("回收站恢复");
   });
 
-  it("撤销领域删除后回收站不留旧快照：之后删掉的论文不会随它复活", async () => {
+  it("撤销领域删除后回收站不留旧备份：之后删掉的论文不会随它复活", async () => {
     const kept = await makePaper("留下", domainB);
     const later = await makePaper("之后删", domainB);
     useField.setState({ mode: "field", selectedDomainId: domainB });

@@ -101,8 +101,8 @@ describe("错误映射（与 Rust 侧对齐）", () => {
   it("friendlyLlmError 给出可行动的中文提示", () => {
     expect(friendlyLlmError(401, "bad key")).toContain("API Key");
     expect(friendlyLlmError(404, "no route")).toContain("Base URL");
-    expect(friendlyLlmError(429, "slow")).toContain("限流");
-    expect(friendlyLlmError(500, "boom")).toContain("服务端");
+    expect(friendlyLlmError(429, "slow")).toContain("请求太频繁");
+    expect(friendlyLlmError(500, "boom")).toContain("AI 服务出错");
   });
 });
 
@@ -139,8 +139,8 @@ describe("预设表与 baseUrl 反查", () => {
   });
 });
 
-describe("completeChat · 浏览器多提供商回退", () => {
-  it("401 不做同端点重试，直接换下一个提供商成功", async () => {
+describe("completeChat · 浏览器多 AI 服务回退", () => {
+  it("401 不做同端点重试，直接换下一个 AI 服务成功", async () => {
     primeBrowser([
       storedProvider(),
       storedProvider({ id: "p-2", label: "服务二", baseUrl: "https://two.test/v1", apiKey: "sk-2" }),
@@ -157,7 +157,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect((fetchMock.mock.calls[1][0] as string).startsWith("https://two.test/v1/chat/completions")).toBe(true);
   });
 
-  it("404（接口不存在）同样直接换下一个提供商", async () => {
+  it("404（接口不存在）同样直接换下一个 AI 服务", async () => {
     primeBrowser([
       storedProvider(),
       storedProvider({ id: "p-2", label: "服务二", baseUrl: "https://two.test/v1" }),
@@ -172,7 +172,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("429 在单提供商内退避重试耗尽后换下一个", async () => {
+  it("429 在单 AI 服务内退避重试耗尽后换下一个", async () => {
     vi.useFakeTimers();
     primeBrowser([
       storedProvider(),
@@ -194,7 +194,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect((fetchMock.mock.calls[3][0] as string).startsWith("https://two.test/v1")).toBe(true);
   });
 
-  it("Retry-After 超过上限直接判该提供商失败并换下一个", async () => {
+  it("Retry-After 超过上限直接判该 AI 服务失败并换下一个", async () => {
     primeBrowser([
       storedProvider(),
       storedProvider({ id: "p-2", label: "服务二", baseUrl: "https://two.test/v1" }),
@@ -211,7 +211,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("response_format 被拒时在同一提供商内去掉该字段重试一次", async () => {
+  it("response_format 被拒时在同一 AI 服务内去掉该字段重试一次", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -228,7 +228,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect(firstBody.response_format).toEqual({ type: "json_object" });
   });
 
-  it("finish_reason=length 不做同端点重试，换下一个提供商", async () => {
+  it("finish_reason=length 不做同端点重试，换下一个 AI 服务", async () => {
     primeBrowser([
       storedProvider(),
       storedProvider({ id: "p-2", label: "服务二", baseUrl: "https://two.test/v1" }),
@@ -245,18 +245,18 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("仅一个提供商且确定性失败时，聚合错误带 label 前缀", async () => {
+  it("仅一个 AI 服务且确定性失败时，聚合错误带 label 前缀", async () => {
     const fetchMock = vi.fn(
       async () =>
         okChoice({ message: { content: '{"title":"T"' }, finish_reason: "length" }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(completeChat(INPUT)).rejects.toThrow(/服务一：.*被截断/);
+    await expect(completeChat(INPUT)).rejects.toThrow(/服务一：AI 的回复不完整/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("全部失败时按顺序聚合各提供商错误（分号分隔）", async () => {
+  it("全部失败时按顺序聚合各 AI 服务错误（分号分隔）", async () => {
     primeBrowser([
       storedProvider(),
       storedProvider({ id: "p-2", label: "服务二", baseUrl: "https://two.test/v1", apiKey: "sk-2" }),
@@ -267,11 +267,11 @@ describe("completeChat · 浏览器多提供商回退", () => {
       .mockResolvedValueOnce(jsonResponse(404, { error: { message: "no route" } }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(completeChat(INPUT)).rejects.toThrow(/服务一：LLM 鉴权失败：.*；服务二：接口不存在：.*/);
+    await expect(completeChat(INPUT)).rejects.toThrow(/服务一：API Key 不对.*；服务二：找不到这个服务.*/);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("用户取消立即传播：不转移到下一个提供商", async () => {
+  it("用户取消立即传播：不转移到下一个 AI 服务", async () => {
     primeBrowser([
       storedProvider(),
       storedProvider({ id: "p-2", label: "服务二", baseUrl: "https://two.test/v1" }),
@@ -288,7 +288,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("免 Key 提供商（requiresKey=false）无 Key 即可用，且不发 Authorization", async () => {
+  it("免 Key AI 服务（requiresKey=false）无 Key 即可用，且不发 Authorization", async () => {
     primeBrowser([
       storedProvider({ id: "p-local", presetId: "ollama", label: "Ollama 本地", baseUrl: "http://localhost:11434/v1", requiresKey: false, apiKey: "" }),
     ]);
@@ -314,7 +314,7 @@ describe("completeChat · 浏览器多提供商回退", () => {
 });
 
 describe("loadSettings / saveSettings · 浏览器 v2 与 v1 迁移", () => {
-  it("v1 扁平 deepseek 值读取时迁为单提供商：presetId 反查命中、Key 保留、label 取预设名", async () => {
+  it("v1 扁平 deepseek 值读取时迁为单 AI 服务：presetId 反查命中、Key 保留、label 取预设名", async () => {
     localStorage.setItem(
       "paper-field.llm",
       JSON.stringify({ baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "sk-old" }),
@@ -350,7 +350,7 @@ describe("loadSettings / saveSettings · 浏览器 v2 与 v1 迁移", () => {
     });
   });
 
-  it("无历史值时回落空 v2（无可用提供商）", async () => {
+  it("无历史值时回落空 v2（无可用 AI 服务）", async () => {
     localStorage.removeItem("paper-field.llm");
     const settings = await loadSettings();
     expect(settings).toEqual({ version: 2, providers: [], usage: {} });
@@ -530,13 +530,13 @@ describe("testLlmProvider / listLlmModels", () => {
     const fetchMock = vi.fn(async () => jsonResponse(500, { error: { message: "upstream down" } }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listLlmModels("p-1")).rejects.toThrow(/服务端错误/);
+    await expect(listLlmModels("p-1")).rejects.toThrow(/AI 服务出错/);
   });
 
   it("未知 providerId：直接指引先保存", async () => {
     vi.stubGlobal("fetch", vi.fn());
-    await expect(testLlmProvider("nope")).rejects.toThrow("找不到该提供商配置，请先保存。");
-    await expect(listLlmModels("nope")).rejects.toThrow("找不到该提供商配置，请先保存。");
+    await expect(testLlmProvider("nope")).rejects.toThrow("请先保存设置。");
+    await expect(listLlmModels("nope")).rejects.toThrow("请先保存设置。");
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 });

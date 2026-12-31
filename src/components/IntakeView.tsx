@@ -145,7 +145,7 @@ export function IntakeView() {
             </span>
           ) : null}
           <Button type="button" size="sm" className="ef-intake-jobs" onClick={() => setJobsOpen(true)}>
-            作业面板
+            任务
           </Button>
         </header>
         <ScrollArea as="ul" className="ef-intake-rows" rootClassName="ef-intake-fill" aria-label="要核对的论文">
@@ -164,7 +164,7 @@ export function IntakeView() {
                 >
                   <TaskGlyph state={done ? "done" : hasInfo(row) ? "confirm" : "fill"} />
                   <span>{paperName(row)}</span>
-                  <small>{done ? "已核对" : hasInfo(row) ? "信息已找到，待确认" : "要手动填"}</small>
+                  <small>{done ? "已核对" : hasInfo(row) ? "待确认" : "要手动填"}</small>
                 </button>
               </li>
             );
@@ -420,7 +420,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
   const summary = [
     working.length ? `正在处理 ${working.length}` : "",
     failed.length ? `解析失败 ${failed.length}` : "",
-    importFailures.length ? `没导进来 ${importFailures.length}` : "",
+    importFailures.length ? `导入失败 ${importFailures.length}` : "",
     unparsed.length ? `没有解析 ${unparsed.length}` : "",
   ].filter(Boolean);
   if (!summary.length) return null;
@@ -451,7 +451,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
         <ScrollArea className="ef-intake-tray-body" rootRef={section} rootClassName="ef-intake-tray-scroll">
           {!mineru.configured && (failed.length || unparsed.length) ? (
             <div className="ef-intake-tray-note">
-              <span>没有可用的解析源</span>
+              <span>还没有启用解析服务</span>
               <Button type="button" size="sm" onClick={() => openSystemCard("mineru")}>
                 去设置
               </Button>
@@ -505,7 +505,7 @@ function IntakeTray({ idle }: { idle: boolean }) {
           ) : null}
           {importFailures.length ? (
             <TrayGroup
-              title={`没导进来 ${importFailures.length}`}
+              title={`导入失败 ${importFailures.length}`}
               action={
                 importFailures.length > 1 ? (
                   <Button type="button" size="sm" onClick={() => void retryImportFailures()}>

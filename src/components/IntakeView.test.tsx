@@ -197,7 +197,7 @@ describe("入库 · 逐篇核对", () => {
     ];
     seed([paper("h1", { fieldSources: { title: "file", authors: "api" }, firstAuthor: "A. Smith" })]);
     render(<IntakeView />);
-    expect(await screen.findByText("作者：数据库")).toBeInTheDocument();
+    expect(await screen.findByText("作者：文献库")).toBeInTheDocument();
     await type("标题", "Some real title");
     await type("作者", "B. Lee, A. Smith");
     await type("年份", "23");
@@ -232,7 +232,7 @@ describe("入库 · 不用核对的收在一行里", () => {
     paper("raw", { fieldSources: {}, mineruStatus: "pending" }),
   ];
 
-  it("有要核对的就收着，点开看清单；进行中的能取消、能在作业面板里找到", async () => {
+  it("有要核对的就收着，点开看清单；进行中的能取消、能在任务面板里找到", async () => {
     const cancelJob = vi.fn();
     const highlightJob = vi.fn();
     seed(board(), { jobs: [job("busy")], cancelJob, highlightJob });
@@ -266,7 +266,7 @@ describe("入库 · 不用核对的收在一行里", () => {
     expect(useField.getState().deferredParses).toEqual([]);
   });
 
-  it("没导进来的文件写明原因，可逐个重试或移除", () => {
+  it("导入失败的文件写明原因，可逐个重试或移除", () => {
     const retryImportFailures = vi.fn(async () => undefined);
     const removeImportFailure = vi.fn();
     seed([], {

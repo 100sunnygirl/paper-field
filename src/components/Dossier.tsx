@@ -55,7 +55,6 @@ import { NOTE_HINT_QUESTIONS } from "../lib/noteHints";
 import { loadNoteLayout, moveNoteKind as moveNoteKindInOrder, saveNoteLayout, type NoteLayout } from "../lib/noteLayout";
 import { loadReadingSpots, saveReadingSpot } from "../lib/readingSpot";
 import { clearReReads, listReReads, recordReRead } from "../lib/reReads";
-import { daysInto, readingSinceFor } from "../lib/readingSince";
 import { log } from "../lib/logger";
 import { openLocalPdf, pickPdfFiles } from "../lib/mineru";
 import {
@@ -198,7 +197,7 @@ function ReReadBlock({
               }
               setRecords(recordReRead(paperId, note));
               setNote("");
-              setFlash({ tone: "ok", text: note.trim() ? "已记录一次复读并保存备注。" : "已记录一次复读。" });
+              setFlash({ tone: "ok", text: note.trim() ? "已记录复读。" : "已记录复读。" });
             }}
           >
             记录一次复读
@@ -225,38 +224,26 @@ function ReReadBlock({
 /** 解析作业的阶段一句话（与作业面板 stageHint 同口径的简化版）。 */
 const PARSE_STAGE_LABELS: Record<JobStage, string> = {
   queue: "排队等待解析…",
-  submit: "正在上传 PDF 并提交解析…",
+  submit: "正在上传 PDF…",
   parse: "正在解析…",
-  fetch: "解析完成，正在取回全文…",
-  request: "请求模型…",
-  apply: "写入结果…",
+  fetch: "正在取回全文…",
+  request: "AI 正在处理…",
+  apply: "正在保存…",
 };
 
 /** 把区段锚点 id 转成浮标 / 提示里可读的中文标签。 */
 function spotSectionLabel(section: string, headings: ReturnType<typeof extractFulltextHeadings>): string {
   if (section === "abstract") return "摘要";
-  if (section === "fulltext") return "解析全文";
+  if (section === "fulltext") return "全文";
   if (section.startsWith("note-")) {
     const kind = section.slice(5) as NoteKind;
     return NOTE_LABELS[kind]?.zh ?? section;
   }
   if (section.startsWith("ft-sec-")) {
     const heading = headings.find((item) => item.id === section);
-    return heading ? `§${heading.number} ${heading.text}` : "解析全文";
+    return heading ? `§${heading.number} ${heading.text}` : "全文";
   }
   return section;
-}
-
-/**
- * 「在读第 N 天」的文案：优先库里的 reading_since（纯组件夹具退回本机记录）；
- * 没有记录（功能上线前就在读、或未记录起点）诚实回落入库时间——措辞用「入库第 N 天」，不冒充在读时长。
- */
-function readingDayLine(paperId: string, createdAt: string, dbReadingSince?: string | null): string {
-  const since = dbReadingSince !== undefined ? dbReadingSince : readingSinceFor(paperId);
-  const days = daysInto(since);
-  if (since && days) return `在读第 ${days} 天`;
-  const fromCreated = daysInto(createdAt);
-  return fromCreated ? `入库第 ${fromCreated} 天` : "阅读状态由你手动标记";
 }
 
 function NoteEditor({
@@ -392,7 +379,7 @@ function NoteEditor({
     setFlash({
       tone: "ok",
       text: fulltextPick.heading
-        ? `已插入引用（§${fulltextPick.heading.number} ${fulltextPick.heading.text}），锚点可跳回原文。`
+        ? `已插入引用（§${fulltextPick.heading.number} ${fulltextPick.heading.text}）。`
         : "已插入原文引用。",
     });
   }
@@ -403,7 +390,7 @@ function NoteEditor({
       event.preventDefault();
       event.stopPropagation();
       setDismissed(true);
-      setFlash({ tone: "ok", text: `已收起${label.zh}编辑器，草稿已保留。` });
+      setFlash({ tone: "ok", text: `已收起${label.zh}，草稿还在。` });
       return;
     }
     if (eventMatchesBinding(event.nativeEvent, currentKeymap().saveNote)) {
@@ -453,8 +440,28 @@ function NoteEditor({
           </button>
         )}
         <h3>{label.zh}</h3>
+        <span className="ef-note-move" data-tip-group>
+          <button
+            type="button"
+            aria-label={`上移${label.zh}`}
+            data-tip={`上移${label.zh}`}
+            disabled={!canMoveUp}
+            onClick={() => onMove("up")}
+          >
+            <Icon name="up" />
+          </button>
+          <button
+            type="button"
+            aria-label={`下移${label.zh}`}
+            data-tip={`下移${label.zh}`}
+            disabled={!canMoveDown}
+            onClick={() => onMove("down")}
+          >
+            <Icon name="down" />
+          </button>
+        </span>
         {/* Esc 收起后草稿仍在：块头常驻一枚提示，避免忘掉没写完的内容。 */}
-        {hasDraft && !editing ? <span className="ef-note-draft-chip">草稿保留中</span> : null}
+        {hasDraft && !editing ? <span className="ef-note-draft-chip">有草稿</span> : null}
         {autosaved && !hasDraft ? <span className="ef-note-saved">已保存</span> : null}
         {/* 来源标签只对写了内容的块有意义；空块不标「手动笔记」。 */}
         {value.trim() ? <span className={`ef-note-source is-${block.source}`}>{noteSourceLabel(block)}</span> : null}
@@ -477,26 +484,6 @@ function NoteEditor({
             编辑
           </button>
         ) : null}
-        <span className="ef-note-move" data-tip-group>
-          <button
-            type="button"
-            aria-label={`上移${label.zh}`}
-            data-tip={`上移${label.zh}`}
-            disabled={!canMoveUp}
-            onClick={() => onMove("up")}
-          >
-            <Icon name="up" />
-          </button>
-          <button
-            type="button"
-            aria-label={`下移${label.zh}`}
-            data-tip={`下移${label.zh}`}
-            disabled={!canMoveDown}
-            onClick={() => onMove("down")}
-          >
-            <Icon name="down" />
-          </button>
-        </span>
       </div>
       {editing ? (
         <>
@@ -526,23 +513,23 @@ function NoteEditor({
               {showSaving
                 ? "保存中"
                 : failed
-                  ? `没有保存，输入已保留。原因：${failed}`
+                  ? `没有保存，输入还在。原因：${failed}`
                   : needsPick && !fulltextPick
-                    ? "先在解析全文中选中要引用的段落，再点「引用解析全文」。"
-                    : "编辑中 · 尚未保存"}
+                    ? "先在全文里选中一段，再点「引用原文」。"
+                    : "未保存"}
             </span>
             {/* 按住焦点再动作（onMouseDown preventDefault）：这三个按钮不触发失焦自动保存，
                 「放弃修改」才能真正丢掉未保存的内容，插入引用也不会被自动保存清掉。 */}
             {/* 写到一半解析才完成时，这个按钮出现在空白一侧，不推动右边两个。 */}
             {paper.parsedMarkdown.trim() ? (
               <Button type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={quoteFromFulltext} disabled={saving}>
-                引用解析全文
+                引用原文
               </Button>
             ) : null}
             <Button
               type="button"
               size="sm"
-              data-tip="放弃这次未保存的修改，恢复原内容"
+              data-tip="恢复成修改前的内容"
               onMouseDown={(e) => e.preventDefault()}
               onClick={cancel}
               disabled={saving}
@@ -613,11 +600,11 @@ function ReparseCompareNote({ paper }: { paper: PaperDetail }) {
       clearReparseSnapshot(paper.id);
       setRecord(null);
       await refresh();
-      setFlash({ tone: "ok", text: "已恢复上一版解析全文。" });
+      setFlash({ tone: "ok", text: "已换回旧版全文。" });
     } catch (err) {
       setFlash({
         tone: "error",
-        text: `恢复旧版失败：${err instanceof Error ? err.message : String(err)}，新版保持不变。`,
+        text: `恢复旧版失败：${err instanceof Error ? err.message : String(err)}。`,
       });
     } finally {
       setBusy(false);
@@ -640,7 +627,7 @@ function ReparseCompareNote({ paper }: { paper: PaperDetail }) {
         旧版（{providerLabel(record.prev.provider)}）约 {prevStats.chars.toLocaleString("zh-Hans-CN")} 字 ·{" "}
         {prevStats.sections} 节 → 新版（{providerLabel(record.next.provider)}）约{" "}
         {record.next.chars.toLocaleString("zh-Hans-CN")} 字 · {record.next.sections} 节
-        {prevStats.chars === record.next.chars && prevStats.sections === record.next.sections ? " · 两版统计一致" : ""}
+        {prevStats.chars === record.next.chars && prevStats.sections === record.next.sections ? " · 长度一样" : ""}
       </p>
       <p className="ef-reparse-actions">
         <Button type="button" size="sm" busy={busy} onClick={() => void restoreOld()}>
@@ -731,14 +718,14 @@ function FulltextDoc({
     });
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
-    setFlash({ tone: "ok", text: "已保存校正：存在文库里、随备份走，只改展示层，原始解析结果保留；重新解析后自动作废。" });
+    setFlash({ tone: "ok", text: "已保存更正。重新解析后会失效。" });
   }
 
   function deleteCorrection(sectionId: string) {
     removeCorrection(paper.id, sectionId);
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
-    setFlash({ tone: "ok", text: "已删除这条校正，恢复显示原始解析结果。" });
+    setFlash({ tone: "ok", text: "已删除这条更正。" });
   }
   const section = useSection();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -824,7 +811,7 @@ function FulltextDoc({
     setFlash({
       tone: "ok",
       text: bar.pick.heading
-        ? `已摘录到「${NOTE_LABELS[kind].zh}」（§${bar.pick.heading.number}），引用锚点可跳回原文。`
+        ? `已摘录到「${NOTE_LABELS[kind].zh}」（§${bar.pick.heading.number}）。`
         : `已摘录到「${NOTE_LABELS[kind].zh}」。`,
     });
     setBar(null);
@@ -839,10 +826,10 @@ function FulltextDoc({
       : `《${title}》：${quote}`;
     try {
       await navigator.clipboard.writeText(text);
-      setFlash({ tone: "ok", text: "已复制「论文+小节」引用。" });
+      setFlash({ tone: "ok", text: "已复制引用。" });
     } catch {
       // 非安全上下文 / 无剪贴板权限时降级提示（与作业面板复制失败同口径）。
-      setFlash({ tone: "warn", text: "复制失败：当前环境无法访问剪贴板。" });
+      setFlash({ tone: "warn", text: "没有复制成功：无法使用剪贴板。" });
     }
     setBar(null);
   }
@@ -858,7 +845,7 @@ function FulltextDoc({
           <button
             type="button"
             aria-label="收起质量提示"
-            data-tip="收起（这版全文不再提示）"
+            data-tip="不再提示"
             onClick={dismissQuality}
           >
             <Icon name="close" />
@@ -871,7 +858,7 @@ function FulltextDoc({
           type="search"
           value={searchQuery}
           placeholder="检索全文…"
-          aria-label="检索解析全文"
+          aria-label="检索全文"
           onChange={(e) => {
             setSearchQuery(e.target.value);
             setHitIndex(e.target.value.trim() ? 0 : -1);
@@ -917,8 +904,8 @@ function FulltextDoc({
       />
       {/* 校正层状态条：有几条校正、如何回到原文。 */}
       {correctionRecord?.corrections.length ? (
-        <p ref={section} className="ef-corrections-bar" role="note" aria-label="人工校正层">
-          人工校正 {correctionRecord.corrections.length} 处（
+        <p ref={section} className="ef-corrections-bar" role="note" aria-label="更正">
+          更正 {correctionRecord.corrections.length} 处（
           {correctionRecord.corrections.map((item) => item.sectionLabel).join("、")}）
           <Button
             type="button"
@@ -927,30 +914,30 @@ function FulltextDoc({
             onClick={() => {
               clearCorrections(paper.id);
               setCorrectionRecord(null);
-              setFlash({ tone: "ok", text: "已放弃全部人工校正，恢复原始解析结果。" });
+              setFlash({ tone: "ok", text: "已放弃全部更正。" });
             }}
           >
-            放弃全部校正
+            放弃全部更正
           </Button>
         </p>
       ) : null}
       {/* 校正编辑器：从下方小节菜单进入，针对一个小节记录「哪里错 + 正确内容」。 */}
       {editingCorrection ? (
-        <div ref={section} className="ef-correction-editor" role="form" aria-label="编辑人工校正">
+        <div ref={section} className="ef-correction-editor" role="form" aria-label="编辑更正">
           {(() => {
             const heading = headings.find((item) => item.id === editingCorrection.sectionId);
-            return <b>{heading ? `校正 §${heading.number} ${heading.text}` : "校正该小节"}</b>;
+            return <b>{heading ? `更正 §${heading.number} ${heading.text}` : "更正这一节"}</b>;
           })()}
           <input
             value={editingCorrection.note}
-            placeholder="哪里解析有误（如：表 2 数字错位）"
-            aria-label="校正说明"
+            placeholder="哪里不对，例如：表 2 数字错位"
+            aria-label="更正说明"
             onChange={(e) => setEditingCorrection({ ...editingCorrection, note: e.target.value })}
           />
           <textarea
             value={editingCorrection.fixed}
-            placeholder="该小节的正确内容（留空 = 仅标记有误，不改正文）"
-            aria-label="校正后的内容"
+            placeholder="正确的内容，可以留空"
+            aria-label="更正后的内容"
             rows={4}
             onChange={(e) => setEditingCorrection({ ...editingCorrection, fixed: e.target.value })}
           />
@@ -960,11 +947,11 @@ function FulltextDoc({
             </Button>
             {correctionRecord?.corrections.some((item) => item.sectionId === editingCorrection.sectionId) ? (
               <Button type="button" size="sm" variant="danger" onClick={() => deleteCorrection(editingCorrection.sectionId)}>
-                删除这条校正
+                删除这条更正
               </Button>
             ) : null}
             <Button type="button" size="sm" variant="primary" onClick={saveCorrectionDraft}>
-              保存校正
+              保存更正
             </Button>
           </div>
         </div>
@@ -989,7 +976,7 @@ function FulltextDoc({
             </button>
             {bar.pick.heading ? (
               <button type="button" onClick={() => startCorrection(bar.pick.heading!)}>
-                标记解析有误…
+                更正…
               </button>
             ) : null}
           </div>
@@ -1065,7 +1052,7 @@ function BiblioLookup({ paper, disabled }: { paper: PaperDetail; disabled: boole
           type="button"
           size="sm"
           disabled={disabled}
-          data-tip="只查文献库补著录（arXiv/DOI/年份/出处/摘要），不需要配置 AI Key；你手动改过的字段不会被覆盖"
+          data-tip="补上年份、出处、摘要等。你改过的不会被覆盖。"
           onClick={() => void runRefreshLinks(paper.id)}
         >
           查询文献库
@@ -1078,7 +1065,7 @@ function BiblioLookup({ paper, disabled }: { paper: PaperDetail; disabled: boole
             <p key={`${notice.source}-${notice.code}`}>{notice.message}</p>
           ))}
           <button type="button" onClick={() => void setMode("system")}>
-            设置 → 文献库
+            去设置
           </button>
         </div>
       ) : null}
@@ -1124,7 +1111,7 @@ function LookupRetryForm({
     if (arxiv) patch.arxivId = arxiv;
     if (doiNorm) patch.doi = doiNorm;
     if (!Object.keys(patch).length) {
-      setError("先填 arXiv 编号或 DOI，再点「补充并重查」。");
+      setError("先填 arXiv 编号或 DOI。");
       return;
     }
     setError(null);
@@ -1165,7 +1152,7 @@ function LookupRetryForm({
           />
         </label>
         <Button type="button" size="sm" busy={busy} onClick={() => void retry()}>
-          补充并重查
+          再查一次
         </Button>
       </div>
       {error ? (
@@ -1201,7 +1188,7 @@ function AiGateButton({
   }
   const link = showConfigure
     ? { label: "去设置", arrow: true, run: () => void useField.getState().setMode("system") }
-    : { label: "查看作业面板", run: () => useField.getState().setJobsOpen(true) };
+    : { label: "查看任务", run: () => useField.getState().setJobsOpen(true) };
   return <GateButton content={{ reason, link }}>{children}</GateButton>;
 }
 
@@ -1305,8 +1292,8 @@ function AiChainPlan({ settings }: { settings: LlmSettings }) {
     );
     const primary = ordered[0];
     const rest = ordered.slice(1, 3).map((provider) => provider.label);
-    return `${name}：将用 ${primary.label}${primary.model ? `（${primary.model}）` : ""}${
-      ordered.length > 1 ? `；失败时回退 ${rest.join("、")}${ordered.length > 3 ? " 等" : ""}` : "（无回退）"
+    return `${name}：${primary.label}${primary.model ? `（${primary.model}）` : ""}${
+      ordered.length > 1 ? `，连不上时换 ${rest.join("、")}${ordered.length > 3 ? " 等" : ""}` : ""
     }`;
   };
   return (
@@ -1328,8 +1315,8 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
   const [open, setOpen] = useState(false);
   const gated = !configured || disabled;
   const gateReason = !configured
-    ? "尚未配置可用的 AI 服务：需要启用提供商并填写 API Key（免 Key 本地服务也可以）。"
-    : "这篇论文有 AI 作业正在进行：等它结束或取消后再发起新的。";
+    ? "先设置一个 AI 服务。"
+    : "这篇论文的 AI 任务还没结束。";
   // 勾选要起草的块：默认全部（与旧语义一致）；空块快捷入口只勾空块。
   const [kinds, setKinds] = useState<Set<NoteKind>>(() => new Set(NOTE_DISPLAY_ORDER));
   // 参考范围：默认摘要 + 解析全文；关掉后草稿只依据摘要与题录。
@@ -1377,10 +1364,10 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
       {open ? (
         <div ref={section} className="ef-draft-controls">
           <p>
-            本次输入：摘要 {scope.abstractChars} 字
+            会发送：摘要 {scope.abstractChars} 字
             {paper.parsedMarkdown.trim()
-              ? ` · 解析全文 ${scope.fulltextChars} 字${scope.truncated ? "（超出上限，只送前 12000 字）" : ""}`
-              : " · 未解析全文"}
+              ? ` · 全文 ${scope.fulltextChars} 字${scope.truncated ? "（只发前 12000 字）" : ""}`
+              : " · 没有全文"}
           </p>
           <div className="ef-draft-kinds">
             {NOTE_DISPLAY_ORDER.map((kind) => (
@@ -1410,11 +1397,11 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
               />
             </div>
             <label>
-              领域上下文
+              补充背景
               <textarea
-                aria-label="领域上下文"
+                aria-label="补充背景"
                 value={contextTouched ? context : domainSummary}
-                placeholder="留空则不注入；可写研究问题或关注点"
+                placeholder="你关心的问题，可以不写"
                 rows={2}
                 onChange={(e) => {
                   setContext(e.target.value);
@@ -1424,14 +1411,14 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
             </label>
           </div>
           {paper.parsedMarkdown.trim() ? (
-            <label className="ef-draft-fulltext" data-tip="关闭后草稿只依据摘要与题录，不读解析全文">
+            <label className="ef-draft-fulltext" data-tip="关掉后只看摘要">
               <input
                 type="checkbox"
                 checked={includeFulltext}
                 onChange={(e) => setIncludeFulltext(e.target.checked)}
-                aria-label="参考解析全文"
+                aria-label="参考全文"
               />
-              参考解析全文
+              参考全文
             </label>
           ) : null}
           <div className="ef-draft-actions" data-tip-group>
@@ -1439,7 +1426,7 @@ function DraftNotesControls({ paper, disabled, previewFirst }: { paper: PaperDet
               type="button"
               size="sm"
               disabled={!NOTE_DISPLAY_ORDER.some((kind) => !(paper.notes[kind]?.content ?? "").trim())}
-              data-tip="只起草当前为空的块（空块被填不覆盖任何手写内容）"
+              data-tip="不动已经写过的"
               onClick={() => start(true)}
             >
               只补空白块
@@ -1585,7 +1572,6 @@ function ContextPanel({
   const retryMineru = useField((s) => s.retryMineru);
   const stageHold = useField((s) => s.stageHold);
   const mineru = useField((s) => s.mineru);
-  const effectiveProvider = useField((s) => s.effectiveProvider);
   const openSystemCard = useField((s) => s.openSystemCard);
   const cancelJob = useField((s) => s.cancelJob);
   const setMode = useField((s) => s.setMode);
@@ -1638,22 +1624,23 @@ function ContextPanel({
         : paper.pdfPath
           ? mineru.configured
             ? "待解析"
-            : "未配置解析源"
+            : "未设置解析服务"
           : paper.pdfUrl
             ? "在线 PDF"
-            : "未关联 PDF";
+            : "没有 PDF";
   const nextEmptyKind = noteOrder.find((kind) => !paper.notes[kind].content.trim());
   let nextAction: { label: string; run: () => void } | null;
   if (!paper.pdfPath && !paper.pdfUrl) {
-    nextAction = { label: "关联 PDF", run: () => openDialog("edit-paper", paper.id) };
+    // 与顶栏的「添加 PDF」区分开。
+    nextAction = { label: "去补 PDF", run: () => openDialog("edit-paper", paper.id) };
   } else if (parseFailed && mineru.configured) {
     nextAction = { label: "重新解析", run: () => void retryMineru(paper.id) };
   } else if (parseRunning) {
-    nextAction = { label: "查看作业进度", run: () => setJobsOpen(true) };
+    nextAction = { label: "查看进度", run: () => setJobsOpen(true) };
   } else if (!parseDone && paper.pdfPath && !mineru.configured) {
-    nextAction = { label: "配置解析源", run: () => void setMode("system") };
+    nextAction = { label: "设置解析服务", run: () => void setMode("system") };
   } else if (!parseDone && paper.pdfPath) {
-    nextAction = { label: "发送到 MinerU 解析", run: () => void retryMineru(paper.id) };
+    nextAction = { label: "开始解析", run: () => void retryMineru(paper.id) };
   } else if (metaDone < metaFlags.length) {
     nextAction = hasUsableProvider(settings)
       ? {
@@ -1664,7 +1651,7 @@ function ContextPanel({
             else void runPrepareMeta(paper.id, false);
           },
         }
-      : { label: "补著录信息", run: () => openDialog("edit-paper", paper.id) };
+      : { label: "补论文信息", run: () => openDialog("edit-paper", paper.id) };
   } else if (nextEmptyKind) {
     // 「去补…」与笔记块自身的「写…」按钮区分开。可访问名按包含匹配：
     // 「去写总结」仍包含「写总结」，读屏和按名点击会同时命中就地编辑和只跳锚点的两个按钮。
@@ -1679,10 +1666,10 @@ function ContextPanel({
     const title = paper.titleZh || paper.title;
     try {
       await navigator.clipboard.writeText(buildSectionCitation(title, heading));
-      setFlash({ tone: "ok", text: `已复制章节引用：§${heading.number} ${heading.text}` });
+      setFlash({ tone: "ok", text: `已复制引用：§${heading.number} ${heading.text}` });
     } catch {
       // 非安全上下文 / 无剪贴板权限时降级提示（与摘录条复制同口径）。
-      setFlash({ tone: "warn", text: "复制失败：当前环境无法访问剪贴板。" });
+      setFlash({ tone: "warn", text: "没有复制成功：无法使用剪贴板。" });
     }
   }
 
@@ -1692,7 +1679,7 @@ function ContextPanel({
       await navigator.clipboard.writeText(text);
       setFlash({ tone: "ok", text: `已复制${label}。` });
     } catch {
-      setFlash({ tone: "warn", text: "复制失败：当前环境无法访问剪贴板。" });
+      setFlash({ tone: "warn", text: "没有复制成功：无法使用剪贴板。" });
     }
   }
 
@@ -1735,8 +1722,6 @@ function ContextPanel({
               </h2>
               {paper.readingStatus === "read" && paper.readAt ? (
                 <p className="ef-read-date">{`标记于 ${formatDate(paper.readAt)}`}</p>
-              ) : paper.readingStatus === "reading" ? (
-                <p className="ef-read-date">{readingDayLine(paper.id, paper.createdAt, paper.readingSince)}</p>
               ) : null}
             </div>
           <Segmented
@@ -1756,7 +1741,7 @@ function ContextPanel({
                 <b className={parseDone ? "is-done" : parseFailed ? "is-failed" : ""}>{parseLabel}</b>
               </li>
               <li>
-                <span>著录</span>
+                <span>论文信息</span>
                 <b>
                   {metaDone} / {metaFlags.length}
                 </b>
@@ -1779,19 +1764,9 @@ function ContextPanel({
                   {liveParse.provider ? ` · ${providerLabel(liveParse.provider)}` : ""}
                 </p>
               ) : null}
-                {parseFailed ? (
-                  <p className="ef-parse-next">
-                    下次将用：
-                    {mineru.configured
-                      ? effectiveProvider
-                        ? providerLabel(effectiveProvider)
-                        : "暂无可用解析源"
-                      : "尚未配置解析源"}
-                  </p>
-                ) : null}
                 {parseFailed && mineru.configured ? (
                   <Button type="button" variant="link" onClick={() => openSystemCard("mineru")}>
-                    去设置测试连接
+                    去设置
                     <Icon name="right" />
                   </Button>
                 ) : null}
@@ -1871,7 +1846,7 @@ function ContextPanel({
                 onJump("fulltext");
               }}
             >
-              解析全文
+              全文
             </a>
               {tocRows.length ? (
                 <button
@@ -1907,7 +1882,7 @@ function ContextPanel({
                       type="button"
                       className="ef-toc-copy"
                       aria-label={`复制引用：§${heading.number} ${heading.text}`}
-                      data-tip="复制「论文+小节」引用"
+                      data-tip="复制引用"
                       onClick={() => void copySectionCitation(heading)}
                     >
                       <Icon name="copy" />
@@ -1945,61 +1920,65 @@ function ContextPanel({
               ) : null}
             </div>
           ) : null}
-          <dl className="ef-facts">
-            <dt>发表</dt>
-            <dd data-saved-change={mark("venue") || mark("year")}>
-              <span className={venue || yearLabel ? undefined : "is-missing"}>
-                {[venue, yearLabel].filter(Boolean).join(" ") || "未提供"}
-              </span>
-            </dd>
-            <dt>arXiv</dt>
-            <dd data-saved-change={mark("arxivId")}>
-              {arxivAbsUrl(arxivId) ? (
-                <button type="button" className="ef-id-link" aria-label={`打开 arXiv：${arxivId}`} onClick={() => void openExternal(arxivAbsUrl(arxivId))}>
-                  {arxivId}
-                </button>
-              ) : (
-                <span className={arxivId ? undefined : "is-missing"}>{arxivId || "未提供"}</span>
-              )}
+          {/* 只列有的：缺哪几项由上面的「论文信息 n / 5」和「下一步」负责。 */}
+          {venue || yearLabel || arxivId || doi ? (
+            <dl className="ef-facts">
+              {venue || yearLabel ? (
+                <>
+                  <dt>发表</dt>
+                  <dd data-saved-change={mark("venue") || mark("year")}>
+                    <span>{[venue, yearLabel].filter(Boolean).join(" ")}</span>
+                  </dd>
+                </>
+              ) : null}
               {arxivId ? (
-                <button
-                  type="button"
-                  className="ef-id-copy"
-                  aria-label="复制 arXiv 编号"
-                  data-tip="复制 arXiv 编号"
-                  onClick={() => void copyIdentifier(arxivId, "arXiv 编号")}
-                >
-                  <Icon name="copy" />
-                </button>
+                <>
+                  <dt>arXiv</dt>
+                  <dd data-saved-change={mark("arxivId")}>
+                    {arxivAbsUrl(arxivId) ? (
+                      <button type="button" className="ef-id-link" aria-label={`打开 arXiv：${arxivId}`} onClick={() => void openExternal(arxivAbsUrl(arxivId))}>
+                        {arxivId}
+                      </button>
+                    ) : (
+                      <span>{arxivId}</span>
+                    )}
+                      <button
+                        type="button"
+                        className="ef-id-copy"
+                        aria-label="复制 arXiv 编号"
+                        data-tip="复制 arXiv 编号"
+                        onClick={() => void copyIdentifier(arxivId, "arXiv 编号")}
+                      >
+                        <Icon name="copy" />
+                      </button>
+                  </dd>
+                </>
               ) : null}
-            </dd>
-            <dt>DOI</dt>
-            <dd data-saved-change={mark("doi")}>
-              {doiUrl(doi) ? (
-                <button type="button" className="ef-id-link" aria-label={`打开 DOI：${doi}`} onClick={() => void openExternal(doiUrl(doi))}>
-                  {doi}
-                </button>
-              ) : (
-                <span className={doi ? undefined : "is-missing"}>{doi || "未提供"}</span>
-              )}
               {doi ? (
-                <button
-                  type="button"
-                  className="ef-id-copy"
-                  aria-label="复制 DOI"
-                  data-tip="复制 DOI"
-                  onClick={() => void copyIdentifier(doi, "DOI")}
-                >
-                  <Icon name="copy" />
-                </button>
+                <>
+                  <dt>DOI</dt>
+                  <dd data-saved-change={mark("doi")}>
+                    {doiUrl(doi) ? (
+                      <button type="button" className="ef-id-link" aria-label={`打开 DOI：${doi}`} onClick={() => void openExternal(doiUrl(doi))}>
+                        {doi}
+                      </button>
+                    ) : (
+                      <span>{doi}</span>
+                    )}
+                      <button
+                        type="button"
+                        className="ef-id-copy"
+                        aria-label="复制 DOI"
+                        data-tip="复制 DOI"
+                        onClick={() => void copyIdentifier(doi, "DOI")}
+                      >
+                        <Icon name="copy" />
+                      </button>
+                  </dd>
+                </>
               ) : null}
-            </dd>
-          </dl>
-          {codeHref && projectHref ? null : (
-            <p className="ef-missing" data-saved-change={mark("codeUrl") || mark("projectPage")}>
-              未提供{[codeHref ? null : "代码仓库", projectHref ? null : "项目主页"].filter(Boolean).join("、")}
-            </p>
-          )}
+            </dl>
+          ) : null}
           <BiblioLookup paper={paper} disabled={Boolean(active.length)} />
           <div className="ef-details-group">
             <details ref={detailsMotion} className="ef-metadata-details" data-saved-change={mark("authors")}>
@@ -2010,7 +1989,7 @@ function ContextPanel({
               </summary>
               <div className="ef-details-body ef-author-details">
               {prose ? (
-                <p>{prose.authors || "作者信息待补充"}</p>
+                <p>{prose.authors || "还没有作者信息"}</p>
               ) : paper.authors.length ? (
                 <>
                   <div className="ef-author-copy-row">
@@ -2035,7 +2014,7 @@ function ContextPanel({
                   ))}
                 </>
               ) : (
-                <p>作者信息待补充</p>
+                <p>还没有作者信息</p>
               )}
               </div>
             </details>
@@ -2089,8 +2068,8 @@ function ContextPanel({
                 gated={!hasUsableProvider(settings) || Boolean(active.length)}
                 reason={
                   !hasUsableProvider(settings)
-                    ? "尚未配置可用的 AI 服务：需要启用提供商并填写 API Key（免 Key 本地服务也可以）。"
-                    : "这篇论文有 AI 作业正在进行：等它结束或取消后再发起新的。"
+                    ? "先设置一个 AI 服务。"
+                    : "这篇论文的 AI 任务还没结束。"
                 }
                 showConfigure={!hasUsableProvider(settings)}
                 action={() => {
@@ -2107,15 +2086,17 @@ function ContextPanel({
                 补全论文信息
               </AiGateButton>
               <DraftNotesControls paper={paper} disabled={Boolean(active.length)} previewFirst={previewFirst} />
-              <Switch
-                label="先预览再写入"
-                tip="开启后先查询与生成并展示将写入的字段，确认后才写库（不会多花一次模型请求）"
-                checked={previewFirst}
-                onChange={(on) => {
-                  setPreviewFirst(on);
-                  savePreviewFirst(on);
-                }}
-              />
+              {aiReady ? (
+                <Switch
+                  label="写入前先预览"
+                  tip="不多花模型请求"
+                  checked={previewFirst}
+                  onChange={(on) => {
+                    setPreviewFirst(on);
+                    savePreviewFirst(on);
+                  }}
+                />
+              ) : null}
             </div>
           </GateGroup>
           {aiReady ? (
@@ -2318,12 +2299,12 @@ export function ReadingStage({
             const paths = event.payload?.paths ?? [];
             const pdf = paths.find((path: string) => /\.pdf$/i.test(path));
             if (!pdf) {
-              if (paths.length) setFlash({ tone: "warn", text: "只支持 PDF 文件：拖入的内容里没有 .pdf 文件。" });
+              if (paths.length) setFlash({ tone: "warn", text: "只能拖入 PDF 文件。" });
               return;
             }
             const current = useField.getState().paper;
             if (!current) {
-              setFlash({ tone: "warn", text: "先选择一篇论文，再把 PDF 拖进来关联。" });
+              setFlash({ tone: "warn", text: "先选一篇论文，再拖入 PDF。" });
               return;
             }
             void useField.getState().attachPaperPdf(current.id, pdf);
@@ -2351,7 +2332,7 @@ export function ReadingStage({
     if (!event.dataTransfer?.files?.length) return;
     setFlash({
       tone: "warn",
-      text: "浏览器预览拿不到本机文件路径；请在桌面应用中拖入 PDF，或在论文信息里填写公开 PDF 链接。",
+      text: "拖入 PDF 请用桌面版。",
     });
   }
 
@@ -2468,7 +2449,7 @@ export function ReadingStage({
       written === NOTE_DISPLAY_ORDER.length
     ) {
       setNoteCelebration(true);
-      setFlash({ tone: "ok", text: "五块阅读笔记都写满了——这一篇被你完整读过。" });
+      setFlash({ tone: "ok", text: "五块笔记都写满了。" });
       const timer = window.setTimeout(() => setNoteCelebration(false), 1200);
       lastNotesSeen.current = { paperId: id, written };
       return () => window.clearTimeout(timer);
@@ -2663,7 +2644,7 @@ export function ReadingStage({
               stageSkeleton ? <PaperPageSkeleton /> : null
             ) : viewError ? null : emptyDomain ? (
               <div className="ef-first-steps pf-enter" aria-label="空领域第一步引导">
-                <h2 id="read-empty">从第一篇论文开始</h2>
+                <h2 id="read-empty">添加第一篇论文</h2>
                 <div className="ef-first-steps-actions">
                   <Button variant="primary" type="button" onClick={() => openDialog("paper")}>
                     <Icon name="plus" />
@@ -2684,10 +2665,10 @@ export function ReadingStage({
                       }
                     }}
                     placeholder="arXiv 链接 / DOI"
-                    aria-label="粘贴 arXiv 链接或 DOI 快速建档"
+                    aria-label="arXiv 链接或 DOI"
                   />
                   <Button type="button" busy={quickBusy} disabled={!quickRaw.trim()} onClick={() => void submitQuickEntry()}>
-                    快速建档
+                    添加
                   </Button>
                 </div>
                 {quickError ? <p ref={section} className="ef-error">{quickError}</p> : null}
@@ -2725,7 +2706,7 @@ export function ReadingStage({
     ? "MinerU 已解析"
     : paper.mineruStatus
       ? `MinerU · ${MINERU_STATUS_LABELS[paper.mineruStatus]}`
-      : "尚未解析";
+      : "还没有解析";
   // 本篇生效的阅读外观：字号/行宽缩放变量写到舞台上（正文阶梯随动，界面控件不动）。
   const appearance = getAppearance(appearanceStore, paper.id);
   const appearanceOverride = hasPaperAppearance(appearanceStore, paper.id);
@@ -2770,7 +2751,7 @@ export function ReadingStage({
       {pdfDragOver ? (
         <div ref={veilMotion} className="ef-pdf-dropzone" role="status">
           <Icon name="file" />
-          <span>松开把 PDF 关联到这篇论文</span>
+          <span>松开，添加到这篇论文</span>
         </div>
       ) : null}
       {/* 无障碍：切换论文的读屏播报（第几篇 / 共几篇 / 标题）。 */}
@@ -2849,7 +2830,7 @@ export function ReadingStage({
             type="button"
             variant="text"
             className={`ef-split-btn${fulltextSplit ? " is-on" : ""}`}
-            data-tip={fulltextSplit ? "收起解析全文面板，回到单栏" : "上半屏解析全文、下半屏摘要与笔记，边读全文边写笔记"}
+            data-tip={fulltextSplit ? "退出并读" : "边读全文边写笔记"}
             onClick={() => setFulltextSplit((value) => !value)}
           >
             <Icon name="grid" />
@@ -2860,7 +2841,7 @@ export function ReadingStage({
           type="button"
           variant="text"
           className={`ef-focus-btn${focus ? " is-on" : ""}`}
-          data-tip={focus ? "退出专注，恢复论文列表与资料栏" : "隐藏论文列表与资料栏，只留正文"}
+          data-tip={focus ? "显示论文列表和资料" : "只留正文"}
           onClick={onToggleFocus}
         >
           <Icon name="focus" />
@@ -2890,11 +2871,11 @@ export function ReadingStage({
           <Button
             type="button"
             className="ef-pdf-action"
-            data-tip="这篇论文还没有 PDF，可在论文信息中选择本地文件或填写公开链接"
+            data-tip="这篇论文还没有 PDF"
             onClick={() => openDialog("edit-paper", paper.id)}
           >
             <Icon name="file" />
-            补充 PDF
+            添加 PDF
           </Button>
         )}
         <div className="ef-menu-wrap" ref={menuRef}>
@@ -2946,9 +2927,9 @@ export function ReadingStage({
       >
         {/* 全文并读面板：置顶半高分区（自带小节目录），与摘要/笔记同一舞台、互不遮挡。 */}
         {fulltextSplit && paper.parsedMarkdown.trim() ? (
-          <section ref={splitMotion} className="ef-fulltext-panel" aria-label="解析全文并读面板">
+          <section ref={splitMotion} className="ef-fulltext-panel" aria-label="全文并读面板">
             <header className="ef-fulltext-panel-head">
-              <h2 className="ef-fulltext-panel-title">解析全文</h2>
+              <h2 className="ef-fulltext-panel-title">全文</h2>
               <small>{fulltextStatus}</small>
               <span className="ef-fulltext-panel-spacer" aria-hidden="true" />
               {fulltextHeadings.length ? (
@@ -2969,12 +2950,12 @@ export function ReadingStage({
               <div ref={section} className="ef-pdf-problem" role="alert">
                 <p>
                   <strong>打不开这篇论文的 PDF。</strong>
-                  文件可能被移动或删除了，可重新选择它。
+                  文件可能被移动或删除了。
                   <small>{pdfProblem.reason}</small>
                 </p>
                 {isTauri() ? (
                   <Button type="button" size="sm" busy={relinking} onClick={() => void relinkPdf(paper)}>
-                    重新关联
+                    重新选择
                   </Button>
                 ) : null}
                 <Button type="button" size="sm" variant="text" onClick={() => setPdfProblem(null)}>
@@ -3003,16 +2984,16 @@ export function ReadingStage({
             </div>
             {fileTitle ? (
               <Button type="button" onClick={() => void claimFileTitle(paper.id)}>
-                认领标题
+                就用这个标题
               </Button>
             ) : null}
             {english ? <p className="ef-paper-en">{english}</p> : null}
             <p className="ef-paper-author-line" data-saved-change={margin.includes("authors") ? "true" : undefined}>
               {prose
-                ? prose.authors || "作者信息待补充"
+                ? prose.authors || "还没有作者信息"
                 : paper.authors.length
                   ? paper.authors.map((author) => author.name).join(" · ")
-                  : "作者信息待补充"}
+                  : "还没有作者信息"}
             </p>
             <section className="ef-abstract" id="abstract" data-saved-change={margin.includes("abstract") ? "true" : undefined}>
               <h2 className="ef-section-label">
@@ -3025,7 +3006,7 @@ export function ReadingStage({
                 <p>{prose ? prose.abstract : paper.abstract}</p>
               ) : (
                 <p className="ef-empty-note">
-                  尚未填写摘要
+                  还没有摘要
                   <Button type="button" variant="link" onClick={() => openDialog("edit-paper", paper.id)}>
                     编辑论文信息
                   </Button>
@@ -3042,7 +3023,7 @@ export function ReadingStage({
                   type="button"
                   size="sm"
                   className="ef-save-all"
-                  data-tip="保存这篇论文当前全部未保存的笔记草稿"
+                  data-tip="保存这篇的全部草稿"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void saveAllNoteDrafts(paper.id)}
                 >
@@ -3090,7 +3071,7 @@ export function ReadingStage({
             {!fulltextSplit ? (
               <details ref={detailsMotion} className="ef-fulltext" id="fulltext">
                 <summary className="ef-section-label">
-                  <span>解析全文</span>
+                  <span>全文</span>
                   <small>{fulltextStatus}</small>
                   <Icon name="right" />
                 </summary>
@@ -3099,7 +3080,7 @@ export function ReadingStage({
                     <FulltextDoc paper={paper} onPick={setFulltextPick} />
                   </div>
                 ) : (
-                  <p className="ef-empty-note">尚未解析出全文</p>
+                  <p className="ef-empty-note">还没有全文</p>
                 )}
               </details>
             ) : null}

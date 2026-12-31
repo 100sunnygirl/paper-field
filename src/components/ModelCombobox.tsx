@@ -135,7 +135,7 @@ export function ModelCombobox({
       </ScrollArea>
       {noMatch ? (
         <span className="ef-combobox-list ef-combobox-none" role="status">
-          没有匹配的候选，将使用你输入的名称
+          会用你输入的名称
         </span>
       ) : null}
     </span>

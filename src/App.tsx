@@ -62,7 +62,7 @@ function StorageSelfRescue({ error }: { error: string }) {
             </Button>
           </div>
           {actionError ? <p role="status">操作失败：{actionError}</p> : null}
-          <PremigrateList allowDelete={false} heading="可回滚的升级前数据库快照" />
+          <PremigrateList allowDelete={false} heading="升级前的备份" />
         </div>
       ) : null}
     </div>

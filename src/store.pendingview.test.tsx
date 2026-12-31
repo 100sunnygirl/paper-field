@@ -64,7 +64,7 @@ describe("换领域的等待", () => {
       </>,
     );
     expect(screen.queryByText("还没有论文")).toBeNull();
-    expect(screen.queryByText("从第一篇论文开始")).toBeNull();
+    expect(screen.queryByText("添加第一篇论文")).toBeNull();
     // 300ms 内没有占位条，过了才有。
     expect(document.querySelector(".ef-row.is-skeleton")).toBeNull();
     await waitFor(() => expect(document.querySelectorAll(".ef-row.is-skeleton").length).toBeGreaterThan(3), { timeout: 900 });
@@ -79,7 +79,7 @@ describe("换领域的等待", () => {
     listPapers.mockResolvedValue([]);
     await useField.getState().selectDomain("d-2");
     render(stage);
-    expect(screen.getByText("从第一篇论文开始")).toBeInTheDocument();
+    expect(screen.getByText("添加第一篇论文")).toBeInTheDocument();
   });
 
   it("读取失败留在列表原位，重试就地恢复", async () => {
@@ -93,7 +93,7 @@ describe("换领域的等待", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("没能读取论文列表：数据库被锁定");
     expect(screen.queryByText("还没有论文")).toBeNull();
-    expect(screen.queryByText("从第一篇论文开始")).toBeNull();
+    expect(screen.queryByText("添加第一篇论文")).toBeNull();
     listPapers.mockResolvedValue([row("b", "d-2")]);
     await act(async () => screen.getByRole("button", { name: "重试" }).click());
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());

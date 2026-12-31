@@ -172,12 +172,12 @@ describe("renderMarkdown 加固（SEC-017）", () => {
   });
 });
 
-describe("onMarkdownClick · 摘录引用跳回解析全文小节", () => {
+describe("onMarkdownClick · 摘录引用跳回全文小节", () => {
   afterEach(() => {
     document.body.innerHTML = "";
   });
 
-  it("点击 #ft-sec- 链接：先展开解析全文折叠区，再滚动到锚点", () => {
+  it("点击 #ft-sec- 链接：先展开全文折叠区，再滚动到锚点", () => {
     const details = document.createElement("details");
     details.id = "fulltext";
     details.innerHTML = '<h2 id="ft-sec-1">方法</h2>';

@@ -15,10 +15,10 @@ async function click(selector) {
 async function openPaperList() {
   // Hosted desktop screens can clamp the 1440px window to 1024px. At that
   // width the real navigation lives in a drawer, just as it does for a user.
-  if (!(await $('[aria-label^="切换研究领域"]').isDisplayed())) {
+  if (!(await $('[aria-label^="切换领域"]').isDisplayed())) {
     await click('button.ef-list-back');
   }
-  await $('[aria-label^="切换研究领域"]').waitForDisplayed();
+  await $('[aria-label^="切换领域"]').waitForDisplayed();
 }
 
 describe(`real Tauri desktop — ${phase}`, () => {
@@ -27,7 +27,7 @@ describe(`real Tauri desktop — ${phase}`, () => {
     await selectNativeWindow(browser);
     await $('[aria-label="主导航"]').waitForDisplayed({ timeout: 60000 });
     await openPaperList();
-    await click('[aria-label^="切换研究领域"]');
+    await click('[aria-label^="切换领域"]');
     if (phase === 'create') {
       // 快捷菜单里没有「新建领域」，要先进入「管理领域…」才到原来的对话框。
       const manage = await $('button=管理领域…');
@@ -43,7 +43,7 @@ describe(`real Tauri desktop — ${phase}`, () => {
       // also dismiss an import dialog opened prematurely by the driver.
       await $('[role="dialog"]').waitForExist({ reverse: true });
       await browser.waitUntil(async () =>
-        (await $('[aria-label^="切换研究领域"]').getText()) === domain,
+        (await $('[aria-label^="切换领域"]').getText()) === domain,
       { timeoutMsg: 'Created domain did not become the selected native domain' });
       await click('button*=添加论文');
       await $('[role="dialog"]').waitForDisplayed();
@@ -78,6 +78,6 @@ describe(`real Tauri desktop — ${phase}`, () => {
     // Require visible rendered text; verify.py separately asserts exact SQLite bytes.
     await waitForVisibleText(browser, '#note-summary .ef-note-text', note);
     await openPaperList();
-    assert.equal(await $('[aria-label^="切换研究领域"]').getText(), domain);
+    assert.equal(await $('[aria-label^="切换领域"]').getText(), domain);
   });
 });

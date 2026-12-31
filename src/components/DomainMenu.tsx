@@ -55,7 +55,7 @@ export function DomainMenu() {
         ref={buttonRef}
         type="button"
         className="ef-domain-picker"
-        aria-label={domain?.name ? `切换研究领域：${domain.name}` : "切换研究领域"}
+        aria-label={domain?.name ? `切换领域：${domain.name}` : "切换领域"}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -74,8 +74,8 @@ export function DomainMenu() {
       {open ? (
         <div ref={menuDownLeft} className="ef-domain-menu">
           <PickList
-            label="切换研究领域"
-            searchLabel="搜索领域名称或短码"
+            label="切换领域"
+            searchLabel="搜索领域"
             items={domains}
             value={selectedDomainId}
             textOf={(item) => `${item.name} ${item.code}`}

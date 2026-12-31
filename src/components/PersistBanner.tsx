@@ -13,7 +13,7 @@ export function PersistBanner({ reason }: { reason: string | null }) {
     <div ref={bannerMotion} role="alert" className="persist-banner">
       <span>
         <strong>改动没有存到本机。</strong>
-        关闭页面前请先导出数据，或释放存储空间后继续编辑，下次改动会自动重试。
+        关闭前请先导出数据，或清出一些存储空间。
         <small>{reason}</small>
       </span>
       <Button type="button" size="sm" onClick={() => openSystemCard("export")}>

@@ -263,7 +263,7 @@ export function NoticeCards() {
         ))}
         {more > 0 ? (
           <Button type="button" size="sm" className="ef-notices-more" onClick={() => setJobsOpen(true)}>
-            另有 {more} 条，在作业面板查看
+            另有 {more} 条
           </Button>
         ) : null}
       </div>

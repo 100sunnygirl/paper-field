@@ -271,7 +271,7 @@ fn neutralize_llm(value: &mut serde_json::Value) -> Option<Option<&'static str>>
         provider.insert("apiKey".into(), "".into());
         provider.insert("keyOrigin".into(), RESTORED_KEY_ORIGIN.into());
     }
-    Some((!providers.is_empty()).then_some("LLM 提供商已全部停用，已保存的 API Key 需要重新填写"))
+    Some((!providers.is_empty()).then_some("AI 服务已全部停用，API Key 需要重新填写"))
 }
 
 /// SSH off (it uploads every parsed PDF to the backup's host). The official API
@@ -301,7 +301,7 @@ fn neutralize_mineru(value: &mut serde_json::Value) -> Option<Option<&'static st
         let keep = !crate::library::is_remote_or_device_path(socket) && !socket.contains("://");
         disable(local, keep)?;
     }
-    Some(changed.then_some("MinerU 的 SSH 远程解析已停用"))
+    Some(changed.then_some("远程电脑上的 MinerU 已停用"))
 }
 
 /// One line for the confirm dialog and the post-restore notice.
@@ -2718,7 +2718,10 @@ mod tests {
         );
         let summary = stage_summary(&live, &zip).unwrap();
         let notice = summary.settings_notice.clone().expect("user is told");
-        assert!(notice.contains("LLM") && notice.contains("SSH"), "{notice}");
+        assert!(
+            notice.contains("AI 服务") && notice.contains("远程电脑"),
+            "{notice}"
+        );
         tauri::async_runtime::block_on(commit_preview(&live)).unwrap();
         match apply_pending_restore_at(&live, now_ms()) {
             RestoreStatus::Restored { summary, .. } => {

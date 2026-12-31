@@ -16,7 +16,7 @@ export function configuredUpdaterIsPlaceholder(): boolean {
 }
 
 const PLACEHOLDER_MESSAGE =
-  "尚未配置更新签名公钥，暂时无法检查更新。请按说明生成密钥并重新打包后再试。";
+  "这个版本不能检查更新。";
 
 /** 一次检查更新的结构化结果：先预览版本与说明，下载与重启由用户决定。 */
 export interface AppUpdateInfo {
@@ -68,7 +68,7 @@ export async function installAppUpdate(
   const update = info.update as
     | { downloadAndInstall: (onEvent?: (event: DownloadEvent) => void) => Promise<void> }
     | undefined;
-  if (!update) throw new Error("尚未检查到可安装的更新，请先点「检查更新」。");
+  if (!update) throw new Error("请先检查更新。");
   let done = 0;
   let total = 0;
   await update.downloadAndInstall((event) => {

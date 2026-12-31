@@ -34,7 +34,7 @@ describe("Dock · 顶栏只放品牌", () => {
   });
 });
 
-describe("StatusStrip · 作业入口", () => {
+describe("StatusStrip · 任务入口", () => {
   function running(id: string, status: LlmJob["status"] = "running"): LlmJob {
     return {
       id,
@@ -54,9 +54,9 @@ describe("StatusStrip · 作业入口", () => {
     resetActivity();
   });
 
-  it("空闲时显示「队列空闲」，点击展开作业面板（aria-expanded 同步）", () => {
+  it("空闲时显示「任务」，点击展开任务面板（aria-expanded 同步）", () => {
     render(<StatusStrip />);
-    const toggle = screen.getByRole("button", { name: /队列空闲/ });
+    const toggle = screen.getByRole("button", { name: "任务" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(useField.getState().jobsOpen).toBe(true);
@@ -65,7 +65,7 @@ describe("StatusStrip · 作业入口", () => {
     expect(useField.getState().jobsOpen).toBe(false);
   });
 
-  it("运行中显示作业数与本批进度（批次排队论文计入等待）", () => {
+  it("进行中显示任务数与本批进度（批次排队论文计入等待）", () => {
     const batchId = queueBatch("mineru", ["paper-x", "paper-a", "p3"]);
     startBatch(batchId);
     beginBatchItem(batchId, "paper-x");
@@ -73,56 +73,48 @@ describe("StatusStrip · 作业入口", () => {
     beginBatchItem(batchId, "paper-a");
     useField.setState({ jobs: [running("a")] });
     render(<StatusStrip />);
-    const toggle = screen.getByRole("button", { name: /作业运行中 1/ });
+    const toggle = screen.getByRole("button", { name: /任务进行中 1/ });
     expect(toggle).toHaveTextContent("MinerU 解析 1/3");
     expect(toggle.closest(".ef-status-jobs")).toHaveClass("busy");
   });
 
-  it("只有排队、没有运行时显示「作业等待」（含批次里尚未开始的论文）", () => {
+  it("只有排队、没有运行时显示「任务排队」（含批次里还没有开始的论文）", () => {
     const batchId = queueBatch("mineru", ["p1", "p2"]);
     expect(batchId).toBeGreaterThan(0);
     render(<StatusStrip />);
-    expect(screen.getByRole("button", { name: /作业等待 2/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /任务排队 2/ })).toBeInTheDocument();
   });
 });
 
-describe("StatusStrip · MinerU 五态", () => {
+describe("StatusStrip · 解析服务连不上才提醒", () => {
   const configured = {
     mineru: { ...useField.getState().mineru, local: { enabled: true, socketPath: "~/.mineru/doclib.sock" }, configured: true },
   };
 
-  it("探测中显示「正在检测解析源…」，不再误显未配置/不可用", () => {
-    useField.setState({ ...configured, mineruProbing: true, effectiveProvider: null, mineruHealth: [] });
+  it.each([
+    ["没有配置", {}],
+    ["正在测试", { ...configured, mineruProbing: true, effectiveProvider: null, mineruHealth: [] }],
+    ["还没有测试", { ...configured, mineruProbing: false, effectiveProvider: null, mineruHealth: [] }],
+    [
+      "连得上",
+      { ...configured, effectiveProvider: "local" as const, mineruHealth: [{ provider: "local" as const, ok: true, latencyMs: 12, message: "doclib 可达" }] },
+    ],
+  ])("%s：不占状态栏", (_name, state) => {
+    useField.setState(state);
     render(<StatusStrip />);
-    expect(screen.getByText("MinerU：正在检测解析源…")).toBeInTheDocument();
+    expect(screen.queryByText(/MinerU/)).toBeNull();
   });
 
-  it("已启用但从未探测：显示「尚未探测」而非「不可用」", () => {
-    useField.setState({ ...configured, mineruProbing: false, effectiveProvider: null, mineruHealth: [] });
-    render(<StatusStrip />);
-    expect(screen.getByText("MinerU：尚未探测")).toBeInTheDocument();
-  });
-
-  it("探测完成且有可用源：显示生效源；全部失败才显示不可用", () => {
-    useField.setState({
-      ...configured,
-      effectiveProvider: "local",
-      mineruHealth: [{ provider: "local", ok: true, latencyMs: 12, message: "doclib 可达" }],
-    });
-    const { rerender } = render(<StatusStrip />);
-    expect(screen.getByText(/MinerU：本地 CLI/)).toBeInTheDocument();
+  it("全部连不上：点提醒去 MinerU 设置", () => {
     useField.setState({
       ...configured,
       effectiveProvider: null,
       mineruHealth: [{ provider: "local", ok: false, latencyMs: 0, message: "socket 不存在" }],
     });
-    rerender(<StatusStrip />);
-    expect(screen.getByText("MinerU 不可用，可到设置页查看原因")).toBeInTheDocument();
-  });
-
-  it("未配置仍如实显示「未配置」", () => {
     render(<StatusStrip />);
-    expect(screen.getByText("MinerU 未配置")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "MinerU 连不上，去设置" }));
+    expect(useField.getState().mode).toBe("system");
+    expect(useField.getState().systemFocus?.anchor).toBe("mineru");
   });
 });
 
@@ -214,7 +206,7 @@ describe("StatusStrip · 未保存草稿集中入口", () => {
     fireEvent.click(screen.getByRole("button", { name: "全部保存" }));
     await waitFor(() => expect(repo.updateNote).toHaveBeenCalledWith("p2", "summary", "草稿二", "manual", true));
     await waitFor(() => expect(useField.getState().drafts.p2).toBeUndefined());
-    expect(useField.getState().flash?.text).toContain("已保存全部未保存草稿（1 块，1 篇论文）");
+    expect(useField.getState().flash?.text).toContain("已保存全部草稿（1 块，1 篇论文）");
   });
 
   it("点击论文标题直达：切到该论文所在领域并选中", async () => {

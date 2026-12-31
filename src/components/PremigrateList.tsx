@@ -18,7 +18,7 @@ import { Button } from "./ui";
  */
 export function PremigrateList({
   allowDelete = true,
-  heading = "升级前的数据库快照",
+  heading = "升级前的备份",
 }: {
   allowDelete?: boolean;
   heading?: string;
@@ -58,7 +58,7 @@ export function PremigrateList({
     <div className="pf-pre-restore pf-premigrate">
       <h4>{heading}</h4>
       <p className="ef-probe-line">
-        每次数据库结构升级前自动生成并永久保留，不会随后续更新被清理。回滚前会先把当前数据库另存至恢复保护目录。
+        每次升级前自动保存，不会自动清理。
       </p>
       <ul>
         {items.map((item) => {
@@ -69,35 +69,35 @@ export function PremigrateList({
                 {premigrateVersionLabel(item)} · {formatDate(new Date(item.createdMs).toISOString())}
                 {item.papers !== null ? ` · ${item.papers} 篇` : ""} · {formatBytes(item.bytes)}
                 {item.name === newestName ? "（最近一次升级）" : ""}
-                {!compatible ? "（版本高于当前应用，需升级应用后才能恢复）" : ""}
+                {!compatible ? "（需要先更新应用）" : ""}
               </span>
               <span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
                 <Button
                   type="button"
                   size="sm"
                   disabled={busy}
-                  aria-label={`定位快照 ${item.name}`}
+                  aria-label={`打开所在文件夹 ${item.name}`}
                   onClick={run(() => revealPremigrateBackup(item.name))}
                 >
-                  定位文件
+                  打开所在文件夹
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   disabled={busy || !compatible}
-                  aria-label={`回滚到 ${item.name}`}
+                  aria-label={`恢复到 ${item.name}`}
                   onClick={run(async () => {
                     await restorePremigrateBackup(item);
                   })}
                 >
-                  回滚到此快照
+                  恢复到这一份
                 </Button>
                 {allowDelete ? (
                   <Button
                     type="button"
                     size="sm"
                     disabled={busy}
-                    aria-label={`删除快照 ${item.name}`}
+                    aria-label={`删除备份 ${item.name}`}
                     onClick={run(async () => {
                       if (await deletePremigrateBackup(item, items.length)) {
                         await refresh();

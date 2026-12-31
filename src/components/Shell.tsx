@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSPro
 import { getActivity, subscribeActivity } from "../lib/activity";
 import { deriveJobsView, jobTaskState, leadTask } from "../lib/jobsView";
 import { intakeBoard, intakeTodo } from "../lib/intake";
-import { hasUsableProvider } from "../lib/settings";
 import { repo } from "../lib/repo";
 import { domainAccentVar } from "../lib/domainExtras";
 import {
@@ -15,7 +14,6 @@ import {
   subscribeSidebar,
 } from "../lib/sidebarPrefs";
 import {
-  MINERU_PROVIDER_LABELS,
   MODE_LABELS,
   NOTE_DISPLAY_ORDER,
   NOTE_LABELS,
@@ -311,7 +309,7 @@ function JobsToggle() {
   const { running, queued } = view.counts;
   const batch = view.batch?.state === "running" ? view.batch : null;
   const lead = leadTask(view.active.map((job) => jobTaskState(job.type, job.status, job.stage))) ?? "wait";
-  const label = running ? `作业运行中 ${running}` : queued ? `作业等待 ${queued}` : "队列空闲";
+  const label = running ? `任务进行中 ${running}` : queued ? `任务排队 ${queued}` : "任务";
   const className = ["ef-status-jobs", running || queued ? "busy" : "", jobsOpen ? "is-open" : ""]
     .filter(Boolean)
     .join(" ");
@@ -322,7 +320,7 @@ function JobsToggle() {
         type="button"
         aria-expanded={jobsOpen}
         aria-controls={jobsOpen ? "jobs-panel" : undefined}
-        data-tip={`作业面板（${shortcut("J")}）`}
+        data-tip={`任务面板（${shortcut("J")}）`}
         onClick={() => setJobsOpen(!jobsOpen)}
       >
         {running || queued ? <TaskGlyph state={lead} /> : null}
@@ -374,7 +372,7 @@ export function DraftsEntry() {
         type="button"
         aria-expanded={open}
         aria-controls={open ? "drafts-panel" : undefined}
-        data-tip="查看未保存的笔记草稿（可逐项保存、放弃或一键全部保存）"
+        data-tip="查看草稿"
         onClick={() => setOpen((value) => !value)}
       >
         <span>
@@ -498,7 +496,7 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                     {meta.title}
                   </button>
                 ) : meta === null ? (
-                  <span className="ef-drafts-paper is-missing">论文已不存在（草稿残留）</span>
+                  <span className="ef-drafts-paper is-missing">论文已删除</span>
                 ) : (
                   // 标题还没读到：只留位置，不说「已不存在」。
                   <span className="ef-drafts-paper" aria-hidden="true">
@@ -538,7 +536,6 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
                         <button
                           type="button"
                           aria-label={`放弃${NOTE_LABELS[kind].zh}草稿`}
-                          data-tip="放弃这块草稿（不写库）"
                           onClick={() => setNoteDraft(paperId, kind, null)}
                         >
                           放弃
@@ -558,7 +555,6 @@ function DraftsPanel({ onClose }: { onClose: () => void }) {
 
 export function StatusStrip() {
   const stats = useField((s) => s.stats);
-  const settings = useField((s) => s.settings);
   const mineru = useField((s) => s.mineru);
   const mineruHealth = useField((s) => s.mineruHealth);
   const effectiveProvider = useField((s) => s.effectiveProvider);
@@ -567,16 +563,9 @@ export function StatusStrip() {
   const booting = useField((s) => s.pendingView === "boot");
   // 标已读时状态条的已读计数做一次轻量跳动（与领域进度条同一脉冲源）。
   const readPulse = useReadPulse();
-  // 五态：未配置 / 尚未探测 / 探测中 / 可用 / 暂不可用。探测窗口期不再误显「不可用」。
-  const mineruLabel = mineruProbing && mineru.configured
-    ? "MinerU：正在检测解析源…"
-    : effectiveProvider
-      ? `MinerU：${MINERU_PROVIDER_LABELS[effectiveProvider]}`
-      : mineru.configured
-        ? mineruHealth.length
-          ? "MinerU 不可用，可到设置页查看原因"
-          : "MinerU：尚未探测"
-        : "MinerU 未配置";
+  const openSystemCard = useField((s) => s.openSystemCard);
+  // 正常时不出声：只有配置过、检测完、又都连不上时才提示。
+  const mineruDown = mineru.configured && !mineruProbing && !effectiveProvider && mineruHealth.length > 0;
   // 计数按总数的位数留宽：1 → 10 时后面的条目不动。
   const digits = { minWidth: `${Math.max(2, String(stats.total).length)}ch` };
   return (
@@ -584,16 +573,15 @@ export function StatusStrip() {
       <span>
         已读 <b className={readPulse ? "is-read-pulse" : ""} style={digits}>{booting ? "–" : stats.read}</b> / {booting ? "–" : stats.total}
       </span>
-      <span className="ok">
-        开源 <b style={digits}>{booting ? "–" : stats.openSource}</b>
-      </span>
       <JobsToggle />
       <DraftsEntry />
-      <span>{hasUsableProvider(settings) ? "AI 服务已配置" : "尚未配置 AI 服务"}</span>
-      <span>{mineruLabel}</span>
-      <span className="right">
-        <span className="mono">{shortcut("K")}</span> 搜索
-      </span>
+      {mineruDown ? (
+        <span className="ef-status-jobs">
+          <button type="button" onClick={() => openSystemCard("mineru")}>
+            MinerU 连不上，去设置
+          </button>
+        </span>
+      ) : null}
     </footer>
   );
 }

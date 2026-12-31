@@ -36,7 +36,7 @@ describe("本机批次记录", () => {
     });
   });
 
-  it("没有写终态的 running 记录显示为「应用退出中断」（与启动清扫口径一致）", () => {
+  it("没有写终态的 running 记录显示为「中途退出」（与启动清扫口径一致）", () => {
     const id = journalBegin("meta", ["a"]);
     journalItem(id, "a", "ok");
     // 不调 journalFinish，模拟应用退出。

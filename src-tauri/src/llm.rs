@@ -974,10 +974,10 @@ fn extract_error_detail(body: &str) -> String {
 /// 把状态码 + 细节翻译成用户可行动的中文提示。
 fn friendly_llm_error(status: u16, detail: String) -> String {
     match status {
-        401 | 403 => format!("LLM 鉴权失败：请检查设置页的 API Key（{detail}）"),
-        404 => format!("接口不存在：请检查 Base URL 与模型名（{detail}）"),
-        429 => format!("请求被限流或额度不足（{detail}）"),
-        s if s >= 500 => format!("LLM 服务端错误（HTTP {s}）：{detail}"),
+        401 | 403 => format!("API Key 不对，请到设置里检查（{detail}）"),
+        404 => format!("找不到这个服务，请检查 Base URL 和模型名（{detail}）"),
+        429 => format!("请求太频繁或额度不足（{detail}）"),
+        s if s >= 500 => format!("AI 服务出错（HTTP {s}）：{detail}"),
         s => format!("LLM HTTP {s}：{detail}"),
     }
 }
@@ -1156,7 +1156,7 @@ async fn call_provider(
                     HttpDisposition::Dead => {
                         let secs = retry_after.unwrap_or(0);
                         return Err(ProviderError::http(format!(
-                            "请求被限流（服务端要求等待 {secs} 秒），已停止重试：{detail}"
+                            "请求太频繁，请 {secs} 秒后再试：{detail}"
                         )));
                     }
                     HttpDisposition::Switch => {
@@ -1178,24 +1178,23 @@ async fn call_provider(
             // 传输层错误可重试；finish_reason / 空内容是确定性失败，直接返回。
             Err(ChatError::Network(message)) => {
                 if attempt >= LLM_MAX_RETRIES {
-                    return Err(ProviderError::non_http(format!("LLM 网络错误：{message}")));
+                    return Err(ProviderError::non_http(format!("AI 服务连不上：{message}")));
                 }
                 tokio::time::sleep(Duration::from_millis(backoff_delay_ms(attempt))).await;
                 attempt += 1;
             }
             Err(ChatError::Truncated) => {
                 return Err(ProviderError::non_http(
-                    "模型输出被截断（finish_reason=length），JSON 可能不完整。请重试，或在设置中换用输出上限更高的模型。"
-                        .into(),
+                    "AI 的回复不完整。请重试，或换一个输出上限更高的模型。".into(),
                 ));
             }
             Err(ChatError::ContentFilter) => {
                 return Err(ProviderError::non_http(
-                    "模型拒绝了这次请求（内容过滤）。".into(),
+                    "AI 拒绝了这次请求（内容过滤）。".into(),
                 ));
             }
             Err(ChatError::EmptyContent) => {
-                return Err(ProviderError::non_http("模型返回为空".into()));
+                return Err(ProviderError::non_http("AI 没有回复内容".into()));
             }
             Err(ChatError::KeyMismatch(message)) => {
                 return Err(ProviderError::non_http(message));
@@ -1324,12 +1323,12 @@ pub async fn llm_test(app: AppHandle, provider_id: String) -> Result<LlmTestResu
         .providers
         .iter()
         .find(|p| p.id == provider_id)
-        .ok_or_else(|| "找不到该 LLM 提供商，请先保存配置".to_string())?;
+        .ok_or_else(|| "找不到这个 AI 服务，请先保存设置".to_string())?;
     if provider.requires_key && provider.api_key.trim().is_empty() {
         return Ok(LlmTestResult {
             ok: false,
             latency_ms: 0,
-            message: "尚未保存 API Key，请先填写并保存".into(),
+            message: "还没有保存 API Key，请先填写并保存".into(),
         });
     }
     let started = Instant::now();
@@ -1341,15 +1340,15 @@ pub async fn llm_test(app: AppHandle, provider_id: String) -> Result<LlmTestResu
     let latency_ms = started.elapsed().as_millis() as u64;
     let ok = matches!(&result, Ok(Ok(_)));
     let message = match result {
-        Err(_) => "连接超时（30 秒无响应），请检查 Base URL 与网络".to_string(),
-        Ok(Ok(_)) => format!("测试通过：{} 正常响应", provider.model),
+        Err(_) => "连接超时，请检查网络和 Base URL".to_string(),
+        Ok(Ok(_)) => format!("连接正常：{}", provider.model),
         Ok(Err(ChatError::Http { status, body, .. })) => {
             friendly_llm_error(status, extract_error_detail(&body))
         }
-        Ok(Err(ChatError::Network(message))) => format!("LLM 网络错误：{message}"),
-        Ok(Err(ChatError::Truncated)) => "模型输出被截断".to_string(),
-        Ok(Err(ChatError::ContentFilter)) => "模型拒绝了这次请求（内容过滤）".to_string(),
-        Ok(Err(ChatError::EmptyContent)) => "模型返回为空".to_string(),
+        Ok(Err(ChatError::Network(message))) => format!("AI 服务连不上：{message}"),
+        Ok(Err(ChatError::Truncated)) => "AI 的回复不完整".to_string(),
+        Ok(Err(ChatError::ContentFilter)) => "AI 拒绝了这次请求（内容过滤）".to_string(),
+        Ok(Err(ChatError::EmptyContent)) => "AI 没有回复内容".to_string(),
         Ok(Err(ChatError::KeyMismatch(message))) => message,
     };
     Ok(LlmTestResult {
@@ -1367,9 +1366,9 @@ pub async fn llm_list_models(app: AppHandle, provider_id: String) -> Result<Vec<
         .providers
         .iter()
         .find(|p| p.id == provider_id)
-        .ok_or_else(|| "找不到该 LLM 提供商，请先保存配置".to_string())?;
+        .ok_or_else(|| "找不到这个 AI 服务，请先保存设置".to_string())?;
     if provider.requires_key && provider.api_key.trim().is_empty() {
-        return Err("尚未保存 API Key，无法拉取模型列表".into());
+        return Err("还没有保存 API Key，不能获取模型".into());
     }
     let key = outbound_key(provider)?;
     let url = format!("{}/models", provider.base_url.trim_end_matches('/'));
@@ -2505,8 +2504,8 @@ mod tests {
     fn friendly_errors_map_to_actionable_chinese() {
         assert!(friendly_llm_error(401, "bad key".into()).contains("API Key"));
         assert!(friendly_llm_error(404, "no route".into()).contains("Base URL"));
-        assert!(friendly_llm_error(429, "slow down".into()).contains("限流"));
-        assert!(friendly_llm_error(500, "boom".into()).contains("服务端"));
+        assert!(friendly_llm_error(429, "slow down".into()).contains("请求太频繁"));
+        assert!(friendly_llm_error(500, "boom".into()).contains("AI 服务出错"));
         assert!(friendly_llm_error(400, "x".into()).starts_with("LLM HTTP 400"));
     }
 
@@ -2670,7 +2669,7 @@ mod client_contract_tests {
                             error.message.contains(if status == 401 {
                                 "API Key"
                             } else {
-                                "已停止重试"
+                                "秒后再试"
                             }),
                             "{}",
                             error.message

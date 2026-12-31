@@ -77,7 +77,7 @@ describe("进度卡", () => {
     act(() => task.update({ done: 1, detail: "b.pdf" }));
     expect(screen.getByText("正在导入 PDF 1/4 · b.pdf")).toBeInTheDocument();
     expect(bar()).toHaveAttribute("aria-valuenow", "25");
-    expect(screen.getByText("正在估算剩余时间")).toBeInTheDocument();
+    expect(screen.getByText("正在估算")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(2000));
     expect(screen.getByText(/预计剩余 \d+ 秒/)).toBeInTheDocument();
     await act(async () => void (await task.finish({ tone: "ok", text: "已导入 4 篇。", action: { label: "从第一篇开始读", run: open } })));
@@ -200,7 +200,7 @@ describe("备份", () => {
     fireEvent.click(screen.getByRole("button", { name: "取消备份" }));
     await act(async () => void (await running));
     expect(invoke).toHaveBeenCalledWith("cancel_library_backup");
-    expect(screen.getByText("已取消备份，没有留下未写完的文件。")).toBeInTheDocument();
+    expect(screen.getByText("已取消备份。")).toBeInTheDocument();
     expect(useField.getState().backupRun.phase).toBe("idle");
   });
 

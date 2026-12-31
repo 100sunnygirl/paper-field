@@ -66,14 +66,14 @@ export function RestoreNotice({ initial }: { initial?: RestoreStatus }) {
       ];
       break;
     case "pendingConfirm":
-      text = "有一次恢复已准备好但还没应用。要现在应用吗？应用后会覆盖当前文库。";
+      text = "有一次恢复还没应用。现在应用吗？会覆盖现在的文库。";
       actions = [
         <button key="apply" disabled={busy} onClick={apply}>应用</button>,
         <button key="abandon" disabled={busy} onClick={abandon}>放弃</button>,
       ];
       break;
     case "rolledBack":
-      text = `恢复中途失败，已退回到恢复前的文库。备份副本在：${status.pre}`;
+      text = `恢复失败，已退回原来的文库。备份副本在：${status.pre}`;
       actions = [<button key="ok" onClick={dismiss}>知道了</button>];
       break;
     case "restored":

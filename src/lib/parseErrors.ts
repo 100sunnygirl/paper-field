@@ -18,43 +18,43 @@ const CATEGORIES: Record<ParseErrorCategory["key"], ParseErrorCategory> = {
   token: {
     key: "token",
     label: "Token 问题",
-    advice: "Token 无效或已过期，到设置页 MinerU 卡重新获取并保存 Token。",
+    advice: "Token 无效或过期了，请到设置里换一个。",
     anchor: "mineru",
   },
   quota: {
     key: "quota",
     label: "额度用尽",
-    advice: "当日 1000 页最高优先级额度已用尽，明天再试或改用本地 / SSH 解析源。",
+    advice: "今天的 1000 页额度用完了。明天再试，或换一个解析服务。",
     anchor: "mineru",
   },
   oversize: {
     key: "oversize",
     label: "文件超限",
-    advice: "文件超过 200MB 上限，换压缩后的 PDF 或拆分后导入。",
+    advice: "文件超过 200MB，请压缩或拆分后再导入。",
     anchor: "mineru",
   },
   overpages: {
     key: "overpages",
     label: "页数超限",
-    advice: "文件超过 200 页上限，用解析档位的页码范围分段提交。",
+    advice: "文件超过 200 页，请用页码范围分段解析。",
     anchor: "mineru",
   },
   network: {
     key: "network",
-    label: "网络 / 连接",
-    advice: "解析源连不上（网络、SSH 或本地 Socket）。到设置页「测试连接」排查。",
+    label: "连不上",
+    advice: "解析服务连不上，请到设置里测试连接。",
     anchor: "mineru",
   },
   "missing-file": {
     key: "missing-file",
     label: "文件缺失",
-    advice: "PDF 文件不在预期位置（可能被移动或删除）。重新导入或到资料栏移除后重选 PDF。",
+    advice: "PDF 可能被移动或删除了，请重新选择。",
     anchor: "mineru",
   },
   other: {
     key: "other",
     label: "其他原因",
-    advice: "原因未明。查看完整错误后重试；反复失败可换解析源。",
+    advice: "请重试，还不行就换一个解析服务。",
     anchor: "mineru",
   },
 };
@@ -81,6 +81,6 @@ export function classifyParseError(raw: string | null | undefined): ParseErrorCa
 /** 行内原因摘要：折平空白、截断到 max 字（默认 40）加省略号。 */
 export function parseErrorSummary(raw: string | null | undefined, max = 40): string {
   const flat = (raw ?? "").replace(/\s+/g, " ").trim();
-  if (!flat) return "未记录原因";
+  if (!flat) return "原因不明";
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }

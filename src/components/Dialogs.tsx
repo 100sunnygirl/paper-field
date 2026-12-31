@@ -7,9 +7,7 @@ import { looksLikeNonPaper, scanImportItem, type ImportItemScan, type PaperRef }
 import { lookupPaper } from "../lib/lookup";
 import { pickPdfFiles, pickPdfFolder, type MineruProviderKind, type MineruSettingsV2 } from "../lib/mineru";
 import { mineruPreflight } from "../lib/mineruPreflight";
-import { providerLabel } from "../lib/mineruPlan";
 import { parsePastedRef, type ParsedRef } from "../lib/pasteRef";
-import { fulltextStats } from "../lib/reparse";
 import { repo } from "../lib/repo";
 import { type PartitionedTitles } from "../lib/readingHolds";
 import {
@@ -23,7 +21,7 @@ import {
   type NoteKind,
   type PaperDetail,
 } from "../lib/types";
-import { formatDate, isTauri } from "../lib/util";
+import { isTauri } from "../lib/util";
 import { redactSecrets } from "../lib/redact";
 import { useField, type ExportFormat, type ImportMode } from "../store";
 import { cancelTask } from "../tasks";
@@ -45,9 +43,9 @@ import {
 
 /** 导入模式：导入即自动解析是默认流程，但不是每次收集都想立刻烧解析/补全额度。 */
 const IMPORT_MODES: Array<{ value: ImportMode; label: string; hint: string }> = [
-  { value: "library", label: "只入库", hint: "不提交解析；之后可在设置页「继续未完成的解析」" },
-  { value: "parse", label: "入库并解析", hint: "提交解析，但不自动补全论文信息" },
-  { value: "parse-meta", label: "解析后补全", hint: "解析完成后自动补全论文信息（默认）" },
+  { value: "parse-meta", label: "解析并补全信息", hint: "推荐" },
+  { value: "parse", label: "只解析全文", hint: "不补全作者、年份等信息" },
+  { value: "library", label: "只保存 PDF", hint: "以后再解析" },
 ];
 const IMPORT_MODE_KEY = "paper-field.import-mode";
 
@@ -319,7 +317,7 @@ export function PaperDialog() {
             </select>
           ) : null}
           {item.attached ? (
-            <em>已补充到「{candidate?.title ?? "已有条目"}」</em>
+            <em>已加到「{candidate?.title ?? "已有条目"}」</em>
           ) : item.duplicate ? (
             item.duplicatePaper ? (
               <button
@@ -337,17 +335,17 @@ export function PaperDialog() {
           ) : candidate ? (
             <span className="ef-import-dup">
               <span className="ef-import-dup-info">
-                疑似已有 · {candidate.title}（{candidate.domainName}）· {candidate.detail}
+                可能重复 · {candidate.title}（{candidate.domainName}）· {candidate.detail}
               </span>
               <Button
                 type="button"
                 size="sm"
                 variant="text"
                 disabled={busy || attachBusy}
-                data-tip={`把这个 PDF 补充到「${candidate.title}」，不另建新条目`}
+                data-tip={`把 PDF 加到「${candidate.title}」，不新建论文`}
                 onClick={() => void attachCandidate(item)}
               >
-                补充到已有条目
+                加到这篇
               </Button>
             </span>
           ) : null}
@@ -444,7 +442,7 @@ export function PaperDialog() {
           </Button>
         </div>
       ) : (
-        <p>浏览器预览不能读取本机 PDF</p>
+        <p>导入本机 PDF 请用桌面版</p>
       )}
       {isTauri() && manualOpen ? (
         <div ref={section}>
@@ -511,13 +509,11 @@ export function PaperDialog() {
                   writeImportMode(next);
                 }}
               />
-              <span className="ef-import-mode-source">
-                {effectiveProvider
-                  ? `本批解析源：${providerLabel(effectiveProvider)}`
-                  : mineru.configured
-                    ? "解析源探测未通过"
-                    : "尚未配置解析源"}
-              </span>
+              {effectiveProvider || mode === "library" ? null : (
+                <span ref={section} className="ef-import-mode-source">
+                  {mineru.configured ? "解析服务现在连不上" : "还没有启用解析服务"}
+                </span>
+              )}
             </div>
           ) : null}
           <ScrollArea as="ul" ref={listRef} lane="list" className="ef-import-list">
@@ -554,7 +550,6 @@ export function PaperDialog() {
                 ))
               : items.map(renderItem)}
           </ScrollArea>
-          {/* 提交前预检：官方 API 在启用链里时，把页数与额度算在明处（可算的部分）。 */}
           {fresh.length ? <ImportPreflight files={fresh.length} settings={mineru} /> : null}
         </>
       ) : null}
@@ -563,24 +558,15 @@ export function PaperDialog() {
   );
 }
 
-/** 导入清单的提交前预检：官方 API 限额、页码范围算出的页数与本批预计页数（标红超限）。 */
+/** 导入清单的提交前预检：只在会超限或页码写错时出声。 */
 function ImportPreflight({ files, settings }: { files: number; settings: MineruSettingsV2 }) {
   const preflight = mineruPreflight({ files, settings });
-  if (!preflight.apiInChain && !preflight.warnings.length) return null;
+  if (!preflight.warnings.length) return null;
   return (
-    <div className="ef-import-preflight" aria-label="提交前预检">
-      <p className="ef-import-preflight-title">
-        提交前预检 · 本批 {files} 篇
-        {preflight.estPages !== null ? ` · 预计 ${preflight.estPages} 页（每篇 ${preflight.pageRange.pages} 页）` : ""}
-      </p>
+    <div className="ef-import-preflight" role="note">
       {preflight.warnings.map((warning) => (
         <p key={warning} className="ef-import-preflight-warn">
           {warning}
-        </p>
-      ))}
-      {preflight.notes.map((note) => (
-        <p key={note} className="ef-import-preflight-note">
-          {note}
         </p>
       ))}
     </div>
@@ -593,6 +579,8 @@ function ManualPaperForm({ onCreated, primary = false }: { onCreated: () => void
   const [title, setTitle] = useState("");
   const [arxivId, setArxivId] = useState("");
   const [doi, setDoi] = useState("");
+  // 编号由上面的粘贴框识别；识别到了才显示这两格，供核对和修改。
+  const [idsShown, setIdsShown] = useState(false);
   const [pdfPath, setPdfPath] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -631,6 +619,7 @@ const lastLookupKey = useRef<string | null>(null);
 const ref = parsePastedRef(text);
     setParsed(ref);
     if (!ref) return;
+    if (ref.arxivId || ref.doi) setIdsShown(true);
     if (ref.arxivId && !arxivId.trim()) setArxivId(ref.arxivId);
     if (ref.doi && !doi.trim()) setDoi(ref.doi);
     if (ref.title && !title.trim()) setTitle(ref.title);
@@ -670,7 +659,7 @@ try {
 
   return (
     <div className="ef-manual-paper">
-      <Field label="链接 / 标识符 / BibTeX">
+      <Field label="粘贴链接或编号">
         <textarea
           value={pasted}
           onChange={(e) => applyPasted(e.target.value)}
@@ -690,7 +679,7 @@ try {
               : `DOI ${parsed.doi}`}
         </p>
       ) : pasted.trim() ? (
-        <p ref={section} className="ef-paste-recognized is-miss">未识别出 arXiv / DOI / BibTeX</p>
+        <p ref={section} className="ef-paste-recognized is-miss">没认出编号</p>
       ) : null}
       {/* 查询状态与结果都在这个容器里就地换字：只有容器第一次出现时展开，之后下面的字段不跳动。 */}
       {lookupError || found || lookupMissed || parsed?.arxivId || parsed?.doi ? (
@@ -744,14 +733,16 @@ try {
           aria-invalid={titleMissing || undefined}
         />
       </Field>
-      <div className="ef-field-grid">
-        <Field label="arXiv ID">
-          <input value={arxivId} onChange={(e) => setArxivId(e.target.value)} placeholder="1706.03762" />
-        </Field>
-        <Field label="DOI">
-          <input value={doi} onChange={(e) => setDoi(e.target.value)} placeholder="10.1038/…" />
-        </Field>
-      </div>
+      {idsShown ? (
+        <div ref={section} className="ef-field-grid">
+          <Field label="arXiv ID">
+            <input value={arxivId} onChange={(e) => setArxivId(e.target.value)} placeholder="1706.03762" />
+          </Field>
+          <Field label="DOI">
+            <input value={doi} onChange={(e) => setDoi(e.target.value)} placeholder="10.1038/…" />
+          </Field>
+        </div>
+      ) : null}
       {isTauri() ? (
         <Field label="本地 PDF">
           <div className="ef-import-actions is-inline">
@@ -774,7 +765,7 @@ try {
           busy={busy}
           onClick={() => {
             if (!title.trim()) {
-              setError("标题必填。");
+              setError("先填标题。");
               return;
             }
             setError(null);
@@ -883,7 +874,7 @@ export function DomainDialog() {
   return (
     <Dialog
       open={open}
-      title={editing ? "编辑研究领域" : "新建研究领域"}
+      title={editing ? "编辑领域" : "新建领域"}
       onClose={closeDialog}
       danger={confirmDelete}
       footer={
@@ -930,11 +921,11 @@ export function DomainDialog() {
         <div className="ef-domain-delete-review">
           {deletionStats ? (
             <p>
-              将删除「{current?.name}」里的 <strong>{deletionStats.papers}</strong> 篇论文（已读{" "}
-              {deletionStats.read} 篇）与 <strong>{deletionStats.notes}</strong> 条笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。
+              会删除「{current?.name}」里的 <strong>{deletionStats.papers}</strong> 篇论文（已读{" "}
+              {deletionStats.read} 篇）与 <strong>{deletionStats.notes}</strong> 条笔记。30 天内可以在「设置 → 导出与备份」恢复。你原来的 PDF 文件不受影响。
             </p>
           ) : (
-            <p>将删除「{current?.name}」及其中全部论文与笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。</p>
+            <p>会删除「{current?.name}」和里面的全部论文、笔记。30 天内可以在「设置 → 导出与备份」恢复。你原来的 PDF 文件不受影响。</p>
           )}
           <div className="ef-domain-delete-actions">
             <Button
@@ -943,17 +934,17 @@ export function DomainDialog() {
               disabled={!deletionStats?.papers}
               onClick={() => void exportPapers({ scope: "current", format: "folders", include: { notes: true, abstract: true, parsedText: false } })}
             >
-              先导出为 Markdown 再删除
+              先导出再删除
             </Button>
             <Button type="button" size="sm" disabled={domains.length < 2} onClick={() => openDialog("merge-domain")}>
-              保留论文，合并到其他领域…
+              改为合并到其他领域…
             </Button>
             {deletionStats && !deletionStats.papers ? <small>这个领域没有论文可导出。</small> : null}
           </div>
         </div>
       ) : (
         <>
-          <Field label="名称 / 中文（必填）">
+          <Field label="名称（必填）">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -979,7 +970,7 @@ export function DomainDialog() {
               ))}
             </div>
           ) : null}
-          <Field label="短码">
+          <Field label="简称">
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="MM-03" />
           </Field>
           <Field label="简介" group>
@@ -993,8 +984,8 @@ export function DomainDialog() {
             />
           </Field>
           <div className="ef-field">
-            <span>强调色</span>
-            <div className="ef-domain-swatches" data-tip-group role="radiogroup" aria-label="领域强调色" onKeyDown={onSwatchKeyDown}>
+            <span>颜色</span>
+            <div className="ef-domain-swatches" data-tip-group role="radiogroup" aria-label="领域颜色" onKeyDown={onSwatchKeyDown}>
               <button
                 type="button"
                 role="radio"
@@ -1074,7 +1065,7 @@ function useCloseWhenMissing(open: boolean, missing: boolean) {
   useEffect(() => {
     if (open && missing) {
       closeDialog();
-      setFlash({ tone: "warn", text: "这篇论文已不存在，对话框已关闭。" });
+      setFlash({ tone: "warn", text: "这篇论文已被删除。" });
     }
   }, [open, missing, closeDialog, setFlash]);
 }
@@ -1240,7 +1231,7 @@ export function DomainPickerDialog() {
     if (!moving || createBusy) return;
     const name = newName.trim();
     if (!name) {
-      setCreateError("请先输入新领域的名称。");
+      setCreateError("先填领域名称。");
       return;
     }
     setCreateError(null);
@@ -1295,7 +1286,7 @@ export function DomainPickerDialog() {
   return (
     <Dialog
       open={open}
-      title={moving ? "移动到领域" : movingChecked ? "移动选中论文到领域" : "切换研究领域"}
+      title={moving ? "移动到领域" : movingChecked ? "移动到领域" : "切换领域"}
       onClose={closeDialog}
       footer={
         moving || movingChecked ? (
@@ -1396,7 +1387,7 @@ export function DomainPickerDialog() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onFilterKeyDown}
-          placeholder="搜索领域名称或短码"
+          placeholder="搜索领域"
           aria-label="搜索领域"
           aria-keyshortcuts="ArrowUp ArrowDown Enter"
         />
@@ -1430,20 +1421,14 @@ export function DomainPickerDialog() {
             <span className="ef-domain-option-side">
               {census?.[domain.id] ? (
                 <span className="ef-domain-option-stats mono">
-                  {census[domain.id].total} 篇 · 已读 {census[domain.id].read}
-                  {census[domain.id].reading ? ` · 在读 ${census[domain.id].reading}` : ""}
-                  {formatDate(census[domain.id].lastReadAt) !== "—"
-                    ? ` · 上次阅读 ${formatDate(census[domain.id].lastReadAt)}`
-                    : ""}
+                  {census[domain.id].total} 篇
                 </span>
               ) : null}
-              <span className="mono">
-                {domain.code} <Icon name="right" />
-              </span>
+              <Icon name="right" />
             </span>
           </button>
         ))}
-        {filtered.length === 0 ? <p className="ef-domain-empty">没有匹配的领域。</p> : null}
+        {filtered.length === 0 ? <p className="ef-domain-empty">没有匹配的领域</p> : null}
       </div>
       {moving ? (
         <div className="ef-domain-create">
@@ -1461,7 +1446,7 @@ export function DomainPickerDialog() {
                       void submitCreate();
                     }
                   }}
-                  placeholder="新领域名称，Enter 直接移入"
+                  placeholder="新领域名称"
                   aria-label="新领域名称"
                   readOnly={createBusy}
                 />
@@ -1534,7 +1519,7 @@ export function DeletePaperDialog() {
       <p>
         <strong>{paper?.titleZh || paper?.title}</strong>
       </p>
-      <p>将删除这篇论文及其全部笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。</p>
+      <p>会删除这篇论文和全部笔记。30 天内可以在「设置 → 导出与备份」恢复。你原来的 PDF 文件不受影响。</p>
     </Dialog>
   );
 }
@@ -1576,7 +1561,7 @@ export function DeleteCheckedPapersDialog() {
       }
     >
       <p>
-        将删除选中的 <strong>{checkedPaperIds.length}</strong> 篇论文及其全部笔记。删除后进回收站，30 天内可在「设置 → 导出与备份」恢复；到期后连同文库里的 PDF 副本一起清除，你原来的 PDF 文件不受影响。
+        会删除选中的 <strong>{checkedPaperIds.length}</strong> 篇论文和全部笔记。30 天内可以在「设置 → 导出与备份」恢复。你原来的 PDF 文件不受影响。
       </p>
     </Dialog>
   );
@@ -1626,7 +1611,7 @@ export function TagCheckedPapersDialog() {
   async function add() {
     if (busy) return;
     if (!pending.length) {
-      setError("请先输入要添加的标签（逗号分隔，可一次多个）。");
+      setError("先写标签，多个用逗号隔开。");
       return;
     }
     setError(null);
@@ -1653,7 +1638,7 @@ export function TagCheckedPapersDialog() {
   return (
     <Dialog
       open={open}
-      title="批量修改标签"
+      title="修改标签"
       onClose={closeDialog}
       footer={
         <>
@@ -1778,11 +1763,11 @@ export function CompareNotesDialog() {
   }
 
   return (
-    <Dialog open={open} title={`五块笔记对照表 · ${ids.length} 篇`} className="is-wide" onClose={closeDialog}>
+    <Dialog open={open} title={`笔记对照表 · ${ids.length} 篇`} className="is-wide" onClose={closeDialog}>
       {error ? (
         <p ref={section} className="ef-error">{error}</p>
       ) : failed ? (
-        <LoadError text="读取笔记失败，请稍后重试。" onRetry={() => setAttempt((n) => n + 1)} />
+        <LoadError text="没能读取笔记。" onRetry={() => setAttempt((n) => n + 1)} />
       ) : !papers ? (
         <LineSkeleton rows={Math.min(ids.length + 1, 6)} shown={slow} />
       ) : (
@@ -1983,7 +1968,7 @@ export function ConfirmNotesDialog() {
   return (
     <Dialog
       open={open}
-      title="笔记已被修改"
+      title="你改过这些笔记"
       onClose={closeDialog}
       footer={
         <>
@@ -2049,8 +2034,6 @@ export function ConfirmReparseDialog() {
   }, [open]);
   useCloseWhenMissing(dialog === "confirm-reparse", missing);
 
-  const stats = paper?.parsedMarkdown ? fulltextStats(paper.parsedMarkdown) : null;
-
   async function exportCurrent() {
     if (!paper || exporting) return;
     setExporting(true);
@@ -2098,7 +2081,7 @@ export function ConfirmReparseDialog() {
             先导出全文
           </Button>
           <Button variant="primary" type="button" busy={busy} onClick={() => void confirm()}>
-            确认重新解析
+            重新解析
           </Button>
         </>
       }
@@ -2106,48 +2089,34 @@ export function ConfirmReparseDialog() {
       <p>
         <strong>{paper?.titleZh || paper?.title}</strong>
       </p>
-      <p>
-        本轮解析进度会作废，将用{" "}
-        <b>
-          {providerChoice !== "auto"
-            ? providerLabel(providerChoice)
-            : effectiveProvider
-              ? providerLabel(effectiveProvider)
-              : "自动选择的解析源"}
-        </b>{" "}
-        重新提交。
-      </p>
+      {paper?.parsedMarkdown ? <p>解析成功后会替换现在的全文。</p> : null}
       {/* 单篇参数面板：临时换源 / 缩页码范围，长论文可先解析前 20 页试效果。 */}
-      <div className="ef-reparse-params" role="group" aria-label="单篇解析参数（只作用本轮）">
+      <div className="ef-reparse-params" role="group" aria-label="这次的解析选项">
+        {[mineru.local.enabled, mineru.ssh.enabled, mineru.api.hasToken].filter(Boolean).length > 1 ? (
         <label>
-          <span>解析源</span>
+          <span>解析服务</span>
           <select
-            aria-label="单篇解析源"
+            aria-label="解析服务"
             value={providerChoice}
             onChange={(e) => setProviderChoice(e.target.value as "auto" | MineruProviderKind)}
           >
-            <option value="auto">自动选择（按回退顺序）</option>
-            {mineru.local.enabled ? <option value="local">本地 CLI</option> : null}
-            {mineru.ssh.enabled ? <option value="ssh">SSH 远程</option> : null}
-            {mineru.api.hasToken ? <option value="api">官方 API</option> : null}
+            <option value="auto">自动选择</option>
+            {mineru.local.enabled ? <option value="local">本机</option> : null}
+            {mineru.ssh.enabled ? <option value="ssh">远程电脑</option> : null}
+            {mineru.api.hasToken ? <option value="api">MinerU 官网</option> : null}
           </select>
         </label>
+        ) : null}
         <label>
           <span>页码范围</span>
           <input
-            aria-label="单篇页码范围"
+            aria-label="页码范围"
             value={pageRangeChoice}
             placeholder={mineru.pageRange || "all"}
             onChange={(e) => setPageRangeChoice(e.target.value)}
           />
         </label>
       </div>
-      {stats ? (
-        <p>
-          当前全文约 {stats.chars.toLocaleString("zh-Hans-CN")} 字 · {stats.sections} 个小节
-          {paper?.mineruProvider ? ` · 解析源 ${providerLabel(paper.mineruProvider)}` : ""}
-        </p>
-      ) : null}
       {(() => {
         // 单篇提交前预检：官方 API 在启用链里时把页数与限额算在明处。
         const pageRange = pageRangeChoice.trim() || mineru.pageRange || "all";
@@ -2156,7 +2125,7 @@ export function ConfirmReparseDialog() {
           settings: { ...mineru, pageRange },
           provider: providerChoice === "auto" ? undefined : providerChoice,
         });
-        if (!preflight.apiInChain && !preflight.warnings.length) return null;
+        if (!preflight.warnings.length) return null;
         return (
           <div className="ef-import-preflight">
             {preflight.warnings.map((warning) => (
@@ -2164,19 +2133,10 @@ export function ConfirmReparseDialog() {
                 {warning}
               </p>
             ))}
-            {preflight.pageRange.pages !== null ? (
-              <p className="ef-import-preflight-note">
-                本次按页码范围「{pageRange}」提交，约 {preflight.pageRange.pages} 页。
-              </p>
-            ) : !preflight.pageRange.valid ? null : (
-              <p className="ef-import-preflight-note">
-                页码范围为「{pageRange}」：以 PDF 实际页数为准，超过 200 页 / 200MB 的文件会被官方 API 拒绝（提交时由桌面端核验）。
-              </p>
-            )}
           </div>
         );
       })()}
-      {providerChoice === "local" || providerChoice === "ssh" ? null : <p>官方 API 会再次计入当日页数额度。</p>}
+      {(providerChoice === "auto" ? effectiveProvider : providerChoice) === "api" ? <p>会再用掉 MinerU 官网当天的页数额度。</p> : null}
     </Dialog>
   );
 }
@@ -2203,7 +2163,7 @@ const diff: PartitionedTitles | null = preview.phase === "idle" ? null : preview
   return (
     <Dialog
       open={open}
-      title="恢复前的文献"
+      title="恢复前对比"
       danger
       onClose={() => void cancelRestore()}
       footer={
@@ -2296,7 +2256,7 @@ export function ConfirmMetaDialog() {
   return (
     <Dialog
       open={open}
-      title="论文信息已被手动修改"
+      title="你改过这些论文信息"
       onClose={closeDialog}
       footer={
         <>
@@ -2333,7 +2293,7 @@ export function ConfirmMetaDialog() {
           </p>
         </>
       ) : (
-        <p className="ef-confirm-hint">没有可逐项选择的字段，覆盖将作用于全部字段</p>
+        <p className="ef-confirm-hint">会覆盖全部字段</p>
       )}
     </Dialog>
   );
@@ -2350,16 +2310,18 @@ export function EditPaperDialog() {
   const open = dialog === "edit-paper" && Boolean(paper);
   const [metaDirty, setMetaDirty] = useState(false);
   const [crewDirty, setCrewDirty] = useState(false);
-  // 「保存全部并关闭」调用子编辑器保存函数的句柄（子组件挂载时注册）。
+  // 「保存」调用子编辑器保存函数的句柄（子组件挂载时注册）。
   const metaSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const crewSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [savingAll, setSavingAll] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   useCloseWhenMissing(dialog === "edit-paper", missing);
 
   useEffect(() => {
     if (!open) {
       setMetaDirty(false);
       setCrewDirty(false);
+      setSaveError(null);
     }
   }, [open]);
 
@@ -2380,13 +2342,15 @@ export function EditPaperDialog() {
   }
 
   /**
-   * 「保存全部并关闭」：一次提交著录与作者两处修改，全部成功才关闭。
+   * 「保存」：一次提交著录与作者两处修改，全部成功才关闭。
    * 著录先存——年份等校验失败时定位到未通过的字段（不保存、不关闭、作者也不动）；
    * 任一处保存失败（就地显示原因）都留在对话框里，已成功的部分不再重复提交。
    */
   async function saveAllAndClose() {
     if (savingAll) return;
     setSavingAll(true);
+    setSaveError(null);
+    setCloseBlocked(false);
     try {
       const metaOk = (await metaSaveRef.current?.()) ?? true;
       if (!metaOk) return;
@@ -2407,20 +2371,25 @@ export function EditPaperDialog() {
       className="is-wide"
       footer={
         <>
-          {closeBlocked ? (
+          {/* 没存上的原因和没保存的提醒写在同一处，就在按钮旁边。 */}
+          {saveError ? (
             <p className="ef-dialog-unsaved" role="alert">
-              有修改尚未保存。可保存后关闭，或再按一次 Esc 放弃修改。
+              没有保存：{saveError}。输入还在，可以重试。
+            </p>
+          ) : closeBlocked ? (
+            <p className="ef-dialog-unsaved" role="alert">
+              有修改还没保存。再按一次 Esc 会放弃。
               <Button type="button" size="sm" variant="text" onClick={closeDialog}>
                 放弃修改
               </Button>
             </p>
           ) : null}
-          {/* 「完成」与 Esc 走同一道未保存检查，不再静默丢弃修改。 */}
+          {/* 「取消」与 Esc 走同一道未保存检查，不会静默丢掉修改。 */}
           <Button type="button" onClick={() => (vetoClose() ? undefined : closeDialog())}>
-            完成
+            取消
           </Button>
           <Button variant="primary" type="button" busy={savingAll} onClick={() => void saveAllAndClose()}>
-            保存全部并关闭
+            保存
           </Button>
         </>
       }
@@ -2431,6 +2400,7 @@ export function EditPaperDialog() {
             key={paper.id}
             paper={paper}
             onDirtyChange={setMetaDirty}
+            onSaveError={setSaveError}
             saveRef={metaSaveRef}
             onAttachPdf={(path) => attachPaperPdf(paper.id, path)}
             onSave={(patch) => savePaperPatch(paper.id, patch, { inline: true })}
@@ -2440,6 +2410,7 @@ export function EditPaperDialog() {
             key={`crew-${paper.id}`}
             authors={paper.authors}
             onDirtyChange={setCrewDirty}
+            onSaveError={setSaveError}
             saveRef={crewSaveRef}
             onSave={(next) => saveAuthors(paper.id, next, { inline: true })}
           />
@@ -2478,12 +2449,14 @@ function MetaEditor({
   paper,
   onSave,
   onDirtyChange,
+  onSaveError,
   saveRef,
   onAttachPdf,
 }: {
   paper: PaperDetail;
   onDirtyChange?: (dirty: boolean) => void;
-  /** 父级「保存全部并关闭」的句柄：挂载期间始终指向最新的 save 实现。 */
+  onSaveError: (text: string) => void;
+  /** 父级「保存」的句柄：挂载期间始终指向最新的 save 实现。 */
   saveRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   /** 关联 / 替换本机 PDF 的落库动作（桌面端）；缺省（浏览器）时字段保持只读展示。 */
   onAttachPdf?: (path: string) => Promise<void>;
@@ -2512,7 +2485,6 @@ function MetaEditor({
   // 关联 / 替换本机 PDF 的就地状态（桌面端按钮路径）。
   const [attaching, setAttaching] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
   async function pickAndAttachPdf() {
     if (!onAttachPdf || attaching) return;
@@ -2542,7 +2514,7 @@ function MetaEditor({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  // 每次渲染都刷新句柄：「保存全部并关闭」拿到的总是最新草稿的保存实现。
+  // 每次渲染都刷新句柄：「保存」拿到的总是最新草稿的保存实现。
   useEffect(() => {
     if (saveRef) saveRef.current = save;
   });
@@ -2558,7 +2530,7 @@ function MetaEditor({
   const parsedYear = yearText ? Number.parseInt(yearText, 10) : null;
   const yearInvalid = Boolean(yearText) && (parsedYear === null || !Number.isFinite(parsedYear));
 
-  /** 保存著录修改：true = 已保存（或本就无修改）；false = 校验失败 / 落库失败（原因写在保存按钮旁）。 */
+  /** 保存著录修改：true = 已保存（或本就无修改）；false = 校验失败 / 落库失败（原因交给父级，写在按钮旁）。 */
   async function save(): Promise<boolean> {
     if (saving) return false;
     if (dirtyRef.current.size === 0) return true;
@@ -2589,7 +2561,6 @@ function MetaEditor({
     }
     if (dirtyFields.has("domainId") && draft.domainId !== paper.domainId) patch.domainId = draft.domainId;
     setSaving(true);
-    setSaveError(null);
     try {
       await onSave(patch);
       // 保存成功才清掉 dirty：之后 Esc / 完成不再误报「尚未保存」。
@@ -2598,7 +2569,7 @@ function MetaEditor({
       return true;
     } catch (err) {
       // 失败时保留输入与 dirty。
-      setSaveError(saveErrorText(err));
+      onSaveError(saveErrorText(err));
       return false;
     } finally {
       setSaving(false);
@@ -2632,7 +2603,7 @@ function MetaEditor({
       </div>
       {yearInvalid ? (
         <p ref={section} className="ef-error ef-field-error">
-          年份需为数字，例如 2024。当前输入不会被保存。
+          年份要写成数字，例如 2024
         </p>
       ) : null}
       <div className="ef-field-grid">
@@ -2644,13 +2615,13 @@ function MetaEditor({
         </Field>
       </div>
       <Field label="本地 PDF" group>
-        <input value={paper.pdfPath ?? "尚未关联本地 PDF"} readOnly data-tip={paper.pdfPath ?? undefined} data-tip-cut />
+        <input value={paper.pdfPath ?? "还没有 PDF"} readOnly data-tip={paper.pdfPath ?? undefined} data-tip-cut />
       </Field>
       {isTauri() && onAttachPdf ? (
         <div className="ef-pdf-attach">
           <Button type="button" size="sm" busy={attaching} onClick={() => void pickAndAttachPdf()}>
             <Icon name="file" />
-            {paper.pdfPath ? "替换 PDF 文件…" : "关联 PDF 文件…"}
+            {paper.pdfPath ? "替换 PDF…" : "添加 PDF…"}
           </Button>
         </div>
       ) : null}
@@ -2678,20 +2649,6 @@ function MetaEditor({
       <Field label="标签" group>
         <input value={draft.tags} onChange={(e) => edit("tags", e.target.value)} />
       </Field>
-      <Button
-        variant="primary"
-        type="button"
-        busy={saving}
-        disabled={yearInvalid}
-        onClick={() => void save()}
-      >
-        保存论文信息
-      </Button>
-      {saveError ? (
-        <p ref={section} className="ef-error ef-field-error" role="alert">
-          没有保存：{saveError}。输入已保留，可直接重试。
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -2700,11 +2657,13 @@ function CrewEditor({
   authors,
   onSave,
   onDirtyChange,
+  onSaveError,
   saveRef,
 }: {
   authors: Author[];
   onDirtyChange?: (dirty: boolean) => void;
-  /** 父级「保存全部并关闭」的句柄：挂载期间始终指向最新的 save 实现。 */
+  onSaveError: (text: string) => void;
+  /** 父级「保存」的句柄：挂载期间始终指向最新的 save 实现。 */
   saveRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   onSave: (authors: Author[]) => Promise<void> | void;
 }) {
@@ -2745,7 +2704,7 @@ function CrewEditor({
   function applyPaste() {
     const names = splitAuthorList(pasteText);
     if (!names.length) {
-      setPasteError("没有识别到作者姓名：支持换行、逗号、顿号或分号分隔，可带编号与（机构）括注。");
+      setPasteError("没认出作者姓名。用换行、逗号或分号隔开再试。");
       return;
     }
     setPasteError(null);
@@ -2779,12 +2738,9 @@ function CrewEditor({
     editAuthors(draft.filter((_, i) => i !== index));
   }
 
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  /** 保存作者修改：true = 已保存（或本就无修改）；false = 落库失败（原因写在保存按钮旁）。 */
+  /** 保存作者修改：true = 已保存（或本就无修改）；false = 落库失败（原因交给父级，写在按钮旁）。 */
   async function save(): Promise<boolean> {
     if (!authorsDirtyRef.current) return true;
-    setSaveError(null);
     try {
       await onSave(draft.filter((a) => a.name.trim()));
       authorsDirtyRef.current = false;
@@ -2792,7 +2748,7 @@ function CrewEditor({
       return true;
     } catch (err) {
       // 失败时保留编辑中的作者。
-      setSaveError(saveErrorText(err));
+      onSaveError(saveErrorText(err));
       return false;
     }
   }
@@ -2800,7 +2756,7 @@ function CrewEditor({
   if (!editing) {
     return (
       <div className="ef-crew">
-        {authors.length === 0 ? <p>无作者记录</p> : null}
+        {authors.length === 0 ? <p>还没有作者</p> : null}
         {authors.map((author) => (
           <article key={author.id}>
             <strong>
@@ -2830,11 +2786,11 @@ function CrewEditor({
                 setPasteText(e.target.value);
                 setPasteError(null);
               }}
-              placeholder={"支持换行、逗号、顿号、分号分隔，可含编号与（机构）括注\n例如：1. Alice Smith (MIT)、Bob Lee；Carol Wu"}
+              placeholder={"用换行、逗号或分号隔开\n例如：1. Alice Smith (MIT)、Bob Lee；Carol Wu"}
             />
             <div className="job-row">
               <Button type="button" size="sm" onClick={applyPaste}>
-                拆分为作者行
+                拆分
               </Button>
               <Button
                 type="button"
@@ -2971,19 +2927,7 @@ function CrewEditor({
         >
           添加作者
         </Button>
-        <Button
-          variant="primary"
-          type="button"
-          onClick={() => void save()}
-        >
-          保存作者
-        </Button>
       </div>
-      {saveError ? (
-        <p ref={section} className="ef-error ef-field-error" role="alert">
-          没有保存：{saveError}。输入已保留，可直接重试。
-        </p>
-      ) : null}
     </div>
   );
 }

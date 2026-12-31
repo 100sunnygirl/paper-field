@@ -644,7 +644,7 @@ async function prepareLibrary(): Promise<void> {
   // 应用上次退出（崩溃 / 强杀）时残留的 queued/running 作业永远不会自行结束，
   // 会把状态栏钉在「作业运行中」并把论文钉在入库模式；启动时统一清扫为 error。
   await engine.execute(
-    `UPDATE llm_jobs SET status = 'error', error = '应用上次退出，作业中断', finished_at = ?
+    `UPDATE llm_jobs SET status = 'error', error = '上次退出应用时中断了', finished_at = ?
       WHERE status IN ('queued','running')`,
     [nowIso()],
   );

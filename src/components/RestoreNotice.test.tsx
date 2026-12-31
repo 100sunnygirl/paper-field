@@ -66,7 +66,7 @@ describe("RestoreNotice restored (P3)", () => {
   });
 
   it("shows which restored settings were switched off", () => {
-    const settingsNotice = "为安全起见，备份中的设置没有直接生效：MinerU 的 SSH 远程解析已停用。请在设置中核对地址后再启用。";
+    const settingsNotice = "为安全起见，备份中的设置没有直接生效：MinerU 的 远程电脑解析已停用。请在设置中核对地址后再启用。";
     render(<RestoreNotice initial={{ kind: "restored", pre: "/d/pre-restore-1", summary: { papers: 7, pdfs: 2, settingsNotice } }} />);
     expect(screen.getByText("已恢复 7 篇、2 个 PDF，原数据保存在 /d/pre-restore-1。")).toBeTruthy();
     expect(screen.getByText(settingsNotice)).toBeTruthy();

@@ -149,7 +149,7 @@ describe("AI 写入审计与撤销（快照还原）", () => {
     expect(restored.title).toBe("我改的标题");
     expect(restored.abstract).toBe(""); // 未被再改的字段照常恢复
     expect(useField.getState().flash?.tone).toBe("ok");
-    expect(useField.getState().flash?.text).toContain("保留你的值");
+    expect(useField.getState().flash?.text).toContain("你刚改过，没有动");
   });
 
   it("起草完成记笔记版本（AI 版本）；撤销恢复写前内容并记手动版本", async () => {
@@ -473,7 +473,7 @@ describe("AI 完成通知明说改了什么（新增/保留/仍缺）", () => {
     const notice = getNotices()[0]!;
     expect(notice).toMatchObject({ tone: "ok", title: "AI 补全完成" });
     expect(notice.body).toContain("新增/更新"); // 具体字段名
-    expect(notice.body).toContain("保留你的手改（标识符）");
+    expect(notice.body).toContain("保留你改过的（标识符）");
     expect(notice.body).toContain("仍缺：出处、作者");
     expect(notice.actions).toEqual([{ label: "查看变更", to: "diff", target: paper.id }]);
   });
@@ -495,7 +495,7 @@ describe("AI 完成通知明说改了什么（新增/保留/仍缺）", () => {
     expect(flash.text).toContain("写入");
     expect(flash.text).toContain("亮点");
     // 覆盖语义下诚实说明覆盖了手改块（总结此前是你写的）。
-    expect(flash.text).toContain("覆盖你此前改过的 1 块（总结）");
+    expect(flash.text).toContain("替换了你改过的 1 块（总结）");
     expect(flash.text).toContain("仍空着：备注、不足、启示");
   });
 });

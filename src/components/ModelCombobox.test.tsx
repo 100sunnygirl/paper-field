@@ -69,7 +69,7 @@ describe("ModelCombobox · 没有匹配的候选", () => {
   it("说明会按输入的名称使用，输入保留", () => {
     render(<Harness initial="" />);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "my-own-model" } });
-    expect(screen.getByText("没有匹配的候选，将使用你输入的名称")).toHaveAttribute("role", "status");
+    expect(screen.getByText("会用你输入的名称")).toHaveAttribute("role", "status");
     expect(screen.getByTestId("v")).toHaveTextContent("my-own-model");
   });
 });

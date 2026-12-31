@@ -42,7 +42,7 @@ describe("pickProviderFromHealths（provider fallback）", () => {
     expect(pickProviderFromHealths(order, healths)).toBe("local");
   });
 
-  it("空探测列表返回 null（浏览器预览 / 尚未探测）", () => {
+  it("空探测列表返回 null（浏览器预览 / 还没有测试）", () => {
     expect(pickProviderFromHealths(["local", "ssh", "api"], [])).toBeNull();
   });
 
@@ -60,19 +60,19 @@ describe("summarizeHealths（失败原因聚合）", () => {
       health("api", false, "Token 无效"),
     ];
     expect(summarizeHealths(order, healths)).toBe(
-      "本地 CLI：socket 文件不存在；SSH 远程：连接超时；官方 API：Token 无效",
+      "本机：socket 文件不存在；远程电脑：连接超时；MinerU 官网：Token 无效",
     );
   });
 
   it("ok 的源不出现在汇总里", () => {
     const order: MineruProviderKind[] = ["local", "ssh", "api"];
     const healths = [health("local", true, "ok"), health("ssh", false, "连接超时"), health("api", false, "x")];
-    expect(summarizeHealths(order, healths)).not.toContain("本地 CLI");
-    expect(summarizeHealths(order, healths)).toBe("SSH 远程：连接超时；官方 API：x");
+    expect(summarizeHealths(order, healths)).not.toContain("本机");
+    expect(summarizeHealths(order, healths)).toBe("远程电脑：连接超时；MinerU 官网：x");
   });
 
   it("失败但无 message 时显示「探测失败」", () => {
-    expect(summarizeHealths(["local"], [health("local", false, "")])).toBe("本地 CLI：探测失败");
+    expect(summarizeHealths(["local"], [health("local", false, "")])).toBe("本机：探测失败");
   });
 
   it("全部 ok 时返回空串", () => {
@@ -83,9 +83,9 @@ describe("summarizeHealths（失败原因聚合）", () => {
 
 describe("providerLabel", () => {
   it("三源中文标签与 Rust provider_label 同值", () => {
-    expect(providerLabel("local")).toBe("本地 CLI");
-    expect(providerLabel("ssh")).toBe("SSH 远程");
-    expect(providerLabel("api")).toBe("官方 API");
+    expect(providerLabel("local")).toBe("本机");
+    expect(providerLabel("ssh")).toBe("远程电脑");
+    expect(providerLabel("api")).toBe("MinerU 官网");
   });
 
   it("空值显示占位符", () => {

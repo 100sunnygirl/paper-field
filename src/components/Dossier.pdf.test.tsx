@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 describe("ReadingStage · 打不开本地 PDF", () => {
-  it("原因留在这篇论文上，可重新关联；换到别的论文不串", async () => {
+  it("原因留在这篇论文上，可重新选择；换到别的论文不串", async () => {
     vi.mocked(openLocalPdf).mockRejectedValue(new Error("PDF 不存在"));
     vi.mocked(pickPdfFiles).mockResolvedValue(["/papers/found.pdf"]);
     const attachPaperPdf = vi.fn(async () => undefined);
@@ -88,7 +88,7 @@ describe("ReadingStage · 打不开本地 PDF", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     act(() => useField.setState({ paper: paper("p1"), selectedPaperId: "p1" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "重新关联" }));
+    fireEvent.click(screen.getByRole("button", { name: "重新选择" }));
     await waitFor(() => expect(attachPaperPdf).toHaveBeenCalledWith("p1", "/papers/found.pdf", { relink: true }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });

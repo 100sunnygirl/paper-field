@@ -25,12 +25,12 @@ describe("extractJson 解析容错", () => {
     expect(extractJson<{ title: string }>(raw)).toEqual({ title: "y" });
   });
 
-  it("完全没有 JSON 时抛「模型未返回可解析 JSON」", () => {
-    expect(() => extractJson("抱歉，我无法处理")).toThrow("模型未返回可解析 JSON");
+  it("完全没有 JSON 时抛「AI 的回复读不出来」", () => {
+    expect(() => extractJson("抱歉，我无法处理")).toThrow("AI 的回复读不出来");
   });
 
   it("花括号不成对（只有 {）时同样抛错", () => {
-    expect(() => extractJson('prefix {"title":"z"')).toThrow("模型未返回可解析 JSON");
+    expect(() => extractJson('prefix {"title":"z"')).toThrow("AI 的回复读不出来");
   });
 });
 

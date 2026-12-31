@@ -195,7 +195,7 @@ describe("linkSectionRefs · AI 判断附原文段落锚点", () => {
   const headings = extractFulltextHeadings("# 引言\n\n正文。\n\n## 方法\n\n内容。\n\n### 实验设置\n\n更多。");
   const secMethod = headings.find((heading) => heading.text === "实验设置")!;
 
-  it("把（原文 §N）引用变成指向解析全文小节的锚点链接", () => {
+  it("把（原文 §N）引用变成指向全文小节的锚点链接", () => {
     const linked = linkSectionRefs(`- 方法很稳（原文 §${secMethod.number}）。`, headings);
     expect(linked).toContain(`(#${secMethod.id})`);
     expect(linked).toContain(`（原文 [§${secMethod.number} 实验设置](#${secMethod.id})）`);

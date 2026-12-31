@@ -17,7 +17,6 @@ import {
   jobProgress,
   jobTaskState,
   leadTask,
-  providerName,
   summarizeDomains,
   type ActiveJobView,
   type BatchView,
@@ -41,9 +40,10 @@ import {
   type JobNotifyMode,
   type JobNotifyPrefs,
 } from "../lib/notifyPrefs";
-import type { LlmProviderView, PaperBrief } from "../lib/types";
-import { pad2, shortcut } from "../lib/util";
+import type { PaperBrief } from "../lib/types";
+import { pad2 } from "../lib/util";
 import { useField } from "../store";
+import { detailsMotion } from "../lib/motion";
 import { jobsPanelMotion, useListMotion, useMotionRef, useRoomResize } from "./motion";
 import { NoticeList } from "./Notices";
 import { ScrollArea } from "./ScrollArea";
@@ -120,11 +120,6 @@ function usePaperBriefs(ids: string[], refreshKey: unknown): Record<string, Pape
   return briefs;
 }
 
-/** 与 hasUsableProvider 同一口径的可用提供商（顺序即回退顺序）。 */
-function usableProviders(providers: LlmProviderView[]): LlmProviderView[] {
-  return providers.filter((provider) => provider.enabled && (!provider.requiresKey || provider.hasKey));
-}
-
 export function JobsPanel() {
   const open = useField((s) => s.jobsOpen);
   return open ? <JobsPanelBody /> : null;
@@ -132,7 +127,6 @@ export function JobsPanel() {
 
 function JobsPanelBody() {
   const jobs = useField((s) => s.jobs);
-  const settings = useField((s) => s.settings);
   const setJobsOpen = useField((s) => s.setJobsOpen);
   const jobsPinned = useField((s) => s.jobsPinned);
   const setJobsPinned = useField((s) => s.setJobsPinned);
@@ -157,7 +151,6 @@ function JobsPanelBody() {
     activity.batches.some((batch) => batch.state === "running" || batch.state === "waiting");
   const now = useNow(ticking);
   const view = useMemo(() => deriveJobsView({ jobs, activity, briefs, now }), [jobs, activity, briefs, now]);
-  const llmChain = usableProviders(settings.providers);
 
   // 非模态浮层：打开时把焦点交给面板（读屏播报标题），关闭后还给状态条入口。
   useEffect(() => {
@@ -176,7 +169,7 @@ function JobsPanelBody() {
     await selectPaper(paperId);
   }
 
-  const { counts } = view;
+  const idle = !view.active.length && !view.queue.length;
   const motionRef = useMotionRef(panelRef, jobsPanelMotion);
   const cardsRef = useRef<HTMLElement>(null);
   useListMotion(cardsRef, CARD_MOTION);
@@ -194,22 +187,21 @@ function JobsPanelBody() {
       <header className="ef-jobs-head">
         <h2 id={titleId}>
           <Icon name="activity" />
-          作业面板
+          任务
         </h2>
-        <span className={`ef-jobs-state ${view.busy ? "is-busy" : ""}`.trim()}>
-          {view.busy ? <TaskGlyph state={leadTask(view.active.map(taskOf)) ?? "wait"} /> : null}
-          {view.busy ? "运行中" : "空闲"}
-        </span>
+        {view.busy ? (
+          <span className="ef-jobs-state is-busy">
+            <TaskGlyph state={leadTask(view.active.map(taskOf)) ?? "wait"} />
+            进行中
+          </span>
+        ) : null}
         <span className="ef-jobs-spacer" />
-        <span className="kbd" aria-hidden="true">
-          {shortcut("J")}
-        </span>
         <Button
           type="button"
           variant="text"
           className={`ef-icon-btn${jobsPinned ? " is-on" : ""}`}
-          aria-label={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏"}
-          data-tip={jobsPinned ? "取消钉住（回到浮动面板）" : "钉住为右侧常驻栏：不挡正文，Esc 不再收起"}
+          aria-label={jobsPinned ? "取消固定" : "固定在右侧"}
+          data-tip={jobsPinned ? "取消固定" : "固定在右侧"}
           onClick={() => setJobsPinned(!jobsPinned)}
         >
           <Icon name="pin" />
@@ -218,31 +210,12 @@ function JobsPanelBody() {
           type="button"
           variant="text"
           className="ef-icon-btn"
-          aria-label="关闭作业面板"
+          aria-label="关闭任务面板"
           onClick={() => setJobsOpen(false)}
         >
           <Icon name="close" />
         </Button>
       </header>
-
-      <dl className="ef-jobs-plate" aria-label="作业计数">
-        <div className={counts.running ? "is-live" : ""}>
-          <dt>运行中</dt>
-          <dd className="mono">{counts.running}</dd>
-        </div>
-        <div>
-          <dt>排队</dt>
-          <dd className="mono">{counts.queued}</dd>
-        </div>
-        <div>
-          <dt>本次完成</dt>
-          <dd className="mono">{counts.done}</dd>
-        </div>
-        <div className={counts.failed ? "is-error" : ""}>
-          <dt>本次失败</dt>
-          <dd className="mono">{counts.failed}</dd>
-        </div>
-      </dl>
 
       <ScrollArea className="ef-jobs-scroll" rootClassName="ef-fill">
         <NoticeList />
@@ -254,31 +227,30 @@ function JobsPanelBody() {
           </p>
         ) : null}
 
-        <section ref={cardsRef} className="ef-jobs-section" aria-label="进行中的作业">
-          <h3 className="ef-jobs-sub">
-            进行中
-            <span className="ef-count mono">{view.active.length}</span>
-          </h3>
+        <section ref={cardsRef} className="ef-jobs-section" aria-label="进行中的任务">
+          {idle ? null : (
+            <h3 className="ef-jobs-sub">
+              进行中
+              <span className="ef-count mono">{view.active.length}</span>
+            </h3>
+          )}
           {view.active.length ? (
             view.active.map((job) => (
               <JobCard
                 key={job.id}
                 job={job}
-                llmChain={llmChain}
                 onJump={jump}
                 highlighted={job.id === highlightJobId}
               />
             ))
           ) : (
-            <div className="ef-jobs-idle">
-              <strong>{view.queue.length ? "正在准备下一篇" : "队列空闲"}</strong>
-            </div>
+            <p className="ef-jobs-idle">{idle ? "没有进行中的任务" : "正在准备下一篇"}</p>
           )}
         </section>
 
         {view.queue.length ? <QueueList queue={view.queue} onJump={jump} /> : null}
 
-        <HistoryList history={view.history} now={now} onJump={jump} />
+        {view.history.length ? <HistoryList history={view.history} now={now} onJump={jump} /> : null}
 
         <JournalSection />
 
@@ -319,7 +291,7 @@ function JournalSection() {
         return;
       }
       if (typeof URL.createObjectURL !== "function") {
-        setFlash({ tone: "warn", text: "当前环境不支持下载文件，可展开面板逐条查看。" });
+        setFlash({ tone: "warn", text: "这里不能下载文件。" });
         return;
       }
       const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -336,11 +308,13 @@ function JournalSection() {
   }
 
   return (
-    <section className="ef-jobs-section" aria-label="本机批次记录">
-      <h3 className="ef-jobs-sub">
-        本机批次记录
-        <span className="ef-count mono">{entries.length}</span>
-      </h3>
+    <details ref={detailsMotion} className="ef-metadata-details ef-jobs-fold">
+      <summary>
+        <Icon name="right" />
+        最近 7 天的批次
+        <span className="ef-details-value mono">{entries.length}</span>
+      </summary>
+      <div>
       <ol className="ef-journal">
         {entries.map((entry) => {
           const ok = Object.values(entry.results).filter((result) => result === "ok").length;
@@ -348,7 +322,7 @@ function JournalSection() {
           const elapsed =
             entry.startedAt !== null && entry.finishedAt !== null
               ? formatSpan(entry.finishedAt - entry.startedAt)
-              : "未收尾";
+              : null;
           return (
             <li key={entry.id} className={`ef-journal-row is-${entry.state}`}>
               <b>{entry.kind === "mineru" ? "MinerU 解析" : "AI 补全"}</b>
@@ -357,28 +331,28 @@ function JournalSection() {
                 {entry.paperIds.length} 篇 · 成功 {ok}
                 {fail ? ` · 失败 ${fail}` : ""}
               </span>
-              <span>用时 {elapsed}</span>
+              <span>{elapsed ? `用时 ${elapsed}` : ""}</span>
               <span
                 className={`ef-journal-state is-${entry.state}`}
               >
                 {JOURNAL_STATE_LABELS[entry.state]}
-                {entry.state === "interrupted" ? "（远端任务可能仍在解析）" : null}
               </span>
             </li>
           );
         })}
       </ol>
       <Button type="button" size="sm" variant="text" className="ef-journal-export" onClick={() => void exportJournal()}>
-        导出本机记录
+        导出记录
       </Button>
-    </section>
+      </div>
+    </details>
   );
 }
 
 const NOTIFY_MODES: Array<{ value: JobNotifyMode; label: string }> = [
-  { value: "summary", label: "批次汇总" },
-  { value: "failures", label: "仅失败" },
-  { value: "perItem", label: "逐篇" },
+  { value: "summary", label: "全部完成时" },
+  { value: "failures", label: "只在失败时" },
+  { value: "perItem", label: "每篇完成时" },
 ];
 
 /** 完成提醒偏好：本机 localStorage 保存，批次收尾时即时生效（mineruRun 每次收尾现读）。 */
@@ -405,20 +379,25 @@ function NotifyPrefsBar() {
       return;
     }
     if (permission === "unsupported") {
-      setFlash({ tone: "warn", text: "当前环境不支持系统通知（浏览器预览受限），完成提醒将只在应用内显示。" });
+      setFlash({ tone: "warn", text: "这里发不了系统通知，提醒只在应用内显示。" });
       return;
     }
-    setFlash({ tone: "warn", text: "系统通知权限被拒绝，无法在窗口失焦时提醒。可在浏览器设置里允许后重试。" });
+    setFlash({ tone: "warn", text: "系统没有允许通知。请在系统设置里打开后再试。" });
   }
 
   return (
-    <footer className="ef-jobs-notify" aria-label="完成提醒偏好">
+    <details ref={detailsMotion} className="ef-metadata-details ef-jobs-fold">
+      <summary>
+        <Icon name="right" />
+        完成提醒
+        <span className="ef-details-value">{prefs.enabled ? "开" : "关"}</span>
+      </summary>
+    <div className="ef-jobs-notify" role="group" aria-label="完成提醒">
       <div className="ef-notify-row">
         <Switch label="完成时提醒我" checked={prefs.enabled} onChange={(enabled) => update({ enabled })} />
         <span className="ef-notify-mode">
-          <span aria-hidden="true">提醒方式</span>
           <Segmented
-            label="提醒方式"
+            label="提醒时机"
             value={prefs.mode}
             options={NOTIFY_MODES}
             disabled={!prefs.enabled}
@@ -427,13 +406,13 @@ function NotifyPrefsBar() {
         </span>
       </div>
       <Switch
-        label="窗口不在前台时发系统通知"
+        label="切到别的窗口时用系统通知"
         checked={prefs.system}
         disabled={!prefs.enabled}
-        note={prefs.enabled ? undefined : "先打开完成提醒"}
         onChange={(on) => void toggleSystem(on)}
       />
-    </footer>
+    </div>
+    </details>
   );
 }
 
@@ -453,28 +432,7 @@ function BatchCard({
   const [confirmStop, setConfirmStop] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   useRoomResize(actionsRef, String(confirmStop), ":scope > *");
-  /** 确认停止时读当前篇的远端任务信息（docRef / 解析源），说明「停止 ≠ 止损」。 */
-  const [remote, setRemote] = useState<{ provider: string | null; docRef: string | null } | null>(null);
   const activity = useSyncExternalStore(subscribeActivity, getActivity);
-  useEffect(() => {
-    if (!confirmStop) {
-      setRemote(null);
-      return;
-    }
-    // 只在确认展开时读一次：远端任务号属于当前正在处理的一篇。
-    let alive = true;
-    const current = batch.currentPaperId;
-    if (!current || batch.kind !== "mineru") return;
-    void repo
-      .getPaper(current)
-      .then((paper) => {
-        if (alive) setRemote({ provider: paper?.mineruProvider ?? null, docRef: paper?.mineruDocRef ?? null });
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [confirmStop, batch.currentPaperId, batch.kind]);
   // 官方 API 回报的页进度：说明「可能已计入的页数」。
   const remotePages = (() => {
     const current = batch.currentPaperId;
@@ -525,8 +483,8 @@ function BatchCard({
         label="逐篇进度视图"
         value={view}
         options={[
-          { value: "blocks", label: "色块" },
-          { value: "list", label: "文字列表" },
+          { value: "blocks", label: "概览" },
+          { value: "list", label: "逐篇" },
         ]}
         onChange={setView}
       />
@@ -574,7 +532,7 @@ function BatchCard({
         <div
           className="ef-segbar"
           role="img"
-          aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}。逐篇标题与失败原因可切到「文字列表」查看`}
+          aria-label={`逐篇进度：已处理 ${batch.processed} / ${batch.total} 篇，${summary}`}
         >
           {(["ok", "fail", "cancelled", "skip"] as const).map((key) => {
             const count = batch.segments.filter((segment) => segment.state === key).length;
@@ -597,13 +555,8 @@ function BatchCard({
         {running ? (
           batch.etaMs !== null ? (
             <span>
-              {batch.etaInfo?.caveat === "current"
-                ? `当前篇耗时远超均值，估算更新中（按 ${batch.etaInfo.samples} 篇约 ${formatEta(batch.etaMs)}）`
-                : batch.etaInfo?.caveat === "spread"
-                  ? `各篇耗时差异大（可能切换过解析源），估算仅供参考：约 ${formatEta(batch.etaMs)}`
-                  : `预计还需 ${formatEta(batch.etaMs)}（按 ${batch.etaInfo?.samples ?? 0} 篇 · 区间 ${formatEta(
-                      batch.etaInfo?.lowMs ?? batch.etaMs,
-                    )}–${formatEta(batch.etaInfo?.highMs ?? batch.etaMs)}）`}
+              约还需 {formatEta(batch.etaMs)}
+              {batch.etaInfo?.caveat ? "（可能不准）" : ""}
             </span>
           ) : (
             null
@@ -614,9 +567,7 @@ function BatchCard({
       {batch.state === "halted" && unfinished > 0 ? (
         <>
           <p className="ef-batchcard-alert">
-            {batch.kind === "mineru"
-              ? `已暂停，剩余 ${unfinished} 篇未处理。继续前会先测试解析源，通过后只恢复这批未完成的论文。`
-              : `已暂停，剩余 ${unfinished} 篇未处理。可继续本批，未完成的论文会重新排队补全。`}
+            已暂停，还剩 {unfinished} 篇
           </p>
           <div className="ef-batchcard-actions">
             <Button type="button" size="sm" onClick={() => void resumeHaltedBatch(batch.id)}>
@@ -636,19 +587,12 @@ function BatchCard({
                       batch.segments.find((segment) => segment.paperId === batch.currentPaperId)?.title ?? "当前一篇"
                     }」会取消`
                   : "正在处理的一篇会取消"}
-                {batch.pending ? `，其余 ${batch.pending} 篇排队论文不再提交` : ""}。
+                {batch.pending ? `，其余 ${batch.pending} 篇不再处理` : ""}。
               </span>
               {batch.kind === "mineru" ? (
                 <p className="ef-batchcard-remote">
-                  停止只停本机的接收与轮询：远端任务不撤回，可能仍在解析并继续计入页数或配额。
-                  {remote?.docRef ? (
-                    <>
-                      正在解析的一篇：远端任务 <span className="mono">{remote.docRef}</span>
-                      {remote.provider ? `（${providerName(remote.provider) ?? remote.provider}）` : ""}
-                      ，仍可在该解析源查询结果。
-                    </>
-                  ) : null}
-                  {remotePages ? `官方 API 已回报解析 ${remotePages.done} / ${remotePages.total} 页，这部分大概率已计入当日额度。` : null}
+                  已经提交的解析撤不回来，仍可能计入额度。
+                  {remotePages ? `已解析 ${remotePages.done} / ${remotePages.total} 页。` : null}
                 </p>
               ) : null}
               {batch.kind === "mineru" && batch.pending ? (
@@ -660,7 +604,7 @@ function BatchCard({
                     void stopMineruBatchUnsubmitted(batch.id);
                   }}
                 >
-                  仅停止未提交（{batch.pending} 篇）
+                  只停止排队的 {batch.pending} 篇
                 </Button>
               ) : null}
               <Button
@@ -684,13 +628,12 @@ function BatchCard({
                 type="button"
                 size="sm"
                 variant="text"
-                data-tip="当前一篇处理完后暂停，剩余论文保留，可稍后继续"
                 onClick={() => pauseBatchAfterCurrent(batch.id)}
               >
-                当前篇完成后暂停
+                这篇完成后暂停
               </Button>
               <Button type="button" size="sm" variant="danger" onClick={() => setConfirmStop(true)}>
-                停止本批…
+                停止…
               </Button>
             </>
           )}
@@ -702,12 +645,10 @@ function BatchCard({
 
 function JobCard({
   job,
-  llmChain,
   onJump,
   highlighted,
 }: {
   job: ActiveJobView;
-  llmChain: LlmProviderView[];
   onJump: (paperId: string, domainId: string | null) => Promise<void>;
   /** 入库页作业行点击后的互跳高亮（数秒自动清除）。 */
   highlighted: boolean;
@@ -721,24 +662,14 @@ function JobCard({
     }
   }, [highlighted]);
   const isMineru = job.type === "mineruParse";
-  // AI 作业的去向：可用提供商的首选（失败时按设置页顺序回退）。
-  // 「计划使用」与 MinerU 的实际解析源区分：桌面端实际命中的提供商由 Rust 侧执行，
-  // 回退过程暂不回报前端（需后续 Rust 支持），故明标「计划」不冒充实况。
-  const via = isMineru
-    ? job.provider
-    : llmChain.length
-      ? `计划使用 ${llmChain[0].label}${llmChain[0].model ? `（${llmChain[0].model}）` : ""}${
-          llmChain.length > 1 ? ` · 失败时回退其余 ${llmChain.length - 1} 个` : ""
-        }`
-      : null;
   const what = (
     <>
       <button type="button" className="ef-jobcard-title" onClick={() => void onJump(job.paperId, job.domainId)}>
         {job.title}
       </button>
-      {job.domainName || job.batch || via ? (
+      {job.domainName || job.batch || job.provider ? (
         <p className="ef-jobcard-meta">
-          {[job.domainName, job.batch ? `本批第 ${job.batch.index}/${job.batch.total} 篇` : null, via]
+          {[job.domainName, job.batch ? `第 ${job.batch.index}/${job.batch.total} 篇` : null, job.provider]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -756,7 +687,6 @@ function JobCard({
           <Icon name={isMineru ? "file" : "spark"} />
           {job.typeLabel}
         </span>
-        {job.auto ? <span className="ef-jobcard-tag">解析后自动</span> : null}
         <span className="ef-jobcard-time mono">
           {formatElapsed(job.elapsedMs)}
         </span>
@@ -766,7 +696,7 @@ function JobCard({
       </div>
       {job.status === "running" ? <JobSilk progress={jobProgress(job.type, job.status, job)}>{what}</JobSilk> : what}
 
-      <ol className="ef-steps" aria-label="作业阶段">
+      <ol className="ef-steps" aria-label="任务阶段">
         {job.steps.map((step, i) => (
           <li
             key={step.key}
@@ -789,9 +719,6 @@ function JobCard({
 
       <p className="ef-jobcard-hint">
         <span>{job.stageHint}</span>
-        {job.stageElapsedMs !== null ? (
-          <span className="mono">本阶段 {formatElapsed(job.stageElapsedMs)}</span>
-        ) : null}
       </p>
     </article>
   );
@@ -889,7 +816,7 @@ function QueueList({
         排队
         <span className="ef-count mono">{queue.length}</span>
       </h3>
-      {queue.length > 1 ? (
+      {queue.length > QUEUE_PREVIEW ? (
         <div className="ef-queue-tools">
           <input
             type="search"
@@ -954,7 +881,7 @@ function QueueList({
                       size="sm"
                       variant="text"
                       aria-label={`置顶到下一篇：${item.title}`}
-                      data-tip="置顶到下一篇（本批先解析它）"
+                      data-tip="下一篇就处理它"
                       disabled={position === 0}
                       onClick={() => reorderQueue(item.batchId, item.paperId, "top")}
                     >
@@ -989,7 +916,7 @@ function QueueList({
                     type="button"
                     className="ef-queue-remove"
                     aria-label={`移出队列：${item.title}`}
-                    data-tip="移出队列（不提交解析）"
+                    data-tip="移出队列"
                     onClick={() => dequeueMineruPaper(item.batchId, item.paperId)}
                   >
                     <Icon name="close" />
@@ -1014,7 +941,7 @@ function QueueList({
           {queue.length > 1 && firstBatchId !== undefined ? (
             confirmClear ? (
               <>
-                <span className="ef-queue-clear-note">只保留下一篇，其余移出本批。</span>
+                <span className="ef-queue-clear-note">只留下一篇，其余移出。</span>
                 <Button
                   type="button"
                   size="sm"
@@ -1125,34 +1052,34 @@ function HistoryList({
   /** 一键复制失败原因与作业 id：反馈求助时不用对着浮层手抄。 */
   async function copyFailure(item: HistoryItemView) {
     const text = [
-      `作业类型：${item.typeLabel}`,
-      `作业 ID：${item.id}`,
+      `任务类型：${item.typeLabel}`,
+      `任务 ID：${item.id}`,
       `论文：${item.title}`,
       `失败原因：${item.note ?? "（无详细信息）"}`,
     ].join("\n");
     try {
       await navigator.clipboard.writeText(text);
-      setFlash({ tone: "ok", text: "已复制失败原因与作业 ID 到剪贴板。" });
+      setFlash({ tone: "ok", text: "已复制错误信息。" });
     } catch {
       // 非安全上下文 / 无剪贴板权限时降级提示（与日志复制同口径）。
-      setFlash({ tone: "warn", text: "复制失败：当前环境无法访问剪贴板。" });
+      setFlash({ tone: "warn", text: "没有复制成功：无法使用剪贴板。" });
     }
   }
 
   return (
-    <section className="ef-jobs-section" aria-label="最近结束的作业">
+    <section className="ef-jobs-section" aria-label="最近结束的任务">
       <h3 className="ef-jobs-sub">
         最近结束
         <span className="ef-count mono">{visible.length}</span>
       </h3>
-      {history.length ? (
+      {history.length > 1 ? (
         <div className="ef-hist-tools">
-          <Segmented label="结束作业类型" value={filter} options={HISTORY_FILTERS} onChange={setFilter} />
+          <Segmented label="结束任务类型" value={filter} options={HISTORY_FILTERS} onChange={setFilter} />
           <input
             type="search"
             value={query}
             placeholder="搜索标题 / 失败原因"
-            aria-label="搜索结束作业"
+            aria-label="搜索结束任务"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") setQuery("");
@@ -1169,7 +1096,6 @@ function HistoryList({
               size="sm"
               variant="text"
               className="ef-hist-clear"
-              data-tip="隐藏已完成的结束作业（失败与可重试项保留）；本次会话有效，重启后恢复"
               onClick={() => setDismissed((prev) => new Set([...prev, ...dismissable]))}
             >
               清除已完成
@@ -1177,8 +1103,7 @@ function HistoryList({
           ) : null}
         </div>
       ) : null}
-      {history.length ? (
-        matched.length ? (
+      {matched.length ? (
           <ol ref={listRef} className="ef-history">
             {matched.map((item) => (
               <li key={item.id} className={`ef-hist-row is-${item.status}`}>
@@ -1222,7 +1147,7 @@ function HistoryList({
                       type="button"
                       size="sm"
                       className="ef-hist-retry"
-                      data-tip="不覆盖手动改过的字段 / 笔记"
+                      data-tip="不覆盖手动改过的内容"
                       onClick={() => void retryHistoryJob(item.paperId, item.aiRetry!)}
                     >
                       {AI_RETRY_LABELS[item.aiRetry]}
@@ -1248,7 +1173,6 @@ function HistoryList({
                       type="button"
                       size="sm"
                       variant="text"
-                      data-tip="复制失败原因与作业 ID，便于反馈求助"
                       onClick={() => void copyFailure(item)}
                     >
                       <Icon name="copy" />
@@ -1259,22 +1183,19 @@ function HistoryList({
               </li>
             ))}
           </ol>
-        ) : (
-          <p className="ef-jobs-empty">没有符合条件的作业</p>
-        )
       ) : (
-        <p className="ef-jobs-empty">还没有结束的作业</p>
+        <p className="ef-jobs-empty">{filtering ? "没有符合条件的任务" : "已清空"}</p>
       )}
       {parseRetryIds.length > 1 || metaRetryIds.length > 1 ? (
         <div className="ef-hist-foot">
           {parseRetryIds.length > 1 ? (
             <Button type="button" size="sm" onClick={() => void retryMineruPapers(parseRetryIds)}>
-              重试失败解析（{parseRetryIds.length} 篇）
+              重新解析失败的 {parseRetryIds.length} 篇
             </Button>
           ) : null}
           {metaRetryIds.length > 1 ? (
             <Button type="button" size="sm" onClick={() => void retryFailedMetaJobs(metaRetryIds)}>
-              重试失败补全（{metaRetryIds.length} 篇）
+              重新补全失败的 {metaRetryIds.length} 篇
             </Button>
           ) : null}
         </div>
