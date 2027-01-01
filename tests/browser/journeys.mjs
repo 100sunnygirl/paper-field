@@ -214,15 +214,16 @@ async function readingHolds(page, capture) {
   await openWorkstation(page);
   await paperList(page).getByRole("button", { name: new RegExp(FILENAME_TITLE) }).click();
   await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
-  await page.getByText("文件名", { exact: true }).waitFor();
+  const pending = page.locator(".ef-title-row").getByRole("button", { name: "标题待确认" });
+  await pending.waitFor();
   await page.getByRole("button", { name: "就用这个标题" }).waitFor();
   await capture("filename");
   await page.getByRole("button", { name: "就用这个标题" }).click();
   await page.getByRole("status").filter({ hasText: "标题已确认。" }).waitFor();
   await page.getByRole("button", { name: "就用这个标题" }).waitFor({ state: "hidden" });
   await page.getByRole("heading", { name: FILENAME_TITLE, level: 1 }).waitFor();
-  if (await page.getByText("文件名", { exact: true }).count()) {
-    throw new Error("filename badge stayed after the reader claimed the title");
+  if (await pending.count()) {
+    throw new Error("pending-title badge stayed after the reader claimed the title");
   }
   await capture("claim");
 

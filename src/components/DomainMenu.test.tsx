@@ -37,8 +37,8 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     const menu = screen.getByRole("listbox", { name: "切换领域" });
     expect(within(menu).getByText("指令对齐")).toBeInTheDocument();
     // 进度异步读取：等待聚合结果渲染。
-    expect(await within(menu).findByText("AL-02 · 已读 0 / 5")).toBeInTheDocument();
-    expect(within(menu).getByText("MM-01 · 已读 2 / 12")).toBeInTheDocument();
+    expect(await within(menu).findByText("已读 0 / 5")).toBeInTheDocument();
+    expect(within(menu).getByText("已读 2 / 12")).toBeInTheDocument();
     expect(document.querySelector(".ef-domain-menu-item.is-current")?.textContent).toContain("多模态");
   });
 
@@ -79,12 +79,13 @@ describe("DomainMenu · 领域快捷切换下拉", () => {
     expect(screen.queryByRole("listbox", { name: "切换领域" })).toBeNull();
   });
 
-  it("进度读取失败时降级：只显示名称与简称，不显示已读计数", async () => {
+  it("进度读取失败时降级：只显示名称，不显示已读计数", async () => {
     vi.mocked(repo.domainCensus).mockRejectedValue(new Error("no engine"));
     useField.setState({ domains: DOMAINS, selectedDomainId: "d-1" });
     render(<DomainMenu />);
     fireEvent.click(screen.getByRole("button", { name: "切换领域：多模态" }));
-    await waitFor(() => expect(screen.getByText("MM-01")).toBeInTheDocument());
+    await waitFor(() => expect(repo.domainCensus).toHaveBeenCalled());
+    expect(within(screen.getByRole("listbox", { name: "切换领域" })).getByText("多模态")).toBeInTheDocument();
     expect(screen.queryByText(/已读/)).toBeNull();
   });
 });

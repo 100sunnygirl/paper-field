@@ -92,7 +92,7 @@ export function PaperRow({
       </div>
       <div className={`ef-row-meta${hasDraft ? " has-draft" : ""}`}>
         <span>
-          {[paper.firstAuthor || "作者待补充", [paper.venue, paper.year].filter(Boolean).join(" ")]
+          {[paper.firstAuthor, [paper.venue, paper.year].filter(Boolean).join(" ")]
             .filter(Boolean)
             .join(" · ")}
         </span>
