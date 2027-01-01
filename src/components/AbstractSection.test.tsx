@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { completeChat } from "../lib/settings";
 import { useTranslations } from "../lib/translate";
@@ -19,15 +19,20 @@ beforeEach(() => {
   configured.on = true;
   localStorage.clear();
   useTranslations.setState({ byPaper: {} });
-  // 减少动态效果：不打字，直接给全文。
+  // 减少动态效果：jsdom 没有 Element.animate，走不带动画的那条路。
   window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView = () => {};
+  // jsdom 不排版：没有字框，只验证文字逐步出现。
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 
-it("shows the whole translation at once under reduced motion, and folds it", async () => {
+it("still types character by character under reduced motion, can be skipped, and folds", async () => {
   vi.mocked(completeChat).mockResolvedValue('{"translation":"一段译文。"}');
   show("An abstract.");
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "翻译摘要" })));
+  expect(document.querySelector(".ef-tw-pending")).toHaveTextContent("一段译文。");
+  await waitFor(() => expect(document.querySelector(".ef-tw p > span")?.textContent).toMatch(/^一段?译?文?$/));
+  fireEvent.click(screen.getByRole("button", { name: "直接显示" }));
   expect(screen.getByText("一段译文。")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "收起译文" }));
   expect(screen.queryByText("一段译文。")).toBeNull();
@@ -59,8 +64,8 @@ it("explains why it is unavailable without an AI service", () => {
 it("keeps long abstracts within the time limit and never splits a character", () => {
   for (const length of [1, 80, 400, 3000]) {
     const { every, chars } = typingPace(length);
-    expect((length / chars) * every).toBeLessThanOrEqual(10_001);
-    expect(every).toBeGreaterThanOrEqual(31.9);
+    expect((length / chars) * every).toBeLessThanOrEqual(16_001);
+    expect(every).toBeGreaterThanOrEqual(47.9);
   }
   expect(strikeEnd("好。下一句", 0, 4)).toBe(2);
   expect(strikeEnd("𝑥y", 0, 1)).toBe(2);

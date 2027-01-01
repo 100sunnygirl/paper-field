@@ -2802,8 +2802,9 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-abstract-head > .ef-btn { flex: none; margin-block: calc(-1 * var(--pf-space-2)); }
 
 /* ---- 译文打字机 ----
-   一条带齿的导轨横在当前行下面，墨色打印头沿轨走；撞针上抬，字先印成墨块再显出来。
-   位移写在元素的 transform 上（components/Typewriter.tsx），这里只管样子和进场。 */
+   滚筒和导轨横在当前行下面，字车沿轨走。字车画在 components/TypewriterMachine.tsx，
+   位移和动作写在 components/Typewriter.tsx，这里只管导轨这些要随栏宽伸缩的部分。
+   机身是浅灰钢和瓷白；信号黄只点在字模窗和指示灯上。 */
 .ef-translation { margin-top: var(--pf-space-5); }
 .ef-abstract .ef-translation-error { color: var(--pf-danger); font-size: var(--pf-fs-ui); }
 .ef-retranslate { margin-top: var(--pf-space-2); margin-left: calc(-1 * var(--pf-space-3)); }
@@ -2819,16 +2820,53 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 }
 /* 与开打后的位置对齐：行高 1.75 里字框下面约有 .27em 的空。 */
 .ef-tw.is-waiting .ef-tw-machine { top: calc(100% - .27em); }
-/* 上沿实线，下面每 8px 一个齿。 */
-.ef-tw-rail {
+.ef-tw-bed {
   position: absolute;
-  inset: 5px 0 auto;
-  height: 6px;
-  border-top: 1px solid var(--pf-ink);
-  border-inline: 1px solid var(--pf-ink);
-  background: repeating-linear-gradient(90deg, transparent 0 7px, var(--pf-line-strong) 7px 8px);
-  transform-origin: left;
-  animation: pf-tw-rail 260ms cubic-bezier(.23, 1, .32, 1) both;
+  inset: 0 0 auto;
+  height: 60px;
+  animation: pf-tw-bed 320ms cubic-bezier(.23, 1, .32, 1) both;
+}
+.ef-tw-bed > i { position: absolute; }
+/* 滚筒：橡胶辊，高光在上三分之一；细纹在换行时滚动一格。 */
+.ef-tw-platen {
+  inset: 14px 0 auto;
+  height: 16px;
+  background:
+    linear-gradient(rgb(255 255 255 / .1), rgb(255 255 255 / .42) 28%, rgb(255 255 255 / 0) 55%, rgb(0 0 0 / .32)),
+    repeating-linear-gradient(#70746a 0 3px, #666a60 3px 4px);
+}
+/* 导轨：上面是磨光的钢，下沿每 8px 一个齿。 */
+.ef-tw-rail {
+  inset: 30px 0 auto;
+  height: 16px;
+  border: 1px solid #7a7e72;
+  background:
+    repeating-linear-gradient(90deg, #7a7e72 0 1px, transparent 1px 8px) 0 100% / 100% 5px no-repeat,
+    linear-gradient(#f6f7f1, #d5d8cd 40%, #a9ada1 62%, #dfe1d7 64%, #c9ccc0);
+}
+/* 两端的轴座。 */
+.ef-tw-block {
+  top: 10px;
+  width: 9px;
+  height: 40px;
+  border: 1px solid #62665c;
+  background:
+    radial-gradient(circle at 50% 7px, #62665c 0 1.5px, transparent 2px),
+    radial-gradient(circle at 50% calc(100% - 7px), #62665c 0 1.5px, transparent 2px),
+    linear-gradient(#fbfaf4, #c9cbbf);
+}
+.ef-tw-block.is-left { left: 0; }
+.ef-tw-block.is-right { right: 0; }
+/* 滚筒旋钮：滚花随换行转动。 */
+.ef-tw-knob {
+  top: 11px;
+  left: 100%;
+  width: 10px;
+  height: 19px;
+  border: 1px solid #62665c;
+  background:
+    linear-gradient(rgb(255 255 255 / .55), rgb(255 255 255 / 0) 50%, rgb(0 0 0 / .28)),
+    repeating-linear-gradient(#d3d5ca 0 2px, #8b8f83 2px 3px);
 }
 .ef-tw-head {
   position: absolute;
@@ -2837,33 +2875,22 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   width: 0;
   transition: transform 0ms cubic-bezier(.23, 1, .32, 1);
 }
-.ef-tw-pin {
+.ef-tw-carriage { position: absolute; left: -80px; top: 0; overflow: visible; }
+.ef-tw-spool { transform-box: fill-box; transform-origin: center; transition: transform 90ms linear; }
+.ef-tw-glyph { fill: var(--pf-signal); font-size: 15px; font-weight: 600; }
+.ef-tw-lamp { fill: var(--pf-signal); }
+.ef-tw.is-waiting .ef-tw-lamp { animation: pf-tw-lamp 900ms steps(1) infinite; }
+/* 刚敲下的字：浓墨、放大，收进正文里的同一个字。 */
+.ef-tw-ink {
   position: absolute;
-  left: -5px;
-  top: 0;
-  width: 10px;
-  height: 6px;
-  border-top: 2px solid var(--pf-ink);
-  background: linear-gradient(var(--pf-ink), var(--pf-ink)) center / 2px 100% no-repeat;
-}
-/* 中间一道亮缝对准正在打的字。 */
-.ef-tw-body {
-  position: absolute;
-  left: -15px;
-  top: 4px;
-  width: 30px;
-  height: 9px;
-  background: linear-gradient(var(--pf-surface), var(--pf-surface)) center / 2px 5px no-repeat var(--pf-ink);
-}
-.ef-tw-plate {
-  position: absolute;
-  top: 0;
-  left: 0;
   opacity: 0;
-  background: var(--pf-ink);
+  color: #000;
+  font-weight: 700;
+  white-space: pre;
   pointer-events: none;
 }
-@keyframes pf-tw-rail { from { transform: scaleX(0); } }
+@keyframes pf-tw-bed { from { clip-path: inset(-4px 100% -4px -20px); } to { clip-path: inset(-4px -20px -4px -20px); } }
+@keyframes pf-tw-lamp { 50% { fill: #6f7368; } }
 .ef-notes-heading {
   display: flex;
   gap: var(--pf-space-2);
