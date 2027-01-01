@@ -117,14 +117,14 @@ describe("ReadingStage · 笔记与论文信息的入口不重复", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("文件名徽章紧挨标题，但不写进标题文本", () => {
+  it("「标题待确认」紧挨标题，但不写进标题文本", () => {
     const row = paper({});
     row.title = "smoke";
     row.fieldSources = { title: "file" };
     useField.setState({ mode: "field", paper: row });
     renderStage();
     expect(document.getElementById("paper-title")?.textContent).toBe("smoke");
-    expect(screen.getByText("文件名")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "标题待确认" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "就用这个标题" })).toBeInTheDocument();
   });
 
@@ -528,7 +528,7 @@ describe("ReadingStage · 资料栏「本篇状态卡」", () => {
     useField.setState({ mode: "field", paper: paper({}), selectedPaperId: "p1" });
     renderStage();
     expect(within(card()).getByText("没有 PDF")).toBeInTheDocument();
-    expect(within(card()).getByText("0 / 5")).toBeInTheDocument();
+    expect(card()).toHaveTextContent("笔记0 / 5");
     fireEvent.click(within(card()).getByRole("button", { name: "去补 PDF" }));
     expect(useField.getState().dialog).toBe("edit-paper");
   });
@@ -538,7 +538,7 @@ describe("ReadingStage · 资料栏「本篇状态卡」", () => {
     const parsed = { ...paper({}), pdfPath: "/library/a.pdf", parsedMarkdown: "# 全文\n\n正文。" } as PaperDetail;
     useField.setState({ mode: "field", paper: parsed, selectedPaperId: "p1" });
     renderStage();
-    expect(within(card()).getByText("2 / 5")).toBeInTheDocument();
+    expect(card()).toHaveTextContent("论文信息2 / 5");
     fireEvent.click(within(card()).getByRole("button", { name: "补论文信息" }));
     expect(useField.getState().dialog).toBe("edit-paper");
   });
@@ -551,7 +551,7 @@ describe("ReadingStage · 资料栏「本篇状态卡」", () => {
     });
     renderStage();
     expect(within(card()).getByText("已完成")).toBeInTheDocument();
-    expect(within(card()).getByText("5 / 5")).toBeInTheDocument(); // 著录齐全（笔记行是 1 / 5）
+    expect(card()).toHaveTextContent("论文信息5 / 5"); // 著录齐全（笔记行是 1 / 5）
     // 状态卡 CTA 是「去补X」：与正文笔记块自身的「写X」入口区分——按钮可访问名按
     // 「包含」语义匹配，「去写总结」仍含「写总结」，「补」字避开全部块按钮名的子串。
     fireEvent.click(within(card()).getByRole("button", { name: "去补亮点" }));
@@ -602,7 +602,7 @@ describe("ReadingStage · 标题旁的笔记进度胶囊", () => {
     useField.setState({ mode: "field", paper: paper({ summary: "已写的总结" }), selectedPaperId: "p1" });
     renderStage();
     const pill = screen.getByRole("button", { name: /本篇已完成 1 \/ 5 块笔记/ });
-    expect(pill.textContent).toContain("笔记 1/5");
+    expect(pill.textContent).toContain("1 / 5");
     expect(pill).not.toHaveClass("is-full");
     fireEvent.click(pill);
     // 下一块空笔记是亮点：就地打开编辑框

@@ -622,6 +622,7 @@ function ExportBlock({ focused }: { focused: boolean }) {
       <div className="ef-block-foot">
         <Button
           type="button"
+          variant="primary"
           disabled={previewCount === 0}
           onClick={() => void exportPapers({ scope, format, include })}
         >
@@ -1712,6 +1713,7 @@ function BiblioSettings({ focused, onDirty }: DirtyBlockProps) {
       <footer className="ef-block-foot">
         <Button
           type="button"
+          variant="primary"
           onClick={() => {
             void saveBiblio(currentInput())
               .then(() => setMessage({ tone: "ok", text: "已保存。" }))
@@ -2190,7 +2192,7 @@ function MineruSettings({ focused, onDirty }: DirtyBlockProps) {
           {tryParseCount === 0 ? <span className="ef-probe-ms">没有要解析的论文</span> : null}
         </p>
       ) : null}
-      <h4 className="ef-set-title">解析服务</h4>
+      <h4 className="ef-set-title">解析位置</h4>
       <div className="ef-set-list">
       <div className="ef-provider-grid is-sources">
         <section

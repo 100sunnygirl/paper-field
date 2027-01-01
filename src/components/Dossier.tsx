@@ -1521,6 +1521,20 @@ function SectionMenu({ headings, onJump }: { headings: Array<{ id: string; numbe
 }
 
 /** 溯源徽章的点开详情（字段名 + 全局补全时间/置信度；单字段小史暂未记录）。 */
+/** 长 DOI 换行时从「/」后面断开，不把编号拦腰截断。 */
+function breakAfterSlash(text: string): ReactNode {
+  return text.split("/").map((part, index, parts) => (
+    <Fragment key={index}>
+      {part}
+      {index < parts.length - 1 ? (
+        <>
+          /<wbr />
+        </>
+      ) : null}
+    </Fragment>
+  ));
+}
+
 function badgeDetail(paper: PaperDetail, fieldLabel: string) {
   return { fieldLabel, preparedAt: paper.llmPreparedAt, confidence: paper.metaConfidence };
 }
@@ -1738,18 +1752,20 @@ function ContextPanel({
             <ul className="ef-card-progress">
               <li>
                 <span>全文解析</span>
-                <b className={parseDone ? "is-done" : parseFailed ? "is-failed" : ""}>{parseLabel}</b>
+                <b className={`is-text${parseDone ? " is-done" : parseFailed ? " is-failed" : ""}`}>{parseLabel}</b>
               </li>
               <li>
                 <span>论文信息</span>
                 <b>
-                  {metaDone} / {metaFlags.length}
+                  {metaDone}
+                  <small> / {metaFlags.length}</small>
                 </b>
               </li>
               <li>
                 <span>笔记</span>
                 <b>
-                  {notesWritten} / {NOTE_DISPLAY_ORDER.length}
+                  {notesWritten}
+                  <small> / {NOTE_DISPLAY_ORDER.length}</small>
                 </b>
               </li>
             </ul>
@@ -1960,10 +1976,10 @@ function ContextPanel({
                   <dd data-saved-change={mark("doi")}>
                     {doiUrl(doi) ? (
                       <button type="button" className="ef-id-link" aria-label={`打开 DOI：${doi}`} onClick={() => void openExternal(doiUrl(doi))}>
-                        {doi}
+                        {breakAfterSlash(doi)}
                       </button>
                     ) : (
-                      <span>{doi}</span>
+                      <span>{breakAfterSlash(doi)}</span>
                     )}
                       <button
                         type="button"
@@ -2812,7 +2828,7 @@ export function ReadingStage({
         </span>
         <span className="ef-toolbar-spacer" />
         {/* 工具条按职责分两组：视图切换（专注 / 资料）只改布局，用安静的文字按钮；
-            分隔线之后是对这篇论文的动作：「打开 PDF」是全屏唯一的 primary，编辑论文信息 /
+            右边是对这篇论文的动作：「打开 PDF」是全屏唯一的 primary，编辑论文信息 /
             移动 / 删除这类低频管理操作收进最右的「⋯」。笔记不在这里：每块笔记就地编辑。
             所有控件同高，基线对齐。 */}
         {/* 会出现又消失的两个（资料、全文并读）排在最左、挨着空白：出现时占的是空白，其余按钮不动。 */}
@@ -2980,7 +2996,6 @@ export function ReadingStage({
               {titleStillFromFile(paper.fieldSources) ? (
                 <TitlePendingBadge onEdit={() => openDialog("edit-paper", paper.id)} />
               ) : null}
-              {fileTitle ? <SourceBadge source="file" /> : null}
             </div>
             {fileTitle ? (
               <Button type="button" onClick={() => void claimFileTitle(paper.id)}>
@@ -3046,8 +3061,7 @@ export function ReadingStage({
                 }}
               >
                 {notesFull ? <Icon name="check" /> : null}
-                笔记 {notesWritten}
-                <span className="mono">/{NOTE_DISPLAY_ORDER.length}</span>
+                <b>{notesWritten}</b> / {NOTE_DISPLAY_ORDER.length}
               </button>
             </div>
             {noteLayout.order.map((kind, index) => (

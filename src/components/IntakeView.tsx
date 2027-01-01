@@ -330,7 +330,7 @@ function ReviewForm({
           <span>标题</span>
           <textarea
             rows={3}
-            placeholder="照着左边的首页输入"
+            placeholder={paper.pdfPath ? "照着左边的首页输入" : undefined}
             value={value.title}
             onChange={(event) => edit("title", event.target.value)}
             onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {

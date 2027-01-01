@@ -356,7 +356,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
     );
   }
   /**
-   * 归档行的次级操作区：领域短码徽标（点击筛选/再点取消该领域）与「在所属领域中打开」直达。
+   * 归档行的次级操作区：领域名（点击筛选/再点取消该领域）与「在所属领域中打开」直达。
    * 直达后归档筛选保留在 store 里，切回归档即回到原筛选（列表滚动位置不保留）。
    */
   const archiveRowExtra = (paper: PaperListItem) => (
@@ -371,7 +371,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
       ) : null}
       <button
         type="button"
-        className={`ef-row-domain-badge mono${archiveView.domainId === paper.domainId ? " is-active" : ""}`}
+        className={`ef-row-domain-badge${archiveView.domainId === paper.domainId ? " is-active" : ""}`}
         data-tip={`只看「${paper.domainName}」`}
         aria-label={`只看领域 ${paper.domainName} 的已读论文`}
         aria-pressed={archiveView.domainId === paper.domainId}
@@ -379,7 +379,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           setArchiveView({ domainId: archiveView.domainId === paper.domainId ? null : paper.domainId })
         }
       >
-        {paper.domainCode || paper.domainName}
+        {paper.domainName}
       </button>
       <button
         type="button"
@@ -474,7 +474,7 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               {domain.keyQuestion}
             </p>
           ) : null}
-          {/* 三段化：未读 / 在读 / 已读一眼可见积压结构。 */}
+          {/* 已读是这一栏最先看到的数，在读、未读跟在右边。 */}
           {head ? (
             <div
               className="ef-progress-segments"
@@ -482,9 +482,11 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
               role="img"
               aria-label={`未读 ${head.unread} 篇，在读 ${head.reading} 篇，已读 ${head.read} 篇`}
             >
-              <span className="seg-unread mono">未读 <b>{head.unread}</b></span>
-              <span className="seg-reading mono">在读 <b>{head.reading}</b></span>
-              <span className={`seg-read mono${readPulse ? " is-read-pulse" : ""}`}>已读 <b>{head.read}</b></span>
+              <span className={`seg-read${readPulse ? " is-read-pulse" : ""}`}>
+                <b>{head.read}</b> / {headTotal} 已读
+              </span>
+              <span className="seg-reading">在读 <b>{head.reading}</b></span>
+              <span className="seg-unread">未读 <b>{head.unread}</b></span>
             </div>
           ) : (
             <div className="ef-progress-segments">
@@ -852,7 +854,8 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
           <>
             <span className="ef-list-head-right">
               <span className="ef-count" aria-busy={queryPending || undefined}>
-                {listWaiting ? "\u00a0" : `${mode === "field" ? domainPapers.length : visible.length} 篇`}
+                {/* 阅读页的总篇数在上方「已读」旁边，这里不再写一遍。 */}
+                {listWaiting || mode === "field" ? "\u00a0" : `${visible.length} 篇`}
                 {queryPending ? <i className="ef-pulse is-trailing" aria-hidden="true" /> : null}
               </span>
               {visible.length && !listWaiting ? (
@@ -923,7 +926,6 @@ export function PaperNav({ onPaperChosen }: { onPaperChosen?: () => void }) {
                     <Icon name="down" />
                   </span>
                   <b>{group.domain.name}</b>
-                  <span className="ef-row-group-code mono">{group.domain.code}</span>
                   <span className="ef-row-group-count">
                     已读 {group.papers.length} 篇
                   </span>
