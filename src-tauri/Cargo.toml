@@ -36,7 +36,7 @@ unicode-normalization = "0.1.25"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["sqlite", "runtime-tokio"] }
 # 与 sqlx-sqlite 同一版本（bundled），只用来安装授权回调与预编译检查。
-libsqlite3-sys = { version = "=0.37.0", default-features = false }
+libsqlite3-sys = { version = "=0.39.1", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
