@@ -254,10 +254,11 @@ function reserveScroll(el: HTMLElement, grow: number, animation: Animation): voi
   animation.finished.then(release, release);
 }
 
+// 收起时还没合拢的那一段空（正的下边距）也算它的，折回去的外框画在里面。
 const roomFrame = ([margin, clip]: readonly number[]): Keyframe => ({
   marginBottom: `${margin}px`,
   // 左右和上沿放开：折叠按钮、焦点环、悬停底色本来就伸出栏外。
-  clipPath: `inset(-20px -100vw ${clip}px -100vw)`,
+  clipPath: `inset(-20px -100vw ${clip - Math.max(0, margin)}px -100vw)`,
 });
 
 // ---- 退场节点 ----
