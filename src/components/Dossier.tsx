@@ -98,6 +98,7 @@ import { afterPress } from "../lib/press";
 import { currentList, useField } from "../store";
 import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { announce } from "./Announcer";
+import { AbstractSection } from "./AbstractSection";
 import { GateButton, GateGroup } from "./GateCard";
 import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
@@ -3027,24 +3028,14 @@ export function ReadingStage({
                   ? paper.authors.map((author) => author.name).join(" · ")
                   : "还没有作者信息"}
             </p>
-            <section className="ef-abstract" id="abstract" data-saved-change={margin.includes("abstract") ? "true" : undefined}>
-              <h2 className="ef-section-label">
-                <span>
-                  摘要
-                  <SourceBadge source={paper.fieldSources?.abstract} provider={paper.fieldProviders?.abstract} detail={badgeDetail(paper, "摘要")} />
-                </span>
-              </h2>
-              {(prose ? prose.abstract : paper.abstract) ? (
-                <p>{prose ? prose.abstract : paper.abstract}</p>
-              ) : (
-                <p className="ef-empty-note">
-                  还没有摘要
-                  <Button type="button" variant="link" onClick={() => openDialog("edit-paper", paper.id)}>
-                    编辑论文信息
-                  </Button>
-                </p>
-              )}
-            </section>
+            <AbstractSection
+              key={paper.id}
+              paperId={paper.id}
+              abstract={prose ? prose.abstract : paper.abstract}
+              changed={margin.includes("abstract")}
+              badge={<SourceBadge source={paper.fieldSources?.abstract} provider={paper.fieldProviders?.abstract} detail={badgeDetail(paper, "摘要")} />}
+              onEdit={() => openDialog("edit-paper", paper.id)}
+            />
             <div className="ef-notes-heading">
               <h2 className="ef-section-label" id="notes-heading" tabIndex={-1}>
                 <span>阅读笔记</span>

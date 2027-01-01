@@ -502,6 +502,57 @@ async function sidebar(page, capture) {
   await expectWidth(before + 40, "重开并展开后");
 }
 
+const TRANSLATION = "LLaVA 把 CLIP 视觉编码器与 Vicuna 语言模型连接起来。它用 GPT-4 生成的多模态指令数据训练，让模型能在开放式对话中遵循视觉指令。";
+
+/** 翻译摘要：打字时下面不动、可以直接显示，译文重载后还在。 */
+async function translateAbstract(page) {
+  await page.addInitScript(() => {
+    const provider = { id: "t", presetId: "custom", label: "测试", baseUrl: "https://llm.test/v1", model: "m", enabled: true, requiresKey: true, apiKey: "k" };
+    localStorage.setItem("paper-field.llm", JSON.stringify({ version: 2, providers: [provider] }));
+  });
+  let calls = 0;
+  let release = () => {};
+  await page.route("https://llm.test/**", async (route) => {
+    calls += 1;
+    await new Promise((resolve) => (release = resolve));
+    const message = { content: JSON.stringify({ translation: TRANSLATION }) };
+    await route.fulfill({ json: { choices: [{ finish_reason: "stop", message }] }, headers: { "access-control-allow-origin": "*" } }).catch(() => {});
+  });
+  const waitForCall = async (count) => {
+    for (let i = 0; calls < count; i += 1) {
+      if (i > 100) throw new Error("翻译请求没有发出");
+      await page.waitForTimeout(50);
+    }
+  };
+  await openWorkstation(page);
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
+  await page.getByRole("heading", { name: LLAVA_TITLE, level: 1 }).waitFor();
+  const abstract = page.locator("#abstract");
+  await abstract.getByRole("button", { name: "翻译摘要" }).click();
+  await waitForCall(1);
+  await abstract.getByRole("button", { name: "取消" }).click();
+  await abstract.getByRole("button", { name: "翻译摘要" }).click();
+  await waitForCall(2);
+  release();
+  await abstract.locator(".ef-tw.is-typing").waitFor();
+  // 高度先长到全文，之后不再变。
+  await page.waitForTimeout(400);
+  const height = () => abstract.evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  await page.waitForTimeout(600);
+  const shown = await abstract.locator(".ef-tw p > span").first().textContent();
+  if (!shown || shown.length >= TRANSLATION.length) throw new Error(`打字没有逐步进行：${shown}`);
+  if ((await height()) !== before) throw new Error("打字时版面在动");
+  await abstract.getByRole("button", { name: "直接显示" }).click();
+  await abstract.getByText(TRANSLATION).waitFor();
+  if ((await height()) !== before) throw new Error("打完时版面跳了一下");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
+  await abstract.getByText(TRANSLATION).waitFor();
+  await abstract.getByRole("button", { name: "收起译文" }).click();
+  await abstract.getByText(TRANSLATION).waitFor({ state: "detached" });
+}
+
 export const journeys = [
   {
     name: "reading-shell",
@@ -586,5 +637,12 @@ export const journeys = [
     proves: "打断入场或退场后没有残影、停在半路的动画或缩小的页面，编辑中的笔记滚到顶部",
     sources: ["src/lib/motion.ts", "src/components/motion.tsx", "src/components/ui.tsx"],
     run: interruptedMotion,
+  },
+  {
+    name: "translate-abstract",
+    entry: "阅读 → 翻译摘要 → 取消 → 再翻译 → 直接显示 → 重载",
+    proves: "译文逐字打出且版面不动，能取消和跳过，重载后还在",
+    sources: ["src/components/AbstractSection.tsx", "src/components/Typewriter.tsx", "src/lib/translate.ts"],
+    run: translateAbstract,
   },
 ];
