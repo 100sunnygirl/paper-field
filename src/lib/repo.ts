@@ -816,8 +816,25 @@ async function captureUndo(capture: () => Promise<DeleteUndoEntry>): Promise<Del
   }
 }
 
+const DAY_MS = 86_400_000;
+/** 到期之后再留几天：到期是按系统时钟算的，时钟可能不对。 */
+const TRASH_GRACE_DAYS = 7;
+const TRASH_CLOCK_KEY = "trash-clock";
+
+/** 清理到期内容的记录：上次打开文库的时间，以及各条是什么时候第一次发现到期的。 */
+interface TrashClock {
+  seenAt: number;
+  expired: Record<string, number>;
+}
+
+function trashExpired(deletedAt: string, now: number): boolean {
+  return now - new Date(deletedAt).getTime() >= TRASH_DAYS * DAY_MS;
+}
+
+/** 还在库里的都能恢复：到期后等待清理的那几天显示剩 1 天。 */
 function trashDaysLeft(deletedAt: string): number {
-  return TRASH_DAYS - Math.floor((Date.now() - new Date(deletedAt).getTime()) / 86_400_000);
+  const left = TRASH_DAYS - Math.floor((Date.now() - new Date(deletedAt).getTime()) / DAY_MS);
+  return Math.min(TRASH_DAYS, Math.max(1, left));
 }
 
 async function selectIn(engine: SqlEngine, table: string, column: string, ids: string[]): Promise<Row[]> {
@@ -995,15 +1012,45 @@ async function purgeTrash(engine: SqlEngine, keys: string[]): Promise<void> {
   }
 }
 
-/** 启动时清除满 30 天的快照；失败不影响打开文库。 */
+async function readTrashClock(engine: SqlEngine): Promise<TrashClock | null> {
+  const rows = await engine.select<{ value: string }>("SELECT value FROM app_meta WHERE key = ?", [TRASH_CLOCK_KEY]);
+  try {
+    const value = JSON.parse(rows[0]?.value ?? "null") as TrashClock | null;
+    return value && typeof value.seenAt === "number" && value.expired && typeof value.expired === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 启动时清除到期的快照；失败不影响打开文库。
+ *
+ * 清除不可恢复，而「过了 30 天」只有系统时钟说了算：时钟一次拨快就会让回收站全部到期。
+ * 所以第一次发现到期时只记下来，再过 7 天仍然到期才清；这期间时钟倒退过，或者一下跳过
+ * 30 天以上（也可能是很久没打开应用），都重新等 7 天。
+ */
 async function purgeExpiredTrash(engine: SqlEngine): Promise<void> {
   try {
+    const now = Date.now();
+    const clock = await readTrashClock(engine);
+    const steady = clock !== null && now >= clock.seenAt && now - clock.seenAt < TRASH_DAYS * DAY_MS;
     const rows = await engine.select<{ key: string; deleted_at: string | null }>(
       `SELECT key, json_extract(value, '$.deletedAt') AS deleted_at FROM app_meta
         WHERE (key LIKE '${DOMAIN_TRASH}%' OR key LIKE '${PAPER_TRASH}%') AND json_valid(value)`,
     );
-    const expired = rows.filter((row) => row.deleted_at && trashDaysLeft(row.deleted_at) <= 0).map((row) => row.key);
-    if (expired.length) await purgeTrash(engine, expired);
+    const waiting: TrashClock["expired"] = {};
+    const due: string[] = [];
+    for (const row of rows) {
+      if (!row.deleted_at || !trashExpired(row.deleted_at, now)) continue;
+      const since = steady ? (clock.expired[row.key] ?? now) : now;
+      if (now - since >= TRASH_GRACE_DAYS * DAY_MS) due.push(row.key);
+      else waiting[row.key] = since;
+    }
+    await engine.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)", [
+      TRASH_CLOCK_KEY,
+      JSON.stringify({ seenAt: now, expired: waiting } satisfies TrashClock),
+    ]);
+    if (due.length) await purgeTrash(engine, due);
   } catch (err) {
     log.warn("store", "清理过期的回收站内容失败", err);
   }
@@ -2393,7 +2440,6 @@ export const repo = {
         };
         if (!snapshot.domain || !snapshot.deletedAt) continue;
         const daysLeft = trashDaysLeft(snapshot.deletedAt);
-        if (daysLeft <= 0) continue; // 过期条目不再展示（下次启动时清除）。
         out.push({
           id: snapshot.domain.id,
           name: snapshot.domain.name,
@@ -2447,15 +2493,13 @@ export const repo = {
         WHERE key LIKE '${PAPER_TRASH}%' AND json_valid(value)
         ORDER BY deleted_at DESC`,
     );
-    return rows
-      .map((row) => ({
-        id: row.id,
-        title: row.title_zh || row.title || "未命名论文",
-        domainName: row.domain_name ?? "",
-        deletedAt: row.deleted_at,
-        daysLeft: trashDaysLeft(row.deleted_at),
-      }))
-      .filter((row) => row.daysLeft > 0);
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title_zh || row.title || "未命名论文",
+      domainName: row.domain_name ?? "",
+      deletedAt: row.deleted_at,
+      daysLeft: trashDaysLeft(row.deleted_at),
+    }));
   },
 
   /** 恢复单独删除的论文；原领域已经不在时按快照重建。返回恢复的篇数。 */
