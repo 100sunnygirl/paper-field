@@ -424,6 +424,136 @@ function firstPaperDiff(before: ProtectedPaperFingerprint, after: ProtectedPaper
   return null;
 }
 
+/** 不分已读未读都要核对的内容：每一项的键 → 内容摘要。 */
+export type Keepsakes = Map<string, string>;
+
+const TRASH_PREFIXES = ["domain-trash:", "paper-trash:"];
+/** app_meta 里由用户写下的内容；其余键是应用自己的标记，迁移可以改。 */
+const USER_META_SQL = `key IN ('domain-extra', 'note-drafts') OR ${TRASH_PREFIXES.map((p) => `key LIKE '${p}%'`).join(" OR ")}`;
+
+/** 53 位内容摘要（cyrb53）：只用来比较迁移前后是否相同，不作安全用途。 */
+function digest(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${text.length}:${4294967296 * (2097151 & h2) + (h1 >>> 0)}`;
+}
+
+/**
+ * 受保护论文之外的用户内容：全部论文（含未读）还在且标题不变、全部笔记、领域、
+ * 领域的关键问题与颜色、回收站、存在数据库里的草稿。回收站快照带着整篇解析全文，逐条读。
+ */
+export async function captureKeepsakes(engine: SqlEngine): Promise<Keepsakes> {
+  const out: Keepsakes = new Map();
+  for (const row of await engine.select<{ id: string; title: string }>("SELECT id, title FROM papers")) {
+    out.set(`paper:${row.id}`, digest(String(row.title)));
+  }
+  if (await tableExists(engine, "notes")) {
+    const rows = await engine.select<{ paper_id: string; kind: string; content: string | null }>(
+      "SELECT paper_id, kind, content FROM notes",
+    );
+    for (const row of rows) out.set(`note:${row.paper_id}:${row.kind}`, digest(String(row.content ?? "")));
+  }
+  if (await tableExists(engine, "domains")) {
+    const rows = await engine.select<{ id: string; name: string; code: string; summary: string | null }>(
+      "SELECT id, name, code, summary FROM domains",
+    );
+    for (const row of rows) out.set(`domain:${row.id}`, digest(JSON.stringify([row.name, row.code, row.summary ?? null])));
+  }
+  if (await tableExists(engine, "app_meta")) {
+    for (const { key } of await engine.select<{ key: string }>(`SELECT key FROM app_meta WHERE ${USER_META_SQL}`)) {
+      const rows = await engine.select<{ value: string }>("SELECT value FROM app_meta WHERE key = ?", [key]);
+      out.set(`meta:${key}`, digest(String(rows[0]?.value ?? "")));
+    }
+  }
+  return out;
+}
+
+function keepsakeLabel(key: string): string {
+  if (key.startsWith("paper:")) return "论文";
+  if (key.startsWith("note:")) return "笔记";
+  if (key.startsWith("domain:") || key === "meta:domain-extra") return "领域";
+  return key === "meta:note-drafts" ? "笔记草稿" : "回收站里的内容";
+}
+
+/**
+ * 迁移前写进 app_meta 的核对凭据。各版本的迁移各自提交，版本号随之前进：在全部核对完之前
+ * 退出应用，下次启动版本号已经是新的，不会再核对。有这份凭据，下次启动会接着核对。
+ */
+export interface MigrationCheckpoint {
+  format: 1;
+  /** 受保护论文的完整内容摘要（论文 id → 摘要）。 */
+  papers: Record<string, string>;
+  keepsakes: Record<string, string>;
+  violations: Record<string, number>;
+  /** 升级前那份数据库快照的文件名（桌面端）。 */
+  snapshotName: string | null;
+}
+
+const CHECKPOINT_KEY = "migration-checkpoint";
+
+export async function writeMigrationCheckpoint(
+  engine: SqlEngine,
+  before: ProtectedSnapshot,
+  keepsakes: Keepsakes,
+  violations: ReadonlyMap<string, number>,
+  snapshotName: string | null,
+): Promise<void> {
+  // 最早的库可能还没有这张表；表本身就是第 1 版结构的一部分。
+  await engine.execute("CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const checkpoint: MigrationCheckpoint = {
+    format: 1,
+    papers: Object.fromEntries([...before].map(([id, paper]) => [id, digest(JSON.stringify(paper))])),
+    keepsakes: Object.fromEntries(keepsakes),
+    violations: Object.fromEntries(violations),
+    snapshotName,
+  };
+  await engine.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)", [
+    CHECKPOINT_KEY,
+    JSON.stringify(checkpoint),
+  ]);
+}
+
+export async function readMigrationCheckpoint(engine: SqlEngine): Promise<MigrationCheckpoint | null> {
+  if (!(await tableExists(engine, "app_meta"))) return null;
+  const rows = await engine.select<{ value: string }>("SELECT value FROM app_meta WHERE key = ?", [CHECKPOINT_KEY]);
+  if (!rows[0]) return null;
+  try {
+    const value = JSON.parse(rows[0].value) as MigrationCheckpoint;
+    return value?.format === 1 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearMigrationCheckpoint(engine: SqlEngine): Promise<void> {
+  await engine.execute("DELETE FROM app_meta WHERE key = ?", [CHECKPOINT_KEY]);
+}
+
+/** 接着核对上次没核对完的迁移（见 {@link MigrationCheckpoint}）。 */
+export async function verifyCheckpoint(engine: SqlEngine, checkpoint: MigrationCheckpoint): Promise<void> {
+  await verifyMigrationOutcome(
+    engine,
+    new Map(),
+    new Map(Object.entries(checkpoint.violations)),
+    new Map(Object.entries(checkpoint.keepsakes)),
+  );
+  const ids = Object.keys(checkpoint.papers);
+  const after = await captureProtectedSnapshot(engine, new Set(ids));
+  for (const id of ids) {
+    const paper = after.get(id);
+    if (!paper || digest(JSON.stringify(paper)) !== checkpoint.papers[id]) {
+      throw new Error(`受保护论文「${paper?.title ?? id}」在迁移中发生意外变更`);
+    }
+  }
+}
+
 /**
  * 每张表现有的外键违规行数。首发到 0.2.11 建的库表上带外键声明，可能早就留有孤立行；
  * 它们不是迁移造成的，旧版本也照常打开，所以只拦截迁移后比迁移前多出来的部分。
@@ -437,15 +567,17 @@ export async function foreignKeyViolations(engine: SqlEngine): Promise<Map<strin
 }
 
 /**
- * 迁移后执行三道硬核查：
+ * 迁移后执行四道硬核查：
  * 1. `PRAGMA integrity_check` 必须为 `"ok"`；
  * 2. `PRAGMA foreign_key_check` 不得比迁移前多出违规行（见 {@link foreignKeyViolations}）；
- * 3. 迁移前锁定的全部受保护论文必须一篇不少，且核心字段、作者、笔记、阅读与复读记录 100% 零改动。
+ * 3. 迁移前锁定的全部受保护论文必须一篇不少，且核心字段、作者、笔记、阅读与复读记录 100% 零改动；
+ * 4. 其余用户内容（未读论文、领域、回收站、草稿，见 {@link captureKeepsakes}）不少也不变。
  */
 export async function verifyMigrationOutcome(
   engine: SqlEngine,
   before: ProtectedSnapshot,
   violationsBefore: ReadonlyMap<string, number>,
+  keepsakesBefore: Keepsakes = new Map(),
 ): Promise<void> {
   const icRows = await engine.select<Record<string, unknown>>("PRAGMA integrity_check");
   const ic = String(Object.values(icRows[0] ?? {})[0] ?? "");
@@ -461,8 +593,6 @@ export async function verifyMigrationOutcome(
     throw new Error(`外键一致性校验失败（新增 ${added} 处不一致）`);
   }
 
-  if (before.size === 0) return;
-
   const after = await captureProtectedSnapshot(engine, new Set(before.keys()));
   for (const [id, prev] of before) {
     const next = after.get(id);
@@ -472,6 +602,14 @@ export async function verifyMigrationOutcome(
     const diff = firstPaperDiff(prev, next);
     if (diff) {
       throw new Error(`受保护论文「${prev.title}」（${id}）在迁移中发生意外变更：${diff}`);
+    }
+  }
+
+  if (!keepsakesBefore.size) return;
+  const keepsakes = await captureKeepsakes(engine);
+  for (const [key, value] of keepsakesBefore) {
+    if (keepsakes.get(key) !== value) {
+      throw new Error(`${keepsakeLabel(key)}在迁移中${keepsakes.has(key) ? "被改动" : "丢失"}（${key}）`);
     }
   }
 }

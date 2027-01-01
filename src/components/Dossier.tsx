@@ -46,6 +46,7 @@ import {
   applyCorrections,
   clearCorrections,
   getCorrections,
+  getStaleCorrections,
   removeCorrection,
   saveCorrection,
 } from "../lib/parseCorrections";
@@ -694,6 +695,8 @@ function FulltextDoc({
     () => applyCorrections(paper.parsedMarkdown, correctionRecord),
     [paper.parsedMarkdown, correctionRecord],
   );
+  // 针对以前版本全文的更正：不再套用，但用户写的内容要看得到、复制得走。
+  const staleCorrections = useMemo(() => getStaleCorrections(paper.id, paper.parsedMarkdown), [paper.id, paper.parsedMarkdown]);
   // 编辑中的校正（小节锚点 + 草稿）。
   const [editingCorrection, setEditingCorrection] = useState<{ sectionId: string; note: string; fixed: string } | null>(null);
 
@@ -719,11 +722,11 @@ function FulltextDoc({
     });
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
-    setFlash({ tone: "ok", text: "已保存更正。重新解析后会失效。" });
+    setFlash({ tone: "ok", text: "已保存更正。重新解析后不再套用，但仍可查看。" });
   }
 
   function deleteCorrection(sectionId: string) {
-    removeCorrection(paper.id, sectionId);
+    removeCorrection(paper.id, sectionId, paper.parsedMarkdown);
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
     setFlash({ tone: "ok", text: "已删除这条更正。" });
@@ -913,7 +916,7 @@ function FulltextDoc({
             size="sm"
             variant="text"
             onClick={() => {
-              clearCorrections(paper.id);
+              clearCorrections(paper.id, paper.parsedMarkdown);
               setCorrectionRecord(null);
               setFlash({ tone: "ok", text: "已放弃全部更正。" });
             }}
@@ -921,6 +924,20 @@ function FulltextDoc({
             放弃全部更正
           </Button>
         </p>
+      ) : null}
+      {staleCorrections.length ? (
+        <details className="ef-corrections-stale">
+          <summary>旧版全文的更正 {staleCorrections.length} 处，没有套用到现在的全文</summary>
+          <ul>
+            {staleCorrections.map((item) => (
+              <li key={`${item.sectionId}:${item.fulltextChars}`}>
+                <b>{item.sectionLabel}</b>
+                {item.note ? <span>{item.note}</span> : null}
+                {item.fixed ? <pre>{item.fixed}</pre> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       {/* 校正编辑器：从下方小节菜单进入，针对一个小节记录「哪里错 + 正确内容」。 */}
       {editingCorrection ? (
@@ -1522,6 +1539,20 @@ function SectionMenu({ headings, onJump }: { headings: Array<{ id: string; numbe
 }
 
 /** 溯源徽章的点开详情（字段名 + 全局补全时间/置信度；单字段小史暂未记录）。 */
+/** 长 DOI 换行时从「/」后面断开，不把编号拦腰截断。 */
+function breakAfterSlash(text: string): ReactNode {
+  return text.split("/").map((part, index, parts) => (
+    <Fragment key={index}>
+      {part}
+      {index < parts.length - 1 ? (
+        <>
+          /<wbr />
+        </>
+      ) : null}
+    </Fragment>
+  ));
+}
+
 function badgeDetail(paper: PaperDetail, fieldLabel: string) {
   return { fieldLabel, preparedAt: paper.llmPreparedAt, confidence: paper.metaConfidence };
 }
@@ -1739,18 +1770,20 @@ function ContextPanel({
             <ul className="ef-card-progress">
               <li>
                 <span>全文解析</span>
-                <b className={parseDone ? "is-done" : parseFailed ? "is-failed" : ""}>{parseLabel}</b>
+                <b className={`is-text${parseDone ? " is-done" : parseFailed ? " is-failed" : ""}`}>{parseLabel}</b>
               </li>
               <li>
                 <span>论文信息</span>
                 <b>
-                  {metaDone} / {metaFlags.length}
+                  {metaDone}
+                  <small> / {metaFlags.length}</small>
                 </b>
               </li>
               <li>
                 <span>笔记</span>
                 <b>
-                  {notesWritten} / {NOTE_DISPLAY_ORDER.length}
+                  {notesWritten}
+                  <small> / {NOTE_DISPLAY_ORDER.length}</small>
                 </b>
               </li>
             </ul>
@@ -1961,10 +1994,10 @@ function ContextPanel({
                   <dd data-saved-change={mark("doi")}>
                     {doiUrl(doi) ? (
                       <button type="button" className="ef-id-link" aria-label={`打开 DOI：${doi}`} onClick={() => void openExternal(doiUrl(doi))}>
-                        {doi}
+                        {breakAfterSlash(doi)}
                       </button>
                     ) : (
-                      <span>{doi}</span>
+                      <span>{breakAfterSlash(doi)}</span>
                     )}
                       <button
                         type="button"
@@ -2813,7 +2846,7 @@ export function ReadingStage({
         </span>
         <span className="ef-toolbar-spacer" />
         {/* 工具条按职责分两组：视图切换（专注 / 资料）只改布局，用安静的文字按钮；
-            分隔线之后是对这篇论文的动作：「打开 PDF」是全屏唯一的 primary，编辑论文信息 /
+            右边是对这篇论文的动作：「打开 PDF」是全屏唯一的 primary，编辑论文信息 /
             移动 / 删除这类低频管理操作收进最右的「⋯」。笔记不在这里：每块笔记就地编辑。
             所有控件同高，基线对齐。 */}
         {/* 会出现又消失的两个（资料、全文并读）排在最左、挨着空白：出现时占的是空白，其余按钮不动。 */}
@@ -2981,7 +3014,6 @@ export function ReadingStage({
               {titleStillFromFile(paper.fieldSources) ? (
                 <TitlePendingBadge onEdit={() => openDialog("edit-paper", paper.id)} />
               ) : null}
-              {fileTitle ? <SourceBadge source="file" /> : null}
             </div>
             {fileTitle ? (
               <Button type="button" onClick={() => void claimFileTitle(paper.id)}>
@@ -3037,8 +3069,7 @@ export function ReadingStage({
                 }}
               >
                 {notesFull ? <Icon name="check" /> : null}
-                笔记 {notesWritten}
-                <span className="mono">/{NOTE_DISPLAY_ORDER.length}</span>
+                <b>{notesWritten}</b> / {NOTE_DISPLAY_ORDER.length}
               </button>
             </div>
             {noteLayout.order.map((kind, index) => (

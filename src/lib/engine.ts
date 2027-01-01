@@ -1,4 +1,13 @@
-import { captureProtectedSnapshot, foreignKeyViolations, verifyMigrationOutcome } from "./migrationGuard";
+import {
+  captureKeepsakes,
+  captureProtectedSnapshot,
+  clearMigrationCheckpoint,
+  foreignKeyViolations,
+  readMigrationCheckpoint,
+  verifyCheckpoint,
+  verifyMigrationOutcome,
+  writeMigrationCheckpoint,
+} from "./migrationGuard";
 import { MIGRATIONS, runMigrations, SCHEMA_VERSION, tableExists, userVersion, type MigrationDef } from "./schema";
 import { isTauri } from "./util";
 import type initSqlJsType from "sql.js";
@@ -337,19 +346,26 @@ export async function applySchema(
   // 更新版本写过的库：在任何写入之前拒绝（连 PRAGMA foreign_keys 也排在它后面）。
   if (current > Math.max(SCHEMA_VERSION, targetVersion)) throw new NewerSchemaError(current);
   await engine.execute("PRAGMA foreign_keys = ON");
-  if (current >= targetVersion) return;
-
   const hasExistingLibrary = await tableExists(engine, "papers");
-  const before = hasExistingLibrary ? await captureProtectedSnapshot(engine) : new Map();
-  const violationsBefore = hasExistingLibrary ? await foreignKeyViolations(engine) : new Map<string, number>();
-  const snapshotName = hasExistingLibrary ? await backupBeforeMigration(engine, current, targetVersion) : null;
-  const snapshotBytes = hasExistingLibrary ? lastPremigrationBackup : null;
+  // 上次升级在核对完成之前就退出了：以当时记下的凭据和快照为准，把剩下的迁移和核对做完。
+  const unfinished = hasExistingLibrary ? await readMigrationCheckpoint(engine) : null;
+  if (current >= targetVersion && !unfinished) return;
+
+  const fresh = hasExistingLibrary && !unfinished;
+  const before = fresh ? await captureProtectedSnapshot(engine) : new Map();
+  const keepsakes = fresh ? await captureKeepsakes(engine) : new Map<string, string>();
+  const violationsBefore = fresh ? await foreignKeyViolations(engine) : new Map<string, number>();
+  const snapshotName = fresh
+    ? await backupBeforeMigration(engine, current, targetVersion)
+    : (unfinished?.snapshotName ?? null);
+  const snapshotBytes = fresh ? lastPremigrationBackup : null;
 
   try {
-    await runMigrations(engine, current, migrations);
-    if (hasExistingLibrary) {
-      await verifyMigrationOutcome(engine, before, violationsBefore);
-    }
+    if (fresh) await writeMigrationCheckpoint(engine, before, keepsakes, violationsBefore, snapshotName);
+    if (current < targetVersion) await runMigrations(engine, current, migrations);
+    if (unfinished) await verifyCheckpoint(engine, unfinished);
+    else if (hasExistingLibrary) await verifyMigrationOutcome(engine, before, violationsBefore, keepsakes);
+    if (hasExistingLibrary) await clearMigrationCheckpoint(engine);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     const rolledBack = hasExistingLibrary

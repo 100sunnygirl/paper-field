@@ -5,6 +5,7 @@ import { readAllLegacyReadingSince } from "./readingSince";
 import { readAllLegacyReReads } from "./reReads";
 import { flushLocalReading, localReadingOpen, markLocalReadingOpen } from "./localReadingDb";
 import { log } from "./logger";
+import { loadDatabaseDrafts } from "./noteDrafts";
 import { hydrateCorrections, readLegacyCorrections } from "./parseCorrections";
 import { hydrateReadingSpots, readLegacyReadingSpots } from "./readingSpot";
 import { hydrateReadNext, readLegacyReadNext } from "./readNext";
@@ -648,6 +649,7 @@ async function prepareLibrary(): Promise<void> {
       WHERE status IN ('queued','running')`,
     [nowIso()],
   );
+  await rescueHiddenPapers(engine);
   await purgeExpiredTrash(engine);
 }
 
@@ -686,10 +688,153 @@ const TRASH_TABLES = {
 type TrashTable = keyof typeof TRASH_TABLES;
 
 /** 回收站快照：直接存原始行。旧快照可能缺后来新增的几张表。 */
-type TrashSnapshot = { domain: Row; papers: Row[]; authors: Row[]; deletedAt: string } & Partial<Record<TrashTable, Row[]>>;
+type TrashSnapshot = {
+  domain: Row;
+  papers: Row[];
+  authors: Row[];
+  deletedAt: string;
+  /** 删除时还没保存的笔记草稿：只在本机，不放进来就随删除一起没了。 */
+  drafts?: PaperDrafts;
+} & Partial<Record<TrashTable, Row[]>>;
 
+/** 未保存的笔记草稿，按论文分组。 */
+export type PaperDrafts = Record<string, Partial<Record<NoteKind, string>>>;
+
+/** 目标领域已经不在了（刚被删除或合并）。论文不会被移到看不见的地方。 */
+export class DomainMissingError extends Error {
+  constructor() {
+    super("这个领域已经不在了");
+    this.name = "DomainMissingError";
+  }
+}
+
+/** 放在一批写入的最前面：领域不在时整批回滚。新建的库没有外键约束，只能自己核对。 */
+function requireDomainStep(domainId: string): BatchStep {
+  return { sql: "UPDATE domains SET sort_order = sort_order WHERE id = ?", params: [domainId], expect: "one" };
+}
+
+/** 第一步是 requireDomainStep 的写入：那一步不成立时说清是领域不在了。 */
+async function batchInDomain(engine: SqlEngine, domainId: string, steps: BatchStep[]): Promise<void> {
+  try {
+    await engine.batch([requireDomainStep(domainId), ...steps]);
+  } catch (err) {
+    if (err instanceof ConflictError && err.step === 0) throw new DomainMissingError();
+    throw err;
+  }
+}
+
+/** 领域行已经找不到时用的替身：论文总得有个看得见的去处。 */
+function rescuedDomainRow(id: string): Row {
+  return { id, name: "找回的论文", code: "找回", summary: null, sort_order: 9999, created_at: nowIso() };
+}
+
+/**
+ * 早先的版本允许把论文撤销、移回到已经删除的领域：论文还在库里，但哪个列表都不显示。
+ * 打开文库时给它们补上领域（回收站里有原来的就用原来的），只增加领域行，不改论文。
+ */
+async function rescueHiddenPapers(engine: SqlEngine): Promise<void> {
+  try {
+    const rows = await engine.select<{ id: string }>(
+      "SELECT DISTINCT domain_id AS id FROM papers WHERE domain_id NOT IN (SELECT id FROM domains)",
+    );
+    if (!rows.length) return;
+    const steps: BatchStep[] = [];
+    for (const { id } of rows) {
+      const trashed = await readTrash(engine, `${DOMAIN_TRASH}${id}`).catch(() => null);
+      steps.push(insertRowStep("domains", trashed?.domain ?? rescuedDomainRow(id)));
+    }
+    await engine.batch(steps);
+    log.warn("store", `找回了 ${rows.length} 个领域里看不见的论文`);
+  } catch (err) {
+    log.warn("store", "找回看不见的论文失败", err);
+  }
+}
+
+/** 删除前要核对没有变化的内容。解析全文很大，又总是连同更新时间一起写，只比长度和时间。 */
+const GUARDED_TABLES = ["papers", ...Object.values(TRASH_TABLES)] as const;
+
+/**
+ * 这些论文当前内容的一份文本，用同一条语句在删除的事务里再算一次：不相同就说明
+ * 存进回收站之后又有改动，删除不能继续。idsSql 只含一个参数。
+ */
+async function contentSql(engine: SqlEngine, idsSql: string): Promise<{ sql: string; params: number }> {
+  const parts: string[] = [];
+  for (const table of GUARDED_TABLES) {
+    const columns = (await engine.select<{ name: string }>(`PRAGMA table_info(${table})`)).map((row) =>
+      table === "paper_parse" && row.name === "markdown" ? "length(markdown)" : `"${row.name}"`,
+    );
+    const key = table === "papers" ? "id" : "paper_id";
+    parts.push(
+      `(SELECT json_group_array(json_array(${columns.join(", ")}))
+          FROM (SELECT * FROM ${table} WHERE ${key} IN (${idsSql}) ORDER BY rowid))`,
+    );
+  }
+  return { sql: `json_array(${parts.join(", ")})`, params: parts.length };
+}
+
+const DELETE_ATTEMPTS = 5;
+
+/**
+ * 存进回收站和删除在同一个事务里，并且核对两者之间内容没有变化：导入、解析、保存笔记
+ * 都可能在读快照之后才写完。有变化就重读再来，不会删掉没存下来的内容。
+ */
+async function deleteGuarded<T>(
+  engine: SqlEngine,
+  ids: { sql: string; param: string },
+  read: () => Promise<{ steps: BatchStep[]; result: T }>,
+): Promise<T> {
+  const content = await contentSql(engine, ids.sql);
+  const params = Array.from({ length: content.params }, () => ids.param);
+  for (let attempt = 1; ; attempt += 1) {
+    const before = (await engine.select<{ content: string }>(`SELECT ${content.sql} AS content`, params))[0]!.content;
+    const { steps, result } = await read();
+    try {
+      await engine.batch([
+        {
+          sql: `INSERT OR REPLACE INTO app_meta (key, value) SELECT 'delete-guard', '1' WHERE ${content.sql} = ?`,
+          params: [...params, before],
+          expect: "one",
+        },
+        { sql: "DELETE FROM app_meta WHERE key = 'delete-guard'" },
+        ...steps,
+      ]);
+      return result;
+    } catch (err) {
+      if (!(err instanceof ConflictError) || err.step !== 0) throw err;
+      if (attempt >= DELETE_ATTEMPTS) throw new Error("论文内容还在更新，请稍后再删");
+    }
+  }
+}
+
+/** 撤销快照只是多一条退路：读不出来时删除照常（回收站里仍有一份）。 */
+async function captureUndo(capture: () => Promise<DeleteUndoEntry>): Promise<DeleteUndoEntry | null> {
+  try {
+    return await capture();
+  } catch (err) {
+    log.error("store", "删除撤销快照失败（删除继续，本次不可撤销）", err);
+    return null;
+  }
+}
+
+const DAY_MS = 86_400_000;
+/** 到期之后再留几天：到期是按系统时钟算的，时钟可能不对。 */
+const TRASH_GRACE_DAYS = 7;
+const TRASH_CLOCK_KEY = "trash-clock";
+
+/** 清理到期内容的记录：上次打开文库的时间，以及各条是什么时候第一次发现到期的。 */
+interface TrashClock {
+  seenAt: number;
+  expired: Record<string, number>;
+}
+
+function trashExpired(deletedAt: string, now: number): boolean {
+  return now - new Date(deletedAt).getTime() >= TRASH_DAYS * DAY_MS;
+}
+
+/** 还在库里的都能恢复：到期后等待清理的那几天显示剩 1 天。 */
 function trashDaysLeft(deletedAt: string): number {
-  return TRASH_DAYS - Math.floor((Date.now() - new Date(deletedAt).getTime()) / 86_400_000);
+  const left = TRASH_DAYS - Math.floor((Date.now() - new Date(deletedAt).getTime()) / DAY_MS);
+  return Math.min(TRASH_DAYS, Math.max(1, left));
 }
 
 async function selectIn(engine: SqlEngine, table: string, column: string, ids: string[]): Promise<Row[]> {
@@ -733,6 +878,7 @@ function mergeTrash(snapshot: TrashSnapshot, prior: TrashSnapshot): TrashSnapsho
     ...snapshot,
     papers: [...snapshot.papers, ...rest.papers],
     authors: [...snapshot.authors, ...rest.authors],
+    drafts: { ...prior.drafts, ...snapshot.drafts },
   };
   for (const key of Object.keys(TRASH_TABLES) as TrashTable[]) next[key] = [...(snapshot[key] ?? []), ...(rest[key] ?? [])];
   return next;
@@ -744,7 +890,7 @@ async function readTrash(engine: SqlEngine, key: string): Promise<TrashSnapshot 
 }
 
 /** 每篇一份快照，附上所属领域的行：领域之后被删掉也能恢复。 */
-async function paperTrashSteps(engine: SqlEngine, ids: string[]): Promise<BatchStep[]> {
+async function paperTrashSteps(engine: SqlEngine, ids: string[], drafts: PaperDrafts = {}): Promise<BatchStep[]> {
   const papers = await selectIn(engine, "papers", "id", [...new Set(ids)]);
   const all = await collectTrashRows(engine, papers);
   const domains = new Map(
@@ -767,9 +913,9 @@ async function paperTrashSteps(engine: SqlEngine, ids: string[]): Promise<BatchS
   const steps: BatchStep[] = [];
   for (const paper of papers) {
     const id = String(paper.id);
-    const domain = domains.get(String(paper.domain_id));
-    if (!domain) continue;
+    const domain = domains.get(String(paper.domain_id)) ?? rescuedDomainRow(String(paper.domain_id));
     const snapshot: TrashSnapshot = { domain, papers: [paper], authors: [], deletedAt };
+    if (drafts[id]) snapshot.drafts = { [id]: drafts[id] };
     for (const [key, groups] of byPaper) snapshot[key] = groups.get(id) ?? [];
     snapshot.authors = snapshot.links!.flatMap((link) => {
       const author = authors.get(String(link.author_id));
@@ -781,6 +927,29 @@ async function paperTrashSteps(engine: SqlEngine, ids: string[]): Promise<BatchS
     });
   }
   return steps;
+}
+
+/** 整域快照；领域不存在时返回 null。从回收站找回单篇时会顺带重建领域：再删一次不能盖掉之前那份快照里的其他论文。 */
+async function domainTrashStep(
+  engine: SqlEngine,
+  id: string,
+  drafts: PaperDrafts = {},
+): Promise<{ step: BatchStep; paperCount: number } | null> {
+  const domain = (await engine.select<Row>("SELECT * FROM domains WHERE id = ?", [id]))[0];
+  if (!domain) return null;
+  const papers = await engine.select<Row>("SELECT * FROM papers WHERE domain_id = ?", [id]);
+  const snapshot: TrashSnapshot = { domain: { ...domain }, ...(await collectTrashRows(engine, papers)), deletedAt: nowIso() };
+  const kept = papers.map((paper) => String(paper.id)).filter((paperId) => drafts[paperId]);
+  if (kept.length) snapshot.drafts = Object.fromEntries(kept.map((paperId) => [paperId, drafts[paperId]!]));
+  const key = `${DOMAIN_TRASH}${id}`;
+  const prior = await readTrash(engine, key);
+  return {
+    step: {
+      sql: "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
+      params: [key, JSON.stringify(prior ? mergeTrash(snapshot, prior) : snapshot)],
+    },
+    paperCount: papers.length,
+  };
 }
 
 /** 按「SELECT * 行对象的键」生成列清单，与当前库的实际列一致，不手工维护。 */
@@ -797,7 +966,11 @@ function trashRestoreSteps(snapshot: TrashSnapshot): BatchStep[] {
   return [
     insertRowStep("domains", snapshot.domain),
     ...snapshot.authors.map((row) => insertRowStep("authors", row)),
-    ...snapshot.papers.map((row) => insertRowStep("papers", row)),
+    ...snapshot.papers.flatMap((row) => [
+      insertRowStep("papers", row),
+      // 回收站那份随后就删：论文没有真的回到库里时整批回滚。
+      { sql: "UPDATE papers SET id = id WHERE id = ?", params: [row.id], expect: "one" as const },
+    ]),
     ...(Object.keys(TRASH_TABLES) as TrashTable[]).flatMap((key) =>
       (snapshot[key] ?? []).map((row) => insertRowStep(TRASH_TABLES[key], row)),
     ),
@@ -839,15 +1012,45 @@ async function purgeTrash(engine: SqlEngine, keys: string[]): Promise<void> {
   }
 }
 
-/** 启动时清除满 30 天的快照；失败不影响打开文库。 */
+async function readTrashClock(engine: SqlEngine): Promise<TrashClock | null> {
+  const rows = await engine.select<{ value: string }>("SELECT value FROM app_meta WHERE key = ?", [TRASH_CLOCK_KEY]);
+  try {
+    const value = JSON.parse(rows[0]?.value ?? "null") as TrashClock | null;
+    return value && typeof value.seenAt === "number" && value.expired && typeof value.expired === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 启动时清除到期的快照；失败不影响打开文库。
+ *
+ * 清除不可恢复，而「过了 30 天」只有系统时钟说了算：时钟一次拨快就会让回收站全部到期。
+ * 所以第一次发现到期时只记下来，再过 7 天仍然到期才清；这期间时钟倒退过，或者一下跳过
+ * 30 天以上（也可能是很久没打开应用），都重新等 7 天。
+ */
 async function purgeExpiredTrash(engine: SqlEngine): Promise<void> {
   try {
+    const now = Date.now();
+    const clock = await readTrashClock(engine);
+    const steady = clock !== null && now >= clock.seenAt && now - clock.seenAt < TRASH_DAYS * DAY_MS;
     const rows = await engine.select<{ key: string; deleted_at: string | null }>(
       `SELECT key, json_extract(value, '$.deletedAt') AS deleted_at FROM app_meta
         WHERE (key LIKE '${DOMAIN_TRASH}%' OR key LIKE '${PAPER_TRASH}%') AND json_valid(value)`,
     );
-    const expired = rows.filter((row) => row.deleted_at && trashDaysLeft(row.deleted_at) <= 0).map((row) => row.key);
-    if (expired.length) await purgeTrash(engine, expired);
+    const waiting: TrashClock["expired"] = {};
+    const due: string[] = [];
+    for (const row of rows) {
+      if (!row.deleted_at || !trashExpired(row.deleted_at, now)) continue;
+      const since = steady ? (clock.expired[row.key] ?? now) : now;
+      if (now - since >= TRASH_GRACE_DAYS * DAY_MS) due.push(row.key);
+      else waiting[row.key] = since;
+    }
+    await engine.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)", [
+      TRASH_CLOCK_KEY,
+      JSON.stringify({ seenAt: now, expired: waiting } satisfies TrashClock),
+    ]);
+    if (due.length) await purgeTrash(engine, due);
   } catch (err) {
     log.warn("store", "清理过期的回收站内容失败", err);
   }
@@ -984,14 +1187,28 @@ export const repo = {
     );
   },
 
-  async deleteDomain(id: string): Promise<void> {
-    // 整域删除原子性由 pf_domain_cascade → pf_paper_cascade 触发器在单语句内完成
-    // （论文/笔记/解析/作业/作者关联一次清完、孤儿作者扫除），中途失败整条语句
-    // 自动回滚，不留下「领域还在但论文没了」或「删了一半」的状态。
-    // 不再用 BEGIN IMMEDIATE…COMMIT：plugin-sql 的 sqlx 连接池下各语句会落在不同
-    // 连接上，事务错位曾把池连接留在持锁的未提交状态（详见 schema.ts 触发器注释）。
+  /**
+   * 删除领域与其中的论文，连同存进回收站、读撤销快照在一起核对：期间刚导入的论文、
+   * 刚保存的笔记不会没存下来就被删掉（见 deleteGuarded）。空领域不进回收站。
+   *
+   * 级联清理由 pf_domain_cascade → pf_paper_cascade 触发器在同一条 DELETE 里完成。
+   */
+  async deleteDomain(
+    id: string,
+    options: { label?: string; drafts?: PaperDrafts } = {},
+  ): Promise<{ papers: number; undo: DeleteUndoEntry | null }> {
     const engine = await getEngine();
-    await engine.execute("DELETE FROM domains WHERE id = ?", [id]);
+    return deleteGuarded(engine, { sql: "SELECT id FROM papers WHERE domain_id = ?", param: id }, async () => {
+      const trash = await domainTrashStep(engine, id, options.drafts);
+      const undo = trash ? await captureUndo(() => captureDomainDelete(id, options.label ?? "")) : null;
+      return {
+        steps: [
+          ...(trash?.paperCount ? [trash.step] : []),
+          { sql: "DELETE FROM domains WHERE id = ?", params: [id] },
+        ],
+        result: { papers: trash?.paperCount ?? 0, undo },
+      };
+    });
   },
 
   async listPapers(domainId: string, search = ""): Promise<PaperListItem[]> {
@@ -1472,7 +1689,7 @@ export const repo = {
       updatedAt: at,
     };
     // 论文与五块空笔记一起提交：不会留下没有笔记行的论文。
-    await engine.batch([
+    await batchInDomain(engine, paper.domainId, [
       {
         sql: `INSERT INTO papers (
         id, domain_id, title, title_zh, abstract, year, venue, doi, arxiv_id, pdf_url, pdf_path,
@@ -1546,8 +1763,10 @@ export const repo = {
     }
     sets.push("updated_at = ?");
     params.push(nowIso(), id);
+    const step: BatchStep = { sql: `UPDATE papers SET ${sets.join(", ")} WHERE id = ?`, params, expect: "one" };
     try {
-      await engine.batch([{ sql: `UPDATE papers SET ${sets.join(", ")} WHERE id = ?`, params, expect: "one" }]);
+      if (patch.domainId !== undefined) await batchInDomain(engine, patch.domainId, [step]);
+      else await engine.batch([step]);
     } catch (err) {
       if (err instanceof ConflictError) throw new Error("论文不存在");
       throw err;
@@ -1590,18 +1809,8 @@ export const repo = {
     );
   },
 
-  async deletePaper(id: string): Promise<void> {
-    await this.deletePapers([id]);
-  },
-
-  // ---- 删除的限时撤销：应用层快照入口（快照/恢复的实现见 lib/deleteUndo.ts） ----
-
-  async snapshotPapersForUndo(paperIds: string[], label: string): Promise<DeleteUndoEntry> {
-    return capturePaperDelete(paperIds, label);
-  },
-
-  async snapshotDomainForUndo(domainId: string, label: string): Promise<DeleteUndoEntry> {
-    return captureDomainDelete(domainId, label);
+  async deletePaper(id: string, options?: { drafts?: PaperDrafts }): Promise<DeleteUndoEntry | null> {
+    return this.deletePapers([id], options);
   },
 
   async restoreDeleted(entry: DeleteUndoEntry): Promise<void> {
@@ -1644,20 +1853,24 @@ export const repo = {
     ]);
   },
 
-  async deletePapers(ids: string[]): Promise<void> {
-    // 先把每篇连同笔记、解析等存进回收站（30 天），再删除；级联清理由 pf_paper_cascade 触发器完成。
-    // 按 500 个分块：一条 IN (…) 的绑定参数
-    // 不能超过 SQLite 的变量上限，整库勾选删除时单语句会炸。
-    // 各块在同一个事务里：中途失败时一篇都不删，「数据未改动」的提示才成立。
-    if (!ids.length) return;
+  /**
+   * 先把每篇连同笔记、解析和未保存的草稿存进回收站（30 天），再删除，同一个事务
+   * （见 deleteGuarded）；级联清理由 pf_paper_cascade 触发器完成。返回撤销用的快照。
+   */
+  async deletePapers(ids: string[], options: { drafts?: PaperDrafts } = {}): Promise<DeleteUndoEntry | null> {
+    if (!ids.length) return null;
     const engine = await getEngine();
-    const steps: BatchStep[] = await paperTrashSteps(engine, ids);
-    for (let i = 0; i < ids.length; i += 500) {
-      const chunk = ids.slice(i, i + 500);
-      const placeholders = chunk.map(() => "?").join(", ");
-      steps.push({ sql: `DELETE FROM papers WHERE id IN (${placeholders})`, params: chunk });
-    }
-    await engine.batch(steps);
+    const unique = [...new Set(ids)];
+    return deleteGuarded(engine, { sql: "SELECT value FROM json_each(?)", param: JSON.stringify(unique) }, async () => {
+      const steps = await paperTrashSteps(engine, unique, options.drafts);
+      const undo = await captureUndo(() => capturePaperDelete(unique, ""));
+      // 按 500 个分块：一条 IN (…) 的绑定参数不能超过 SQLite 的变量上限。
+      for (let i = 0; i < unique.length; i += 500) {
+        const chunk = unique.slice(i, i + 500);
+        steps.push({ sql: `DELETE FROM papers WHERE id IN (${chunk.map(() => "?").join(", ")})`, params: chunk });
+      }
+      return { steps, result: undo };
+    });
   },
 
   /** 批量移动：把多篇论文改到同一领域（同一事务；IN 列表按 500 分块）。 */
@@ -1674,7 +1887,7 @@ export const repo = {
         params: [domainId, at, ...chunk],
       });
     }
-    await engine.batch(steps);
+    await batchInDomain(engine, domainId, steps);
   },
 
   /** 这批论文现有哪些标签、各覆盖几篇（批量标签对话框的移除候选）。 */
@@ -1807,9 +2020,10 @@ export const repo = {
     }
     steps.push(
       markUserEdited
-        ? { sql: "UPDATE papers SET user_notes_touched = 1, updated_at = ? WHERE id = ?", params: [at, paperId] }
-        : { sql: "UPDATE papers SET updated_at = ? WHERE id = ?", params: [at, paperId] },
+        ? { sql: "UPDATE papers SET user_notes_touched = 1, updated_at = ? WHERE id = ?", params: [at, paperId], expect: "one" }
+        : { sql: "UPDATE papers SET updated_at = ? WHERE id = ?", params: [at, paperId], expect: "one" },
     );
+    // 论文刚被删掉时不能报告「已保存」：整批回滚，输入留在草稿里。
     await engine.batch(steps);
   },
 
@@ -2174,6 +2388,11 @@ export const repo = {
     };
   },
 
+  /** 本机的草稿并上写不下时存进数据库的那些。 */
+  async withDatabaseDrafts(local: PaperDrafts): Promise<PaperDrafts> {
+    return loadDatabaseDrafts(local);
+  },
+
   // ---- 领域回收站（app_meta 快照方案，不动 schema 版本）----
   //
   // pf_domain_cascade 触发器在 DELETE 单语句内删光论文/笔记，无法在 SQL 层拦截；
@@ -2184,19 +2403,25 @@ export const repo = {
   // 解析全文随论文行一起恢复。
   async trashDomain(id: string): Promise<{ snapshotId: string; paperCount: number } | null> {
     const engine = await getEngine();
-    const domains = await engine.select<DomainRow>("SELECT * FROM domains WHERE id = ?", [id]);
-    const domain = domains[0];
-    if (!domain) return null;
-    const papers = await engine.select<Record<string, unknown>>("SELECT * FROM papers WHERE domain_id = ?", [id]);
-    const snapshot: TrashSnapshot = { domain: { ...domain }, ...(await collectTrashRows(engine, papers)), deletedAt: nowIso() };
-    const snapshotId = `${DOMAIN_TRASH}${id}`;
-    // 从回收站找回单篇时会顺带重建已删除的领域：再删一次不能盖掉之前那份快照里的其他论文。
-    const prior = await readTrash(engine, snapshotId);
-    await engine.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)", [
-      snapshotId,
-      JSON.stringify(prior ? mergeTrash(snapshot, prior) : snapshot),
-    ]);
-    return { snapshotId, paperCount: papers.length };
+    const trash = await domainTrashStep(engine, id);
+    if (!trash) return null;
+    await engine.batch([trash.step]);
+    return { snapshotId: `${DOMAIN_TRASH}${id}`, paperCount: trash.paperCount };
+  },
+
+  /** 回收站快照里带着的未保存草稿：恢复之前先取出来，恢复之后放回编辑框。 */
+  async trashedDrafts(target: { domainId: string } | { paperIds: string[] }): Promise<PaperDrafts> {
+    const engine = await getEngine();
+    const keys = "domainId" in target ? [`${DOMAIN_TRASH}${target.domainId}`] : target.paperIds.map((id) => `${PAPER_TRASH}${id}`);
+    const out: PaperDrafts = {};
+    for (const key of keys) {
+      const rows = await engine.select<{ drafts: string | null }>(
+        "SELECT json_extract(value, '$.drafts') AS drafts FROM app_meta WHERE key = ? AND json_valid(value)",
+        [key],
+      );
+      if (rows[0]?.drafts) Object.assign(out, JSON.parse(rows[0].drafts) as PaperDrafts);
+    }
+    return out;
   },
 
   /** 回收站里的领域（30 天内）；附带可恢复的论文数与剩余天数。 */
@@ -2215,7 +2440,6 @@ export const repo = {
         };
         if (!snapshot.domain || !snapshot.deletedAt) continue;
         const daysLeft = trashDaysLeft(snapshot.deletedAt);
-        if (daysLeft <= 0) continue; // 过期条目不再展示（下次启动时清除）。
         out.push({
           id: snapshot.domain.id,
           name: snapshot.domain.name,
@@ -2269,15 +2493,13 @@ export const repo = {
         WHERE key LIKE '${PAPER_TRASH}%' AND json_valid(value)
         ORDER BY deleted_at DESC`,
     );
-    return rows
-      .map((row) => ({
-        id: row.id,
-        title: row.title_zh || row.title || "未命名论文",
-        domainName: row.domain_name ?? "",
-        deletedAt: row.deleted_at,
-        daysLeft: trashDaysLeft(row.deleted_at),
-      }))
-      .filter((row) => row.daysLeft > 0);
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title_zh || row.title || "未命名论文",
+      domainName: row.domain_name ?? "",
+      deletedAt: row.deleted_at,
+      daysLeft: trashDaysLeft(row.deleted_at),
+    }));
   },
 
   /** 恢复单独删除的论文；原领域已经不在时按快照重建。返回恢复的篇数。 */
@@ -2340,7 +2562,7 @@ export const repo = {
     const domain = (await engine.select<Row>("SELECT * FROM domains WHERE id = ?", [fromDomainId]))[0];
     if (!domain) throw new Error("来源领域已不存在");
     const paperIds = await this.paperIdsInDomain(fromDomainId);
-    await engine.batch([
+    await batchInDomain(engine, intoDomainId, [
       {
         sql: "UPDATE papers SET domain_id = ?, updated_at = ? WHERE domain_id = ? AND EXISTS (SELECT 1 FROM domains WHERE id = ?)",
         params: [intoDomainId, nowIso(), fromDomainId, intoDomainId],

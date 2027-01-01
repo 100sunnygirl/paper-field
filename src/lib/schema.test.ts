@@ -309,6 +309,79 @@ describe("迁移防线：受保护论文指纹核对与自动回退", () => {
     expect([...after.entries()]).toEqual([...before.entries()]);
   });
 
+  const tamper = (sql: string): { migrations: MigrationDef[]; targetVersion: number } => ({
+    migrations: [...MIGRATIONS, { version: SCHEMA_VERSION + 1, up: async () => [{ sql }] }],
+    targetVersion: SCHEMA_VERSION + 1,
+  });
+
+  /** 受保护论文之外的内容：未读论文、回收站、领域的关键问题。 */
+  async function seedKeepsakes(engine: SqlEngine): Promise<void> {
+    await engine.execute(
+      `INSERT INTO papers (id, domain_id, title, created_at, updated_at) VALUES ('p-unread', 'dom-1', 'Unread', 't', 't')`,
+    );
+    await engine.execute(
+      `INSERT INTO app_meta (key, value) VALUES ('paper-trash:p-x', '{"papers":[]}'), ('domain-extra', '{"dom-1":{"keyQuestion":"为什么"}}')`,
+    );
+  }
+
+  it.each([
+    ["回收站里的内容", "DELETE FROM app_meta WHERE key LIKE 'paper-trash:%'"],
+    ["领域", "UPDATE app_meta SET value = '{}' WHERE key = 'domain-extra'"],
+    ["领域", "UPDATE domains SET name = '改了'"],
+    ["论文", "DELETE FROM papers WHERE id = 'p-unread'"],
+  ])("受保护论文之外的%s也核对：被迁移改掉就回退（%s）", async (label, sql) => {
+    const engine = new SqlJsEngine(await rawDb(), { persist: false });
+    await applySchema(engine);
+    await seedProtectedAssets(engine);
+    await seedKeepsakes(engine);
+    const err = await applySchema(engine, tamper(sql)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MigrationGuardError);
+    expect((err as MigrationGuardError).rolledBack).toBe(true);
+    if (!sql.includes("UPDATE domains")) expect((err as Error).message).toContain(label);
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION);
+  });
+
+  /** 迁移提交之后、核对之前退出应用：核对要读的那一步再也没有返回。 */
+  async function quitBeforeVerify(engine: SqlJsEngine, sql: string): Promise<void> {
+    const real = engine.select.bind(engine);
+    engine.select = (async (query: string, params?: unknown[]) => {
+      if (query === "PRAGMA integrity_check") throw new Error("quit");
+      return real(query, params);
+    }) as typeof engine.select;
+    engine.restoreSnapshot = async () => {
+      throw new Error("quit");
+    };
+    await applySchema(engine, tamper(sql)).catch(() => undefined);
+    engine.select = real as typeof engine.select;
+    expect(await userVersion(engine)).toBe(SCHEMA_VERSION + 1);
+  }
+  const marker = (engine: SqlEngine) => engine.select("SELECT 1 FROM app_meta WHERE key = 'migration-checkpoint'");
+
+  it("核对之前退出：下次启动接着核对，没问题就照常打开", async () => {
+    const engine = new SqlJsEngine(await rawDb(), { persist: false });
+    await applySchema(engine);
+    await seedProtectedAssets(engine);
+    await seedKeepsakes(engine);
+    await quitBeforeVerify(engine, "CREATE TABLE extra (id TEXT)");
+    expect(await marker(engine)).toHaveLength(1);
+    await applySchema(engine, tamper("SELECT 1"));
+    expect(await marker(engine)).toHaveLength(0);
+  });
+
+  it.each(["UPDATE notes SET content = '' WHERE id = 'n-sum'", "DELETE FROM app_meta WHERE key LIKE 'paper-trash:%'"])(
+    "核对之前退出：下次启动仍能发现迁移弄丢的内容（%s）",
+    async (sql) => {
+      const engine = new SqlJsEngine(await rawDb(), { persist: false });
+      await applySchema(engine);
+      await seedProtectedAssets(engine);
+      await seedKeepsakes(engine);
+      await quitBeforeVerify(engine, sql);
+      await expect(applySchema(engine, tamper("SELECT 1"))).rejects.toBeInstanceOf(MigrationGuardError);
+      // 没能换回备份时不放行：再启动一次仍然拦住。
+      await expect(applySchema(engine, tamper("SELECT 1"))).rejects.toBeInstanceOf(MigrationGuardError);
+    },
+  );
+
   it("桌面端路径：迁移前传入版本跨度生成快照，校验失败时调用 rollback_premigrate_database 自动回滚", async () => {
     const db = await rawDb();
     const engine = new SqlJsEngine(db, { persist: false });

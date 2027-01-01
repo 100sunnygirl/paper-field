@@ -86,14 +86,17 @@ import { domainSpotOf, saveDomainSpot } from "./lib/domainSpot";
 import { hasStructuredQuery, parseSearchQuery } from "./lib/searchQuery";
 import { deferPaper, deferredPaperIds, undeferPaper } from "./lib/deferredPapers";
 import { intakeBoard } from "./lib/intake";
-import { repo, type MergeUndo, type TrashedPaper } from "./lib/repo";
+import { loadDrafts, persistDrafts, setDraftStorageHandler } from "./lib/noteDrafts";
+import { DomainMissingError, repo, type MergeUndo, type TrashedPaper } from "./lib/repo";
 import { cancelChat, completeChat, hasUsableProvider, loadSettings, readLlmSettings, saveSettings, type LlmSaveInput } from "./lib/settings";
 import { loadAutoBackfill } from "./lib/aiPrefs";
+import { startAutoBackup } from "./lib/autoBackup";
 import { log } from "./lib/logger";
 import {
   clearDeleteUndo,
   DELETE_UNDO_TOAST_MS,
   saveDeleteUndo,
+  sweepDeleteUndo,
   takeDeleteUndo,
   type DeleteUndoEntry,
 } from "./lib/deleteUndo";
@@ -671,7 +674,8 @@ export type ImportMode = "library" | "parse" | "parse-meta";
 const prepareInflight = new Set<string>();
 const refreshInflight = new Set<string>();
 const draftInflight = new Set<string>();
-const noteWriteInflight = new Set<string>();
+/** 同一块笔记的保存排成一队：前一次还没写完时，后来的内容接着写，不丢掉。 */
+const noteWriteTail = new Map<string, Promise<void>>();
 
 function noteWriteKey(paperId: string, kind: NoteKind): string {
   return `${paperId}::${kind}`;
@@ -685,42 +689,31 @@ let refreshSeq = 0;
 /** 用户每次改选（点选论文、切领域、删除选中）加一；在途的 refresh 看到它变了就不改选中。 */
 let selectionEpoch = 0;
 
-const DRAFTS_KEY = "paper-field.note-drafts";
-
 /** 移动论文「撤销移回」通知的停留窗口（与删除撤销同一节奏）。 */
 const MOVE_UNDO_TOAST_MS = 10_000;
 
-/** 草稿同步存一份到 localStorage：窗口意外重载也能找回。读写失败（隐私模式等）静默忽略。 */
-function loadDrafts(): Record<string, Partial<Record<NoteKind, string>>> {
-  try {
-    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(DRAFTS_KEY);
-    const value = raw ? (JSON.parse(raw) as unknown) : null;
-    return value && typeof value === "object" ? (value as Record<string, Partial<Record<NoteKind, string>>>) : {};
-  } catch {
-    return {};
-  }
-}
+const DRAFT_STORAGE_TOAST = "note-drafts-storage";
 
-function persistDrafts(drafts: Record<string, Partial<Record<NoteKind, string>>>): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    if (Object.keys(drafts).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
-    else localStorage.removeItem(DRAFTS_KEY);
-  } catch {
-    // 存不下也不影响编辑：草稿仍在内存里。
+setDraftStorageHandler((where) => {
+  if (where !== "failed") {
+    dismissError(DRAFT_STORAGE_TOAST);
+    return;
   }
-}
+  useField.getState().setFlash({
+    tone: "error",
+    key: DRAFT_STORAGE_TOAST,
+    text: "草稿没能存到本机，关掉应用就没了。请先保存笔记。",
+    action: { label: "保存全部草稿", run: () => void useField.getState().saveAllDrafts().catch(() => {}) },
+  });
+});
 
-/**
- * 删除前的撤销快照（可选调用）：repo 缺这个方法（旧测试替身）或快照失败时返回
- * null——删除照常执行，只是这条不可反悔，主流程不被拖垮。
- */
-async function snapshotForUndo(capture: () => Promise<DeleteUndoEntry> | undefined): Promise<DeleteUndoEntry | null> {
-  try {
-    return (await capture()) ?? null;
-  } catch (err) {
-    log.error("store", "删除撤销快照失败（删除继续，本次不可撤销）", err);
-    return null;
+/** 把随论文一起删掉的草稿放回编辑框；这期间又写了新的，以新的为准。 */
+function putBackDrafts(drafts: DeleteUndoEntry["drafts"] | undefined): void {
+  for (const [paperId, kinds] of Object.entries(drafts ?? {})) {
+    for (const [kind, value] of Object.entries(kinds)) {
+      if (value === undefined || useField.getState().drafts[paperId]?.[kind as NoteKind] !== undefined) continue;
+      useField.getState().setNoteDraft(paperId, kind as NoteKind, value);
+    }
   }
 }
 
@@ -1319,6 +1312,14 @@ export const useField = create<FieldState>((set, get) => ({
   init: async () => {
     try {
       await repo.init();
+      sweepDeleteUndo();
+      // 本机存不下时草稿在数据库里；读不出来不影响打开文库。
+      try {
+        const drafts = await repo.withDatabaseDrafts?.(get().drafts);
+        if (drafts) set({ drafts });
+      } catch (err) {
+        log.error("store", "读取数据库里的笔记草稿失败", err);
+      }
       const settingsLoadError: { mineru: string | null; biblio: string | null; llm: string | null; secrets: string | null } = {
         mineru: null,
         biblio: null,
@@ -1348,6 +1349,14 @@ export const useField = create<FieldState>((set, get) => ({
       // 探测不阻断 ready：浏览器预览直接返回 []，桌面端最多 20s，完成后异步更新状态条。
       void get().probeMineru();
       enqueueMineru(() => resumeMineru(mineruHost()));
+      startAutoBackup((reason) =>
+        get().setFlash({
+          tone: "error",
+          key: "auto-backup",
+          text: `${reason}。建议现在手动备份一次。`,
+          action: { label: "去备份", run: () => get().openSystemCard("backup") },
+        }),
+      );
     } catch (err) {
       // init 失败渲染整页「存储无法打开」（不走 flash），收口覆盖不到，须单独记日志。
       log.error("store", "存储初始化失败", err);
@@ -1709,23 +1718,24 @@ export const useField = create<FieldState>((set, get) => ({
       const priorDrafts = Object.fromEntries(
         paperIds.map((paperId) => [paperId, get().drafts[paperId]]).filter(([, value]) => value),
       ) as DeleteUndoEntry["drafts"];
-      // 删除前先存整域快照进回收站（30 天内可恢复，见 repo.trashDomain）。
-      let trashed: Awaited<ReturnType<typeof repo.trashDomain>> = null;
-      if (paperIds.length) trashed = await repo.trashDomain(id);
-      // 限时撤销：删除前的应用层快照（领域行 + 论文/笔记/解析/关联/作业），失败则本次不可撤销。
-      const entry = await snapshotForUndo(() => repo.snapshotDomainForUndo?.(id, domainName));
+      // 存进回收站（30 天内可恢复）、撤销快照和删除在同一个事务里，见 repo.deleteDomain。
+      const removed = await repo.deleteDomain(id, { label: domainName, drafts: priorDrafts });
+      const entry = removed?.undo ?? null;
+      const paperCount = removed?.papers ?? paperIds.length;
       let undoId: string | null = null;
-      await repo.deleteDomain(id);
       const domains = await repo.listDomains();
-      set({ selectedDomainId: domains[0]?.id ?? null, dialog: null, selectedPaperId: null, paper: null, importTargetDomainId: null });
+      const drafts = { ...get().drafts };
+      for (const paperId of Object.keys(priorDrafts)) delete drafts[paperId];
+      persistDrafts(drafts);
+      set({ drafts, selectedDomainId: domains[0]?.id ?? null, dialog: null, selectedPaperId: null, paper: null, importTargetDomainId: null });
       if (entry) {
         entry.drafts = priorDrafts;
         undoId = saveDeleteUndo(entry);
       }
       await reloadAfterWrite();
-      const kept = trashed ? "，回收站保留 30 天" : "";
+      const kept = paperCount ? "，回收站保留 30 天" : "";
       get().setFlash(
-        deletedFlash(`已删除领域「${domainName}」${paperIds.length ? `与 ${paperIds.length} 篇论文` : ""}${kept}。`, undoId),
+        deletedFlash(`已删除领域「${domainName}」${paperCount ? `与 ${paperCount} 篇论文` : ""}${kept}。`, undoId),
       );
     } catch (err) {
       get().setFlash({ tone: "error", text: `删除领域失败：${errText(err)}。` });
@@ -1776,7 +1786,9 @@ export const useField = create<FieldState>((set, get) => ({
   /** 回收站恢复：整域论文/笔记/作者/解析全文一并找回。 */
   restoreTrashedDomain: async (id) => {
     try {
+      const drafts = await repo.trashedDrafts?.({ domainId: id });
       const papers = await repo.restoreTrashedDomain(id);
+      putBackDrafts(drafts);
       retireDeleteUndo();
       await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: `已从回收站恢复领域，找回 ${papers} 篇论文。` });
@@ -1790,7 +1802,9 @@ export const useField = create<FieldState>((set, get) => ({
 
   restoreTrashedPapers: async (ids) => {
     try {
+      const drafts = await repo.trashedDrafts?.({ paperIds: ids });
       const count = await repo.restoreTrashedPapers(ids);
+      putBackDrafts(drafts);
       retireDeleteUndo();
       await reloadAfterWrite();
       get().setFlash({ tone: "ok", text: `已从回收站恢复 ${count} 篇论文。` });
@@ -2340,14 +2354,23 @@ export const useField = create<FieldState>((set, get) => ({
 
   saveNote: async (paperId, kind, content, options) => {
     const writeKey = noteWriteKey(paperId, kind);
-    if (noteWriteInflight.has(writeKey)) return;
-    noteWriteInflight.add(writeKey);
+    const earlier = noteWriteTail.get(writeKey);
+    let release = () => {};
+    const mine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    noteWriteTail.set(writeKey, mine);
+    // 只收起已经写进库的那份草稿：保存期间又输入的内容留着，等下一次保存。
+    const settleDraft = () => {
+      if (get().drafts[paperId]?.[kind] === content) get().setNoteDraft(paperId, kind, null);
+    };
     try {
+      if (earlier) await earlier;
       const row = await repo.getPaper(paperId);
       if (!row) throw new Error("论文不存在");
       if (row.notes?.[kind]) pushNoteVersion(paperId, kind, "user", row.notes[kind].content);
       if (!noteWriteNeeded(row.notes[kind].content, content)) {
-        get().setNoteDraft(paperId, kind, null);
+        settleDraft();
         if (!options?.quiet) get().setFlash({ tone: "ok", text: "笔记已保存。" });
         return;
       }
@@ -2357,7 +2380,8 @@ export const useField = create<FieldState>((set, get) => ({
       if (fresh && hold?.paperId === paperId) {
         set({ stageHold: { paperId, prose: adoptProse(hold.prose, fresh, [kind]) } });
       }
-      get().setNoteDraft(paperId, kind, null);
+      settleDraft();
+      dismissError(`note:${writeKey}`);
       await reloadAfterWrite();
       if (!options?.quiet) get().setFlash({ tone: "ok", text: "笔记已保存。" });
     } catch (err) {
@@ -2369,12 +2393,13 @@ export const useField = create<FieldState>((set, get) => ({
           tone: "error",
           key: `note:${writeKey}`,
           text: `笔记保存失败：${errText(err)}。输入还在草稿里。`,
-          action: { label: "重试", run: () => void get().saveNote(paperId, kind, content).catch(() => {}) },
+          action: { label: "重试", run: () => void get().saveNote(paperId, kind, get().drafts[paperId]?.[kind] ?? content).catch(() => {}) },
         });
       }
       throw err;
     } finally {
-      noteWriteInflight.delete(writeKey);
+      if (noteWriteTail.get(writeKey) === mine) noteWriteTail.delete(writeKey);
+      release();
     }
   },
 
@@ -2799,11 +2824,10 @@ export const useField = create<FieldState>((set, get) => ({
     try {
       await forgetPapers([id]);
       const priorDraft = get().drafts[id];
-      // 限时撤销：删除前的应用层快照（论文/笔记/解析/关联/作业）；失败则本次不可撤销。
-      const entry = await snapshotForUndo(() => repo.snapshotPapersForUndo?.([id], ""));
       const label = paperLabel(await repo.getPaper(id).catch(() => null));
       let undoId: string | null = null;
-      await repo.deletePaper(id);
+      // 返回的撤销快照多带作业历史；读不出来时为 null，本次只能从回收站恢复。
+      const entry = (await repo.deletePaper(id, priorDraft ? { drafts: { [id]: priorDraft } } : {})) ?? null;
       const drafts = { ...get().drafts };
       delete drafts[id];
       persistDrafts(drafts);
@@ -2837,11 +2861,7 @@ export const useField = create<FieldState>((set, get) => ({
       if (typeof repo.restoreDeleted !== "function") throw new Error("当前环境不支持恢复");
       await repo.restoreDeleted(entry);
       // 未保存的笔记草稿原样放回（快照捕获的是删除那一刻的草稿）。
-      for (const [paperId, kinds] of Object.entries(entry.drafts)) {
-        for (const [kind, value] of Object.entries(kinds)) {
-          get().setNoteDraft(paperId, kind as NoteKind, value ?? null);
-        }
-      }
+      putBackDrafts(entry.drafts);
       selectionEpoch += 1;
       // 在入库、接下来读、归档里删的，撤销后还在那一页。
       const stay = entry.kind === "papers" && ["intake", "next", "archive"].includes(get().mode);
@@ -2900,10 +2920,8 @@ export const useField = create<FieldState>((set, get) => ({
       const priorDrafts = Object.fromEntries(
         ids.map((id) => [id, get().drafts[id]]).filter(([, value]) => value),
       ) as DeleteUndoEntry["drafts"];
-      // 限时撤销：整批一体的应用层快照。
-      const entry = await snapshotForUndo(() => repo.snapshotPapersForUndo?.(ids, ""));
       let undoId: string | null = null;
-      await repo.deletePapers(ids);
+      const entry = (await repo.deletePapers(ids, { drafts: priorDrafts })) ?? null;
       const drafts = { ...get().drafts };
       for (const id of ids) delete drafts[id];
       persistDrafts(drafts);
@@ -3401,6 +3419,8 @@ export const useField = create<FieldState>((set, get) => ({
 
   restoreNoteVersion: async (paperId, kind, content) => {
     await get().saveNote(paperId, kind, content);
+    // 选定了某个版本就以它为准：编辑框里的草稿不再挡在上面。
+    get().setNoteDraft(paperId, kind, null);
     get().setFlash({ tone: "ok", text: `已把${NOTE_LABELS[kind].zh}恢复到所选版本。` });
   },
 
@@ -4000,14 +4020,10 @@ async function persistPaperDrafts(paperId: string): Promise<{ saved: number; fai
   const failed: NoteKind[] = [];
   let saved = 0;
   for (const kind of kinds) {
-    const writeKey = noteWriteKey(paperId, kind);
-    if (noteWriteInflight.has(writeKey)) {
-      saved += 1;
-      continue;
-    }
     try {
       await useField.getState().saveNote(paperId, kind, drafts![kind]!);
-      if (useField.getState().drafts[paperId]?.[kind] === undefined) saved += 1;
+      // 保存期间又输入了新内容时草稿还在，但这一份已经写进库了。
+      if (useField.getState().drafts[paperId]?.[kind] !== drafts![kind]) saved += 1;
       else failed.push(kind);
     } catch (err) {
       log.error("store", "保存笔记草稿：单块失败", err);
@@ -4172,9 +4188,21 @@ async function undoBatchMove(origins: Map<string, string>, movedTo: string, key:
       byOrigin.set(from, [...(byOrigin.get(from) ?? []), id]);
       restored += 1;
     }
-    for (const [from, group] of byOrigin) await repo.movePapers(group, from);
+    let stranded = 0;
+    for (const [from, group] of byOrigin) {
+      try {
+        await repo.movePapers(group, from);
+      } catch (err) {
+        if (!(err instanceof DomainMissingError)) throw err;
+        stranded += group.length;
+      }
+    }
     await refresh();
-    setFlash({ tone: "ok", text: `已把 ${restored} 篇论文移回原领域。`, key });
+    setFlash(
+      stranded
+        ? { tone: "warn", text: `已把 ${restored - stranded} 篇论文移回原领域；${stranded} 篇的原领域已经不在，留在现在的领域。`, key }
+        : { tone: "ok", text: `已把 ${restored} 篇论文移回原领域。`, key },
+    );
   } catch (err) {
     setFlash({ tone: "error", text: `撤销批量移动失败：${errText(err)}`, key });
   }

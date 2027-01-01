@@ -1,7 +1,7 @@
 // 解析结果的人工校正层：对某一小节标记「解析有误」并附校正文本。
 // 第 8 版起存在文库数据库 parse_corrections（按论文 + 小节一行，随备份走、不设篇数上限）；
 // 文库打开前退回旧的本机 localStorage。
-// 全文重新解析后小节内容会变，锚点不再匹配的校正会被清掉（保留会误导）。
+// 全文重新解析后小节内容会变，旧版的校正不再套用到正文，但仍留在库里，可以查看和复制。
 // 原始解析结果不改动：校正只在展示层生效，「查看原文」随时可对照。
 
 import { localReadingOpen, writeLocalReading } from "./localReadingDb";
@@ -65,6 +65,16 @@ function persistAll(records: PaperCorrections[]): void {
 /** 文库打开后的内存表（数据库为准），按论文分组；null 表示还在用旧的 localStorage。 */
 let dbRows: Map<string, ParseCorrection[]> | null = null;
 
+/**
+ * 表的主键是（论文, 小节），同一小节在新旧两版全文里会撞上。旧版的行改存为「小节@全文长度」，
+ * 新版保存更正时就不会顶掉它；读出来时去掉后缀。
+ */
+const ARCHIVE_MARK = "@";
+
+function archivedId(sectionId: string, chars: number): string {
+  return `${sectionId}${ARCHIVE_MARK}${chars}`;
+}
+
 function dbMode(): boolean {
   return dbRows !== null && localReadingOpen();
 }
@@ -86,7 +96,7 @@ export function hydrateCorrections(
     if (!row.paper_id || !row.section_id) continue;
     const list = map.get(row.paper_id) ?? [];
     list.push({
-      sectionId: row.section_id,
+      sectionId: row.section_id.split(ARCHIVE_MARK)[0]!,
       sectionLabel: row.section_label,
       fulltextChars: Number(row.fulltext_chars),
       note: row.note ?? "",
@@ -98,9 +108,20 @@ export function hydrateCorrections(
   dbRows = map;
 }
 
-/** 这篇论文当前这版全文的校正记录；全文变了（重新解析）返回 null（旧校正作废）。 */
+function charsOf(markdown: string): number {
+  return [...(markdown ?? "")].length;
+}
+
+/** 针对以前版本全文的校正：不再套用，留给用户对照和复制。 */
+export function getStaleCorrections(paperId: string, markdown: string): ParseCorrection[] {
+  if (!dbMode()) return [];
+  const chars = charsOf(markdown);
+  return (dbRows!.get(paperId) ?? []).filter((item) => item.fulltextChars !== chars).sort((a, b) => a.at - b.at);
+}
+
+/** 这篇论文当前这版全文的校正记录；全文变了（重新解析）返回 null（旧校正不再套用）。 */
 export function getCorrections(paperId: string, markdown: string): PaperCorrections | null {
-  const chars = [...(markdown ?? "")].length;
+  const chars = charsOf(markdown);
   if (dbMode()) {
     const corrections = (dbRows!.get(paperId) ?? [])
       .filter((item) => item.fulltextChars === chars)
@@ -121,7 +142,7 @@ export function saveCorrection(input: {
   note: string;
   fixed: string;
 }): void {
-  const chars = [...(input.markdown ?? "")].length;
+  const chars = charsOf(input.markdown);
   const correction: ParseCorrection = {
     sectionId: input.sectionId,
     sectionLabel: input.sectionLabel,
@@ -131,13 +152,21 @@ export function saveCorrection(input: {
     at: Date.now(),
   };
   if (dbMode()) {
-    // 同一版全文的其他小节保留；别的版本（已重新解析）的旧校正作废。
     const kept = (dbRows!.get(input.paperId) ?? []).filter(
-      (item) => item.fulltextChars === chars && item.sectionId !== input.sectionId,
+      (item) => item.fulltextChars !== chars || item.sectionId !== input.sectionId,
     );
     dbRows!.set(input.paperId, [...kept, correction]);
     void writeLocalReading([
-      { sql: "DELETE FROM parse_corrections WHERE paper_id = ? AND fulltext_chars != ?", params: [input.paperId, chars] },
+      {
+        sql: `UPDATE OR REPLACE parse_corrections SET section_id = section_id || '${ARCHIVE_MARK}' || fulltext_chars
+               WHERE paper_id = ? AND fulltext_chars != ? AND instr(section_id, '${ARCHIVE_MARK}') = 0`,
+        params: [input.paperId, chars],
+      },
+      // 又回到了以前那一版全文：归档的那条由这次保存的替换。
+      {
+        sql: "DELETE FROM parse_corrections WHERE paper_id = ? AND section_id = ?",
+        params: [input.paperId, archivedId(input.sectionId, chars)],
+      },
       {
         sql: `INSERT OR REPLACE INTO parse_corrections
                 (paper_id, section_id, section_label, fulltext_chars, note, fixed, at)
@@ -167,13 +196,16 @@ export function saveCorrection(input: {
   persistAll([record, ...others].slice(0, MAX_PAPERS));
 }
 
-export function removeCorrection(paperId: string, sectionId: string): void {
+/** 删除当前这版全文某一小节的校正；以前版本的不动。 */
+export function removeCorrection(paperId: string, sectionId: string, markdown: string): void {
   if (dbMode()) {
-    const list = (dbRows!.get(paperId) ?? []).filter((item) => item.sectionId !== sectionId);
-    if (list.length) dbRows!.set(paperId, list);
-    else dbRows!.delete(paperId);
+    const chars = charsOf(markdown);
+    dropFromMemory(paperId, (item) => item.fulltextChars === chars && item.sectionId === sectionId);
     void writeLocalReading([
-      { sql: "DELETE FROM parse_corrections WHERE paper_id = ? AND section_id = ?", params: [paperId, sectionId] },
+      {
+        sql: "DELETE FROM parse_corrections WHERE paper_id = ? AND fulltext_chars = ? AND section_id IN (?, ?)",
+        params: [paperId, chars, sectionId, archivedId(sectionId, chars)],
+      },
     ]);
     return;
   }
@@ -185,11 +217,20 @@ export function removeCorrection(paperId: string, sectionId: string): void {
   else persistAll(records);
 }
 
-/** 放弃这篇的全部校正（回到原始解析结果）。 */
-export function clearCorrections(paperId: string): void {
+function dropFromMemory(paperId: string, drop: (item: ParseCorrection) => boolean): void {
+  const list = (dbRows!.get(paperId) ?? []).filter((item) => !drop(item));
+  if (list.length) dbRows!.set(paperId, list);
+  else dbRows!.delete(paperId);
+}
+
+/** 放弃当前这版全文的全部校正（回到原始解析结果）；以前版本的不动。 */
+export function clearCorrections(paperId: string, markdown: string): void {
   if (dbMode()) {
-    dbRows!.delete(paperId);
-    void writeLocalReading([{ sql: "DELETE FROM parse_corrections WHERE paper_id = ?", params: [paperId] }]);
+    const chars = charsOf(markdown);
+    dropFromMemory(paperId, (item) => item.fulltextChars === chars);
+    void writeLocalReading([
+      { sql: "DELETE FROM parse_corrections WHERE paper_id = ? AND fulltext_chars = ?", params: [paperId, chars] },
+    ]);
     return;
   }
   persistAll(readLegacyCorrections().filter((item) => item.paperId !== paperId));

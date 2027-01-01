@@ -263,7 +263,7 @@ describe("PaperNav · 归档筛选、分组与排序", () => {
     const { rerender } = render(<PaperNav />);
 
     const badge = screen.getAllByRole("button", { name: "只看领域 多模态 的已读论文" })[0];
-    expect(badge).toHaveTextContent("MM-01");
+    expect(badge).toHaveTextContent("多模态");
     fireEvent.click(badge);
     rerender(<PaperNav />);
     expect(useField.getState().archiveView.domainId).toBe("d-1");
@@ -320,7 +320,9 @@ describe("PaperNav · 阅读成果统计卡与归档空态指引", () => {
     expect(card?.textContent).toContain("本周已读");
     expect(card?.textContent).toContain("本月已读");
     expect(card?.textContent).toContain("连续阅读 2 天");
-    expect(card?.textContent).toContain("今年已读 2 篇");
+    // 1 月 1 日跑时，昨天那篇算去年的。
+    const thisYear = [daysAgo(0), daysAgo(1)].filter((at) => at.startsWith(`${now.getFullYear()}-`)).length;
+    expect(card?.textContent).toContain(`今年已读 ${thisYear} 篇`);
     expect(card?.textContent).toContain("最常读 多模态");
     expect(card?.querySelectorAll(".ef-stats-spark i")).toHaveLength(12);
 
@@ -432,19 +434,16 @@ describe("PaperNav · 领域计数不随搜索改写", () => {
       search: "",
     });
     const { rerender } = render(<PaperNav />);
-    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("未读 1在读 0已读 1");
-    expect(document.querySelector(".ef-count")?.textContent).toBe("2 篇");
+    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("1 / 2 已读在读 0未读 1");
 
     useField.setState({ papers: [], search: "没有这篇文章xyz" });
     rerender(<PaperNav />);
     expect(screen.getByText("没有符合条件的论文")).toBeInTheDocument();
-    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("未读 1在读 0已读 1");
-    expect(document.querySelector(".ef-count")?.textContent).toBe("2 篇");
+    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("1 / 2 已读在读 0未读 1");
 
     useField.setState({ papers: [read], search: "视觉指令" });
     rerender(<PaperNav />);
-    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("未读 1在读 0已读 1");
-    expect(document.querySelector(".ef-count")?.textContent).toBe("2 篇");
+    expect(document.querySelector(".ef-progress-segments")?.textContent).toBe("1 / 2 已读在读 0未读 1");
   });
 
   it("空领域提示此领域还没有论文", () => {
@@ -876,7 +875,7 @@ describe("PaperNav · 领域头进度三段化", () => {
     expect(segments?.getAttribute("aria-label")).toBe("未读 1 篇，在读 1 篇，已读 1 篇");
     expect(segments?.textContent).toContain("未读 1");
     expect(segments?.textContent).toContain("在读 1");
-    expect(segments?.textContent).toContain("已读 1");
+    expect(segments?.textContent).toContain("1 / 3 已读");
   });
 });
 

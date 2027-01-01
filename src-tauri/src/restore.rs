@@ -51,9 +51,12 @@ const SIDECARS: [&str; 3] = [
 ];
 const MAX_ATTEMPTS: u32 = 2;
 const STALE_MS: u128 = 10 * 60 * 1000;
-/// Sanity cap on what one backup may unpack to (zip bombs). A large PDF library
-/// legitimately runs to several GiB; free disk space is checked separately.
-const MAX_UNPACKED: u64 = 8 << 30;
+/// Sanity cap on what one backup may unpack to (zip bombs): this much is always
+/// fine, more only in proportion to the zip itself. PDFs barely compress and the
+/// database shrinks a few times over, so a library of any size stays far below
+/// the ratio; a bomb expands hundreds of times. Free disk space is checked separately.
+const UNPACK_FLOOR: u64 = 8 << 30;
+const UNPACK_RATIO: u64 = 20;
 /// Left free after staging, so the live database and the OS can still write.
 const DISK_HEADROOM: u64 = 64 << 20;
 /// keyOrigin given to every restored LLM provider. `llm::key_origin` only ever
@@ -375,7 +378,8 @@ struct Unpacked {
 
 /// Unpacks `src` into `staging`.
 fn unpack(src: &Path, staging: &Path) -> Result<Unpacked, String> {
-    unpack_capped(src, staging, MAX_UNPACKED)
+    let zip_bytes = fs::metadata(src).map(|m| m.len()).unwrap_or(0);
+    unpack_capped(src, staging, unpack_cap(zip_bytes))
 }
 
 fn entry_name<R: std::io::Read + ?Sized>(entry: &zip::read::ZipFile<'_, R>) -> Option<String> {
@@ -386,7 +390,7 @@ fn entry_name<R: std::io::Read + ?Sized>(entry: &zip::read::ZipFile<'_, R>) -> O
 
 /// Available bytes on the volume holding `dir`; `None` when unknown.
 #[cfg(unix)]
-fn free_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
     // SAFETY: statvfs is plain old data; zeroed is a valid value for it.
@@ -400,7 +404,7 @@ fn free_bytes(dir: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-fn free_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(dir: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
@@ -426,12 +430,12 @@ fn free_bytes(dir: &Path) -> Option<u64> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn free_bytes(_: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(_: &Path) -> Option<u64> {
     None
 }
 
 /// Unknown free space is not a reason to refuse: unpacking then fails on its own.
-fn check_free_space(needed: u64, free: Option<u64>) -> Result<(), String> {
+pub(crate) fn check_free_space(needed: u64, free: Option<u64>) -> Result<(), String> {
     match free {
         Some(free) if needed.saturating_add(DISK_HEADROOM) > free => Err(format!(
             "磁盘空间不足：恢复需要约 {} MB，可用 {} MB，请先清理磁盘",
@@ -440,6 +444,10 @@ fn check_free_space(needed: u64, free: Option<u64>) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+fn unpack_cap(zip_bytes: u64) -> u64 {
+    zip_bytes.saturating_mul(UNPACK_RATIO).max(UNPACK_FLOOR)
 }
 
 fn unpack_capped(src: &Path, staging: &Path, cap: u64) -> Result<Unpacked, String> {
@@ -1371,10 +1379,12 @@ mod tests {
                     .await
                     .unwrap();
             }
-            sqlx::query(&format!("PRAGMA user_version = {version}"))
-                .execute(&p)
-                .await
-                .unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "PRAGMA user_version = {version}"
+            )))
+            .execute(&p)
+            .await
+            .unwrap();
             p.close().await;
         });
     }
@@ -2703,6 +2713,15 @@ mod tests {
         all.extend_from_slice(entries);
         zip_of(&zip, &all);
         zip
+    }
+
+    /// Every size the app can back up must be restorable: PDFs are stored almost 1:1.
+    #[test]
+    fn unpack_cap_grows_with_the_backup() {
+        assert_eq!(unpack_cap(0), 8 << 30);
+        assert_eq!(unpack_cap(1 << 20), 8 << 30);
+        assert!(unpack_cap(30 << 30) > 60 << 30);
+        assert_eq!(unpack_cap(u64::MAX), u64::MAX);
     }
 
     #[test]

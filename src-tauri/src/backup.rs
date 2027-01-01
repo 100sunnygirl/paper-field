@@ -25,6 +25,10 @@ const CANCELLED: &str = "BACKUP_CANCELLED";
 
 pub(crate) const MANIFEST: &str = "manifest.json";
 
+/// Entries this large need the zip64 format (the limit is 4 GiB - 1, compressed or not;
+/// the margin covers incompressible data growing a little).
+const ZIP64_FROM: u64 = 4_000_000_000;
+
 fn stamp() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -95,7 +99,9 @@ fn add_file(
         return Ok(false);
     }
     let mut file = File::open(path).map_err(|err| err.to_string())?;
-    zip.start_file(name, options)
+    // zip 默认的格式放不下超过 4 GiB 的单个文件。
+    let large = file.metadata().is_ok_and(|meta| meta.len() >= ZIP64_FROM);
+    zip.start_file(name, options.large_file(large))
         .map_err(|err| err.to_string())?;
     // Stream: a large PDF is never held in memory whole.
     std::io::copy(&mut file, zip).map_err(|err| err.to_string())?;
@@ -247,7 +253,7 @@ pub(crate) fn parse_premigrate_name(name: &str) -> Option<(Option<i64>, Option<i
     Some((None, None, rest.parse().ok()?))
 }
 
-fn fresh_nonexistent_path(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
+pub(crate) fn fresh_nonexistent_path(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
     let base_ms: u128 = stamp().parse().unwrap_or(0);
     for offset in 0..10_000u128 {
         let candidate = dir.join(format!("{prefix}{}{suffix}", base_ms + offset));
@@ -259,7 +265,7 @@ fn fresh_nonexistent_path(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
 }
 
 /// Verifies `PRAGMA integrity_check == "ok"` and returns `(user_version, paper_count)`.
-async fn verify_and_inspect_db(path: &Path) -> Result<(i64, Option<i64>), String> {
+pub(crate) async fn verify_and_inspect_db(path: &Path) -> Result<(i64, Option<i64>), String> {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     let options = SqliteConnectOptions::new()
         .filename(path)
@@ -306,6 +312,18 @@ fn sync_file(path: &Path) -> std::io::Result<()> {
         .sync_all()
 }
 
+/// `VACUUM INTO` a fresh file, verify it and flush it to disk. Returns what
+/// `verify_and_inspect_db` found; the caller removes `snap` on error.
+pub(crate) async fn verified_snapshot(
+    db: &Path,
+    snap: &Path,
+) -> Result<(i64, Option<i64>), String> {
+    snapshot_database(db, snap).await?;
+    let found = verify_and_inspect_db(snap).await?;
+    sync_file(snap).map_err(|err| format!("落盘数据库快照失败：{err}"))?;
+    Ok(found)
+}
+
 /// Creates a verified single-file snapshot via `VACUUM INTO` + `PRAGMA integrity_check`
 /// before any schema migration runs, returning the snapshot filename inside `app_config_dir`.
 pub async fn create_premigrate_snapshot(
@@ -322,14 +340,9 @@ pub async fn create_premigrate_snapshot(
         .ok_or_else(|| "无法解析数据库所在目录".to_string())?
         .to_path_buf();
     let tmp = fresh_nonexistent_path(&dir, ".premigrate-tmp-", ".db");
-    snapshot_database(&db, &tmp).await?;
-    if let Err(err) = verify_and_inspect_db(&tmp).await {
+    if let Err(err) = verified_snapshot(&db, &tmp).await {
         let _ = fs::remove_file(&tmp);
         return Err(format!("迁移前快照校验失败：{err}"));
-    }
-    if let Err(err) = sync_file(&tmp) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("落盘迁移前快照失败：{err}"));
     }
     let prefix = match (from_version, to_version) {
         (Some(from), Some(to)) if from >= 0 && to >= 0 => {
@@ -350,10 +363,35 @@ pub async fn create_premigrate_snapshot(
     Ok(name)
 }
 
+/// Where a copy of the database that can be put back came from.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CopyKind {
+    /// Taken before a schema migration.
+    Upgrade,
+    /// The daily copy (safeguard.rs).
+    Auto,
+    /// A database moved aside by a restore or rollback: `<dir>/paper-field.db`.
+    Replaced,
+}
+
+/// Resolves a copy's name (never a path) to its database file.
+pub(crate) fn database_copy(dir: &Path, name: &str) -> Option<(CopyKind, PathBuf)> {
+    if parse_premigrate_name(name).is_some() {
+        return Some((CopyKind::Upgrade, dir.join(name)));
+    }
+    if crate::safeguard::parse_auto_name(name).is_some() {
+        return Some((CopyKind::Auto, dir.join(name)));
+    }
+    crate::safeguard::is_replaced_dir(name)
+        .then(|| (CopyKind::Replaced, dir.join(name).join("paper-field.db")))
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PremigrateItem {
     pub name: String,
+    pub kind: CopyKind,
     pub from_version: Option<i64>,
     pub to_version: Option<i64>,
     pub created_ms: u128,
@@ -376,33 +414,46 @@ fn sqlite_family_bytes(main: &Path) -> u64 {
 }
 
 pub async fn list_premigrate_at(dir: PathBuf) -> Result<Vec<PremigrateItem>, String> {
-    let mut raw_items: Vec<(String, Option<i64>, Option<i64>, u128, u64, PathBuf)> = Vec::new();
-    if let Ok(rd) = fs::read_dir(&dir) {
-        for entry in rd.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Some((from_v, to_v, created_ms)) = parse_premigrate_name(&name) else {
-                continue;
-            };
-            let path = entry.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if !meta.is_file() || meta.file_type().is_symlink() {
-                continue;
-            }
-            let bytes = sqlite_family_bytes(&path);
-            raw_items.push((name, from_v, to_v, created_ms, bytes, path));
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((kind, path)) = database_copy(&dir, &name) else {
+            continue;
+        };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            continue;
         }
-    }
-    raw_items.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| b.0.cmp(&a.0)));
-    let mut out = Vec::with_capacity(raw_items.len());
-    for (name, from_version, to_version, created_ms, bytes, path) in raw_items {
+        let bytes = sqlite_family_bytes(&path);
+        // The daily copies were verified when written and carry what the list
+        // shows in their name: opening each one again would make the page slow.
+        if let Some(auto) = crate::safeguard::parse_auto_name(&name) {
+            out.push(PremigrateItem {
+                name,
+                kind,
+                from_version: None,
+                to_version: None,
+                created_ms: auto.created_ms,
+                bytes,
+                schema_version: Some(auto.version),
+                papers: Some(auto.papers),
+            });
+            continue;
+        }
+        let (from_version, to_version, created_ms) =
+            parse_premigrate_name(&name).unwrap_or_else(|| {
+                let ms = name.rsplit('-').next().and_then(|ms| ms.parse().ok());
+                (None, None, ms.unwrap_or(0))
+            });
         let (schema_version, papers) = match verify_and_inspect_db(&path).await {
             Ok((ver, count)) => (Some(ver), count),
             Err(_) => (from_version, None),
         };
         out.push(PremigrateItem {
             name,
+            kind,
             from_version,
             to_version,
             created_ms,
@@ -411,6 +462,11 @@ pub async fn list_premigrate_at(dir: PathBuf) -> Result<Vec<PremigrateItem>, Str
             papers,
         });
     }
+    out.sort_by(|a, b| {
+        b.created_ms
+            .cmp(&a.created_ms)
+            .then_with(|| b.name.cmp(&a.name))
+    });
     Ok(out)
 }
 
@@ -421,13 +477,12 @@ pub async fn list_premigrate_backups(app: AppHandle) -> Result<Vec<PremigrateIte
 
 pub async fn delete_premigrate_at(dir: &Path, name: &str) -> Result<(), String> {
     let _guard = crate::restore::OP_LOCK.lock().await;
-    if parse_premigrate_name(name).is_none() {
+    let Some((CopyKind::Upgrade | CopyKind::Auto, target)) = database_copy(dir, name) else {
         return Err("不是有效的迁移前快照名称".into());
-    }
+    };
     if crate::restore::pending_marker(dir) {
         return Err("有尚未完成的文库恢复，暂不能清理快照".into());
     }
-    let target = dir.join(name);
     let meta = fs::symlink_metadata(&target).map_err(|_| "快照文件不存在".to_string())?;
     if !meta.is_file() || meta.file_type().is_symlink() {
         return Err("不是有效的迁移前快照文件".into());
@@ -456,13 +511,12 @@ pub async fn swap_in_premigrate_at(
     preserve_prefix: &str,
 ) -> Result<String, String> {
     let _guard = crate::restore::OP_LOCK.lock().await;
-    if parse_premigrate_name(name).is_none() {
+    let Some((kind, snap)) = database_copy(dir, name) else {
         return Err("不是有效的迁移前快照名称".into());
-    }
+    };
     if crate::restore::pending_marker(dir) {
         return Err("有尚未完成的文库恢复，请先完成或放弃恢复".into());
     }
-    let snap = dir.join(name);
     let meta = fs::symlink_metadata(&snap).map_err(|_| "迁移前快照文件不存在".to_string())?;
     if !meta.is_file() || meta.file_type().is_symlink() {
         return Err("迁移前快照文件无效".into());
@@ -475,18 +529,29 @@ pub async fn swap_in_premigrate_at(
         ));
     }
     let staged = fresh_nonexistent_path(dir, ".premigrate-restore-", ".tmp");
-    snapshot_database(&snap, &staged).await?;
-    if let Err(err) = verify_and_inspect_db(&staged).await {
+    if let Err(err) = verified_snapshot(&snap, &staged).await {
         let _ = fs::remove_file(&staged);
         return Err(format!("准备快照副本失败：{err}"));
     }
-    if let Err(err) = sync_file(&staged) {
-        let _ = fs::remove_file(&staged);
-        return Err(format!("落盘快照副本失败：{err}"));
+    // A full restore moved the PDFs aside together with this database.
+    if kind == CopyKind::Replaced {
+        if let Err(err) = copy_missing_pdfs(&dir.join(name).join("library"), &dir.join("library")) {
+            let _ = fs::remove_file(&staged);
+            return Err(format!("找回这份文库的 PDF 失败：{err}"));
+        }
     }
 
     let preserve_dir = fresh_nonexistent_path(dir, &format!("{preserve_prefix}-"), "");
-    fs::create_dir_all(&preserve_dir).map_err(|e| format!("创建原数据保护目录失败：{e}"))?;
+    // From here until `end_swap` a quit leaves no live database: the marker lets
+    // the next launch finish (safeguard::finish_interrupted_swap).
+    let begun = fs::create_dir_all(&preserve_dir)
+        .map_err(|e| format!("创建原数据保护目录失败：{e}"))
+        .and_then(|()| crate::safeguard::begin_swap(dir, &staged, &preserve_dir));
+    if let Err(err) = begun {
+        let _ = fs::remove_dir(&preserve_dir);
+        let _ = fs::remove_file(&staged);
+        return Err(err);
+    }
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     for file_name in [
         "paper-field.db",
@@ -501,8 +566,7 @@ pub async fn swap_in_premigrate_at(
                 for (orig, bak) in moved.into_iter().rev() {
                     let _ = fs::rename(bak, orig);
                 }
-                let _ = fs::remove_dir(&preserve_dir);
-                let _ = fs::remove_file(&staged);
+                give_up_swap(dir, &preserve_dir, &staged);
                 return Err(format!("移存当前数据库失败：{err}"));
             }
             moved.push((live, saved));
@@ -514,13 +578,43 @@ pub async fn swap_in_premigrate_at(
         for (orig, bak) in moved.into_iter().rev() {
             let _ = fs::rename(bak, orig);
         }
-        let _ = fs::remove_file(&staged);
+        give_up_swap(dir, &preserve_dir, &staged);
         return Err(format!("替换数据库失败：{err}"));
     }
+    crate::safeguard::end_swap(dir);
     if moved.is_empty() {
         let _ = fs::remove_dir(&preserve_dir);
     }
     Ok(preserve_dir.display().to_string())
+}
+
+/// The old files were put back in this launch. If that failed too, the marker and
+/// the staged copy stay, so the next launch still ends up with a database.
+fn give_up_swap(dir: &Path, preserve: &Path, staged: &Path) {
+    let _ = fs::remove_dir(preserve);
+    if dir.join("paper-field.db").exists() || !preserve.exists() {
+        let _ = fs::remove_file(staged);
+        crate::safeguard::end_swap(dir);
+    }
+}
+
+/// Copies PDFs that are missing from `to`; never replaces one that is there.
+fn copy_missing_pdfs(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if !entry.file_type()?.is_file() || fs::symlink_metadata(&dest).is_ok() {
+            continue;
+        }
+        let partial = to.join(format!("{}.partial", entry.file_name().to_string_lossy()));
+        fs::copy(entry.path(), &partial)?;
+        fs::rename(&partial, &dest)?;
+    }
+    Ok(())
 }
 
 /// 迁移失败或受保护论文指纹校验不通过时的自动回滚：异常库移入 `quarantine-migration-<ts>/`，
@@ -531,7 +625,8 @@ pub async fn rollback_premigrate_database(
     db: State<'_, crate::db::Db>,
     name: String,
 ) -> Result<String, String> {
-    db.close().await;
+    // 换完之前不让任何读写重新打开数据库。
+    let _closed = db.hold_closed().await;
     swap_in_premigrate_at(&config_dir(&app)?, &name, "quarantine-migration").await
 }
 
@@ -543,8 +638,11 @@ pub async fn restore_premigrate_backup(
     db: State<'_, crate::db::Db>,
     name: String,
 ) -> Result<String, String> {
-    db.close().await;
-    swap_in_premigrate_at(&config_dir(&app)?, &name, "pre-restore").await
+    let _closed = db.hold_closed().await;
+    let preserved = swap_in_premigrate_at(&config_dir(&app)?, &name, "pre-restore").await?;
+    // 前端接着就重启：界面上还是旧内容，期间的写入不该落进刚换回来的库。
+    db.seal();
+    Ok(preserved)
 }
 
 /// `<dest>.partial` (or `.partial-<n>` if taken), created fresh beside `dest`
@@ -1187,6 +1285,81 @@ mod tester_backup_b1 {
         });
     }
 
+    /// 换库时移走的旧库（连同当时一起移走的 PDF）也能找回来，原件不动。
+    #[test]
+    fn m4_lists_and_restores_every_kind_of_copy() {
+        tauri::async_runtime::block_on(async {
+            let d = tmp("m4");
+            let old = d.join("pre-restore-20");
+            fs::create_dir_all(old.join("library")).unwrap();
+            fs::create_dir_all(d.join("library")).unwrap();
+            fs::write(old.join("library/a.pdf"), b"old a").unwrap();
+            fs::write(old.join("library/b.pdf"), b"old b").unwrap();
+            fs::write(d.join("library/b.pdf"), b"live b").unwrap();
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(old.join("paper-field.db"))
+                        .create_if_missing(true)
+                        .journal_mode(SqliteJournalMode::Wal),
+                )
+                .await
+                .unwrap();
+            sqlx::query("CREATE TABLE papers (id TEXT PRIMARY KEY)")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO papers VALUES ('p1')")
+                .execute(&pool)
+                .await
+                .unwrap();
+            pool.close().await;
+            let saved = old.join("paper-field.db");
+            fs::copy(&saved, d.join("paper-field.db.premigrate-v6-to-v7-10")).unwrap();
+            fs::copy(&saved, d.join("paper-field.db.auto-v8-p7-30")).unwrap();
+
+            let listed = list_premigrate_at(d.clone()).await.unwrap();
+            let kinds: Vec<_> = listed
+                .iter()
+                .map(|i| (i.kind, i.created_ms, i.papers))
+                .collect();
+            assert_eq!(
+                kinds,
+                [
+                    (CopyKind::Auto, 30, Some(7)),
+                    (CopyKind::Replaced, 20, Some(1)),
+                    (CopyKind::Upgrade, 10, Some(1)),
+                ]
+            );
+
+            // 数据库不见了：从移走的旧库恢复。
+            assert!(crate::safeguard::database_lost(&d));
+            swap_in_premigrate_at(&d, "pre-restore-20", "pre-restore")
+                .await
+                .unwrap();
+            let (_, papers) = verify_and_inspect_db(&d.join("paper-field.db"))
+                .await
+                .unwrap();
+            assert_eq!(papers, Some(1));
+            assert!(saved.is_file());
+            assert_eq!(fs::read(d.join("library/a.pdf")).unwrap(), b"old a");
+            assert_eq!(fs::read(d.join("library/b.pdf")).unwrap(), b"live b");
+            assert!(!d.join(".database-swap.json").exists());
+
+            for name in [
+                "pre-restore-20",
+                "../paper-field.db.auto-v8-p7-30",
+                "pre-restore-x",
+            ] {
+                assert!(delete_premigrate_at(&d, name).await.is_err(), "{name}");
+            }
+            delete_premigrate_at(&d, "paper-field.db.auto-v8-p7-30")
+                .await
+                .unwrap();
+        });
+    }
+
     #[test]
     fn m3_refuses_to_restore_future_version_premigrate_snapshot() {
         tauri::async_runtime::block_on(async {
@@ -1205,10 +1378,10 @@ mod tester_backup_b1 {
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "PRAGMA user_version = {}",
                 crate::restore::SCHEMA_VERSION + 5
-            ))
+            )))
             .execute(&pool)
             .await
             .unwrap();

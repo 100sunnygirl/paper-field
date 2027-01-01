@@ -19,6 +19,7 @@ mod mineru;
 mod mineru_api;
 mod platform;
 mod restore;
+mod safeguard;
 mod secrets;
 #[cfg(test)]
 mod test_util;
@@ -392,6 +393,8 @@ pub fn run() {
             db::db_execute,
             db::db_batch,
             db::db_close,
+            db::db_lost,
+            db::db_start_new,
             llm::llm_settings,
             llm::save_llm_settings,
             llm::llm_test,
@@ -417,6 +420,7 @@ pub fn run() {
             biblio::save_biblio_settings,
             backup::backup_database_file,
             backup::list_premigrate_backups,
+            safeguard::auto_backup_database,
             backup::delete_premigrate_backup,
             backup::rollback_premigrate_database,
             backup::restore_premigrate_backup,

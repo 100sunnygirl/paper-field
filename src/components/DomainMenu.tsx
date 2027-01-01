@@ -24,7 +24,7 @@ export function DomainMenu() {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const domain = domains.find((d) => d.id === selectedDomainId) ?? null;
 
-  // 打开时读一次各领域进度；读不到（测试引擎缺失等）行内降级为只显示名称与短码。
+  // 打开时读一次各领域进度；读不到（测试引擎缺失等）行内降级为只显示名称。
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -98,8 +98,7 @@ export function DomainMenu() {
                       {item.name}
                     </span>
                     <span className="ef-domain-menu-meta mono">
-                      {item.code}
-                      {stat ? ` · 已读 ${read} / ${total}` : ""}
+                      {stat ? `已读 ${read} / ${total}` : "\u00a0"}
                     </span>
                     {/* 进度条的位置一直在：统计晚到时各行不长高。 */}
                     <span

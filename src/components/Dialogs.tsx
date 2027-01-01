@@ -2615,7 +2615,7 @@ function MetaEditor({
         </Field>
       </div>
       <Field label="本地 PDF" group>
-        <input value={paper.pdfPath ?? "还没有 PDF"} readOnly data-tip={paper.pdfPath ?? undefined} data-tip-cut />
+        <input className="is-plain" value={paper.pdfPath ?? "还没有 PDF"} readOnly data-tip={paper.pdfPath ?? undefined} data-tip-cut />
       </Field>
       {isTauri() && onAttachPdf ? (
         <div className="ef-pdf-attach">
