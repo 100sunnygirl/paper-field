@@ -1,27 +1,35 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatBytes } from "../lib/backup";
 import {
+  COPY_KIND_LABEL,
   deletePremigrateBackup,
   listPremigrateBackups,
   premigrateCompatible,
   premigrateVersionLabel,
   restorePremigrateBackup,
   revealPremigrateBackup,
+  type CopyKind,
   type PremigrateItem,
 } from "../lib/premigrate";
 import { formatDate, isTauri } from "../lib/util";
 import { Button } from "./ui";
 
+const KIND_NOTE: Record<CopyKind, string> = {
+  auto: "每天自动保存一份数据库，不含 PDF。只留最近几天，以及前几周、前几个月的。",
+  upgrade: "每次升级前自动保存，不会自动清理。",
+  replaced: "以前恢复或升级时换下来的数据。",
+};
+
 /**
- * 每次数据库版本升级前自动保留的快照清单（默认永久保留，绝不自动静默删除）。
- * 支持定位文件、回滚到此快照（当前库先移入 pre-restore 保护）与手动删除。
+ * 能换回来的数据库副本，按来历分组：支持定位文件、恢复到某一份（现在的库先移入
+ * pre-restore 保护）与手动删除。换下来的旧数据在设置页另有列表，这里只在自救页出现。
  */
 export function PremigrateList({
   allowDelete = true,
-  heading = "升级前的备份",
+  kinds = ["auto", "upgrade"],
 }: {
   allowDelete?: boolean;
-  heading?: string;
+  kinds?: CopyKind[];
 }) {
   const [items, setItems] = useState<PremigrateItem[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,8 +47,10 @@ export function PremigrateList({
     if (isTauri()) void refresh();
   }, [refresh]);
 
-  if (!items || items.length === 0) return null;
-  const newestName = items[0]?.name;
+  const groups = kinds
+    .map((kind) => ({ kind, rows: (items ?? []).filter((item) => item.kind === kind) }))
+    .filter((group) => group.rows.length > 0);
+  if (!groups.length) return error ? <p role="status">读取备份列表失败：{error}</p> : null;
 
   const run = (fn: () => Promise<void>) => async () => {
     setBusy(true);
@@ -55,20 +65,21 @@ export function PremigrateList({
   };
 
   return (
-    <div className="pf-pre-restore pf-premigrate">
-      <h4>{heading}</h4>
-      <p className="ef-probe-line">
-        每次升级前自动保存，不会自动清理。
-      </p>
+    <>
+      {groups.map(({ kind, rows }) => (
+    <div key={kind} className="pf-pre-restore pf-premigrate">
+      <h4>{COPY_KIND_LABEL[kind]}</h4>
+      <p className="ef-probe-line">{KIND_NOTE[kind]}</p>
       <ul>
-        {items.map((item) => {
+        {rows.map((item) => {
           const compatible = premigrateCompatible(item);
           return (
             <li key={item.name}>
               <span>
-                {premigrateVersionLabel(item)} · {formatDate(new Date(item.createdMs).toISOString())}
+                {kind === "upgrade" ? `${premigrateVersionLabel(item)} · ` : ""}
+                {formatDate(new Date(item.createdMs).toISOString())}
                 {item.papers !== null ? ` · ${item.papers} 篇` : ""} · {formatBytes(item.bytes)}
-                {item.name === newestName ? "（最近一次升级）" : ""}
+                {kind === "upgrade" && item === rows[0] ? "（最近一次升级）" : ""}
                 {!compatible ? "（需要先更新应用）" : ""}
               </span>
               <span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
@@ -92,14 +103,14 @@ export function PremigrateList({
                 >
                   恢复到这一份
                 </Button>
-                {allowDelete ? (
+                {allowDelete && kind !== "replaced" ? (
                   <Button
                     type="button"
                     size="sm"
                     disabled={busy}
                     aria-label={`删除备份 ${item.name}`}
                     onClick={run(async () => {
-                      if (await deletePremigrateBackup(item, items.length)) {
+                      if (await deletePremigrateBackup(item, rows.length)) {
                         await refresh();
                       }
                     })}
@@ -112,7 +123,9 @@ export function PremigrateList({
           );
         })}
       </ul>
-      {error ? <p role="status">操作失败：{error}</p> : null}
     </div>
+      ))}
+      {error ? <p role="status">操作失败：{error}</p> : null}
+    </>
   );
 }

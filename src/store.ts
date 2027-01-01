@@ -90,6 +90,7 @@ import { loadDrafts, persistDrafts, setDraftStorageHandler } from "./lib/noteDra
 import { DomainMissingError, repo, type MergeUndo, type TrashedPaper } from "./lib/repo";
 import { cancelChat, completeChat, hasUsableProvider, loadSettings, readLlmSettings, saveSettings, type LlmSaveInput } from "./lib/settings";
 import { loadAutoBackfill } from "./lib/aiPrefs";
+import { startAutoBackup } from "./lib/autoBackup";
 import { log } from "./lib/logger";
 import {
   clearDeleteUndo,
@@ -1348,6 +1349,14 @@ export const useField = create<FieldState>((set, get) => ({
       // 探测不阻断 ready：浏览器预览直接返回 []，桌面端最多 20s，完成后异步更新状态条。
       void get().probeMineru();
       enqueueMineru(() => resumeMineru(mineruHost()));
+      startAutoBackup((reason) =>
+        get().setFlash({
+          tone: "error",
+          key: "auto-backup",
+          text: `${reason}。建议现在手动备份一次。`,
+          action: { label: "去备份", run: () => get().openSystemCard("backup") },
+        }),
+      );
     } catch (err) {
       // init 失败渲染整页「存储无法打开」（不走 flash），收口覆盖不到，须单独记日志。
       log.error("store", "存储初始化失败", err);
