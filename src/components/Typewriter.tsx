@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { reducedMotion } from "../lib/motion";
-import { TypewriterMachine } from "./TypewriterMachine";
 
 /** 两次敲击的最短间隔：再快就看不出是一个一个敲的。 */
 const STRIKE_MS = 48;
@@ -9,12 +8,10 @@ const TYPING_MS = 16_000;
 const RETURN_MS = 300;
 const GROW_MS = 320;
 const PAUSE_MS = 180;
-/** 落墨的余韵：最近这几个字还在由浓变淡。 */
-const INK_MS = 520;
+/** 压印的余韵：最近这几个字还在由浓变淡。 */
+const INK_MS = 460;
 const INKS = 12;
 const EASE = "cubic-bezier(.23, 1, .32, 1)";
-/** 行高 1.75 里，字框下面约有这么多空；与样式里等待时的位置一致。 */
-const BELOW_EM = 0.27;
 
 /** 每次敲几个字、隔多久敲一次。 */
 export function typingPace(length: number): { every: number; chars: number } {
@@ -34,14 +31,27 @@ export function strikeEnd(text: string, from: number, chars: number): number {
   return end;
 }
 
+/** 夹头：斜切的黑块，咬合面是黄色的。下面那个由样式翻转。 */
+function Jaw() {
+  return (
+    <svg className="ef-tw-jaw" width="22" height="8" viewBox="0 0 22 8" focusable="false">
+      <g data-tw="jaw">
+        <path d="M0 0H22V3L17 8H5L0 3Z" fill="var(--pf-ink)" />
+        <path d="M7 5.5H15V8H7Z" fill="var(--pf-signal)" />
+      </g>
+    </svg>
+  );
+}
+
 /**
- * 把一段文字逐字打出来。text 为 null 时还在等：字车沿导轨来回走，位置留一行；
- * 文字到手后从停住的地方回到行首开打：字车走到字的位置，锤头抬起，字浓墨放大着落到
- * 纸上，再收成正文的样子；到行尾时字车回到左边，滚筒转一格，机身下移一行。
+ * 把一段文字逐字打出来：两条细轨夹住当前这一行，上下两个夹头沿轨走。
+ * text 为 null 时还在等：夹头来回走，位置留一行；文字到手后从停住的地方回到行首开打：
+ * 夹头走到字的位置，上下一合，字从压扁弹成正文的样子，底下的黄格随即褪掉；
+ * 到行尾时夹头回到左边，细轨下移一行。
  *
  * 全文一开始就排好版，没打到的部分只是看不见，所以打字时下面的内容不动。
  * typed 为真（打完、跳过、以前译过）时直接是全文。系统减少动态效果时仍然逐字出现，
- * 只去掉滑动、放大和转动。
+ * 只去掉滑动、夹合和压印。
  */
 export function Typewriter({ text, typed, onTyped }: { text: string | null; typed: boolean; onTyped: () => void }) {
   const root = useRef<HTMLDivElement>(null);
@@ -58,11 +68,10 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
     const box = root.current!;
     const part = <T extends Element = HTMLElement>(name: string) => box.querySelector<T>(`[data-tw="${name}"]`)!;
     const head = part("head");
-    const glyph = part<SVGTextElement>("glyph");
     if (text === null) {
-      head.style.transform = "translateX(80px)";
+      head.style.transform = "translateX(12px)";
       if (calm) return;
-      const sweep = head.animate([{ transform: "translateX(80px)" }, { transform: `translateX(${box.clientWidth - 80}px)` }], {
+      const sweep = head.animate([{ transform: "translateX(12px)" }, { transform: `translateX(${box.clientWidth - 12}px)` }], {
         duration: 2400,
         easing: "cubic-bezier(.45, 0, .55, 1)",
         direction: "alternate",
@@ -76,21 +85,16 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
       };
     }
 
-    const body = getComputedStyle(box.querySelector("p")!);
-    const row = parseFloat(body.lineHeight);
+    const row = parseFloat(getComputedStyle(box.querySelector("p")!).lineHeight);
     // 从一行长到全文的高度：下面的内容滑下去，不是跳下去。
     if (!calm) box.animate([{ height: `${row}px` }, { height: `${box.offsetHeight}px` }], { duration: GROW_MS, easing: EASE });
-    // 机身原地不动，等第一个字。
     const machine = part("machine");
-    machine.style.transform = `translateY(${row - BELOW_EM * parseFloat(body.fontSize)}px)`;
     const before = shown.current!;
     const after = pending.current!;
-    const bed = part("bed");
-    const platen = part("platen");
-    const knob = part("knob");
-    const hammer = part<SVGGElement>("hammer");
-    const spools = [...box.querySelectorAll<SVGGElement>('[data-tw="spool"]')];
+    const rails = part("rails");
+    const jaws = [...box.querySelectorAll<SVGGElement>('[data-tw="jaw"]')];
     const inks = [...box.querySelectorAll<HTMLElement>(".ef-tw-ink")];
+    const cells = [...box.querySelectorAll<HTMLElement>(".ef-tw-cell")];
     const pace = typingPace(text.length);
     let index = 0;
     let strikes = 0;
@@ -124,17 +128,12 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
         const travel = returning ? RETURN_MS : Math.min(pace.every, 70);
         machine.style.transitionDuration = `${travel}ms`;
         head.style.transitionDuration = `${travel}ms`;
-        machine.style.transform = `translateY(${at.top + at.height}px)`;
+        machine.style.transform = `translateY(${at.top + (at.height - row) / 2}px)`;
         head.style.transform = `translateX(${(at.left + at.right) / 2}px)`;
         line = at.top;
       }
       if (returning) {
-        // 先回车、走纸；字车到了行首，下一次再敲字。
-        if (!calm) {
-          const roll = { duration: RETURN_MS, easing: EASE };
-          platen.animate([{ backgroundPositionY: "0, 0" }, { backgroundPositionY: "0, 12px" }], roll);
-          knob.animate([{ backgroundPositionY: "0, 0" }, { backgroundPositionY: "0, 12px" }], roll);
-        }
+        // 夹头先到行首，下一次再压字。
         due = now + RETURN_MS;
         return;
       }
@@ -142,25 +141,28 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
       before.textContent = text.slice(0, index);
       after.textContent = text.slice(index);
       strikes += 1;
-      if (at && struck.trim()) {
-        glyph.textContent = [...struck.trim()].at(-1)!;
-        if (!calm) {
-          for (const spool of spools) spool.style.transform = `rotate(${strikes * 24}deg)`;
-          const ink = inks[strikes % INKS]!;
-          ink.textContent = struck;
-          ink.style.left = `${at.left}px`;
-          ink.style.top = `${at.top}px`;
-          ink.style.lineHeight = `${at.height}px`;
-          ink.animate(
-            [
-              { opacity: 0, transform: "translateY(10px) scale(1.9)" },
-              { opacity: 1, transform: "translateY(0) scale(1.28)", offset: 0.12, easing: EASE },
-              { opacity: 1, transform: "scale(1)", offset: 0.5 },
-              { opacity: 0, transform: "scale(1)" },
-            ],
-            INK_MS,
-          );
-          hammer.animate([{ transform: "none" }, { transform: "translateY(-9px)", offset: 0.3 }, { transform: "none" }], { duration: 110, easing: EASE });
+      if (at && struck.trim() && !calm) {
+        const cell = cells[strikes % INKS]!;
+        const ink = inks[strikes % INKS]!;
+        for (const layer of [cell, ink]) {
+          layer.style.left = `${at.left}px`;
+          layer.style.top = `${at.top}px`;
+          layer.style.width = `${at.right - at.left}px`;
+          layer.style.height = layer.style.lineHeight = `${at.height}px`;
+        }
+        ink.textContent = struck;
+        cell.animate([{ opacity: 1 }, { opacity: 0 }], 260);
+        ink.animate(
+          [
+            { opacity: 1, transform: "scale(1.5, .35)" },
+            { opacity: 1, transform: "scale(1, 1.15)", offset: 0.25, easing: EASE },
+            { opacity: 1, transform: "none", offset: 0.5 },
+            { opacity: 0, transform: "none" },
+          ],
+          INK_MS,
+        );
+        for (const jaw of jaws) {
+          jaw.animate([{ transform: "none" }, { transform: "translateY(4px)", offset: 0.35 }, { transform: "none" }], { duration: 120, easing: EASE });
         }
       }
       // 标签页在后台时 rAF 会停：回来接着打，不补敲落下的那些。
@@ -175,10 +177,10 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
             finish.current();
             return;
           }
-          // 收场：等最后一个字的墨收干，字车和机身沿来路退回左端。
+          // 收场：等最后一个字的墨收干，夹头和细轨沿来路退回左端。
           const out: KeyframeAnimationOptions = { duration: RETURN_MS, delay: INK_MS - pace.every, easing: EASE, fill: "forwards" };
           head.animate([{ transform: "translateX(0)", opacity: 0 }], out);
-          leaving = bed.animate([{ clipPath: "inset(-4px -20px -4px -20px)" }, { clipPath: "inset(-4px 100% -4px -20px)" }], out);
+          leaving = rails.animate([{ transform: "none" }, { transform: "scaleX(0)" }], out);
           leaving.onfinish = () => finish.current();
           return;
         }
@@ -212,10 +214,19 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
       )}
       {typed ? null : (
         <span aria-hidden="true">
-          <TypewriterMachine />
           {Array.from({ length: INKS }, (_, i) => (
-            <span key={i} className="ef-tw-ink" />
+            <Fragment key={i}>
+              <span className="ef-tw-cell" />
+              <span className="ef-tw-ink" />
+            </Fragment>
           ))}
+          <span className="ef-tw-machine" data-tw="machine">
+            <span className="ef-tw-rails" data-tw="rails" />
+            <span className="ef-tw-head" data-tw="head">
+              <Jaw />
+              <Jaw />
+            </span>
+          </span>
         </span>
       )}
     </div>
