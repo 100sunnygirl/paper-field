@@ -500,25 +500,24 @@ function NoteEditor({
         ) : null}
       </div>
       {editing ? (
-        <>
-          <FoldedField
-            textareaRef={textareaRef}
-            value={value}
-            onChange={(e) => setNoteDraft(paper.id, kind, e.target.value)}
-            onKeyDown={onEditorKeyDown}
-            onBlur={(e) => {
-              // 按着鼠标点到别处时，等松手（click 已送达）再保存收起：
-              // 按下那一刻就收起，下面的按钮会从指针底下滑走，这一下就点空了。
-              const field = e.currentTarget;
-              afterPress((deferred) => {
-                // 那一下点的又是这个编辑框：继续写，不收起。
-                if (deferred && document.activeElement === field) return;
-                void autosaveOnBlur();
-              });
-            }}
-            aria-label={`${label.zh}内容`}
-            placeholder={NOTE_HINT_QUESTIONS[kind]}
-          />
+        <FoldedField
+          textareaRef={textareaRef}
+          value={value}
+          onChange={(e) => setNoteDraft(paper.id, kind, e.target.value)}
+          onKeyDown={onEditorKeyDown}
+          onBlur={(e) => {
+            // 按着鼠标点到别处时，等松手（click 已送达）再保存收起：
+            // 按下那一刻就收起，下面的按钮会从指针底下滑走，这一下就点空了。
+            const field = e.currentTarget;
+            afterPress((deferred) => {
+              // 那一下点的又是这个编辑框：继续写，不收起。
+              if (deferred && document.activeElement === field) return;
+              void autosaveOnBlur();
+            });
+          }}
+          aria-label={`${label.zh}内容`}
+          placeholder={NOTE_HINT_QUESTIONS[kind]}
+        >
           <div className="ef-edit-actions">
             <span
               className={failed && !showSaving ? "ef-edit-hint is-error" : "ef-edit-hint"}
@@ -561,7 +560,7 @@ function NoteEditor({
               {failed ? "重新保存" : "保存笔记"}
             </Button>
           </div>
-        </>
+        </FoldedField>
       ) : collapsed ? (
         // 折叠态只留块头：一行字数提示，点折叠开关展开。
         <p className="ef-note-collapsed-hint">

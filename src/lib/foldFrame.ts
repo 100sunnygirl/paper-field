@@ -38,7 +38,7 @@ export function foldFrame(width: number, height: number, open: number, kick = 0)
   const out = GAP + kick * 5;
   const split = width * 0.62;
   return {
-    face: `${line([...left, ...back])}Z`,
+    face: `${line([[0, -RISE], ...left, ...back, [width, -RISE]])}Z`,
     pleats: [0, 1, 2, 3].map((i) => `${line([left[i]!, right[i]!, right[i + 1]!, left[i + 1]!])}Z`),
     shades: [0, 1, 2, 3].map((i) => (1 - open) * (i % 2 ? 0.12 : 0.38)),
     thin: line([[8, -RISE], [0, -RISE], ...left, ...back, [width, -RISE], [width - 10, -RISE]]),

@@ -25,7 +25,7 @@ function draw(svg: SVGSVGElement, width: number, height: number, open: number, k
 }
 
 /** 收起：编辑框已经卸载，留一份外框在原处折回去，露出底下的正文。 */
-function foldAway(section: HTMLElement, svg: SVGSVGElement, width: number, height: number): void {
+function foldAway(section: HTMLElement, svg: SVGSVGElement, width: number, height: number, top: number): void {
   section.querySelector(":scope > .ef-fold-ghost")?.remove();
   const ghost = document.createElement("div");
   ghost.className = "ef-fold-ghost";
@@ -36,6 +36,8 @@ function foldAway(section: HTMLElement, svg: SVGSVGElement, width: number, heigh
   const head = section.querySelector<HTMLElement>(".ef-note-head");
   const end = Math.max(0, section.offsetHeight - (head?.offsetHeight ?? 0));
   const play = ghost.animate([{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], { duration: FOLD_CURVE.ms * 0.8 });
+  // 编辑时上面多留了一截，跟着收掉。
+  ghost.animate([{ transform: `translateY(${top - ghost.offsetTop}px)` }, { transform: "none" }], { duration: FOLD_CURVE.ms * 0.8, easing: EASE });
   const tick = () => {
     const progress = play.effect?.getComputedTiming().progress;
     if (progress === null || progress === undefined || !ghost.isConnected) return;
@@ -64,16 +66,18 @@ function Jaw() {
  * 笔记的编辑框。打开时纸面分四折展平；高度跟着内容走，末尾总多留一行。
  * 和译文打字机同一套动作：两条细轨夹住光标所在的行，上下夹头跟着光标走，每敲一下合一次。
  *
- * 只管样子：内容、草稿和保存都在外面，textarea 的属性原样传进来。
+ * children 是框里最下面一行（状态和按钮）。只管样子：内容、草稿和保存都在外面，textarea 的属性原样传进来。
  */
 export function FoldedField({
   value,
   textareaRef,
+  children,
   ...rest
 }: { value: string; textareaRef: RefObject<HTMLTextAreaElement | null> } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value">) {
   const sheet = useRef<HTMLDivElement>(null);
   const frame = useRef<SVGSVGElement>(null);
   const field = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLSpanElement>(null);
   const caret = useRef<HTMLSpanElement>(null);
   const after = useRef<HTMLSpanElement>(null);
@@ -81,7 +85,7 @@ export function FoldedField({
   const head = useRef<HTMLSpanElement>(null);
   const cell = useRef<HTMLSpanElement>(null);
   /** 画面此刻的状态；高度是露出来的高度，长高途中比内容矮。 */
-  const now = useRef({ open: 1, kick: 0, width: 0, height: 0 });
+  const now = useRef({ open: 1, kick: 0, width: 0, height: 0, top: 0 });
   const grow = useRef<Animation | null>(null);
   const spot = useRef({ x: 0, y: 0 });
   const length = useRef(value.length);
@@ -139,6 +143,8 @@ export function FoldedField({
     if (!shown || Math.abs(height - shown) < 1 || now.current.open < 1 || !canAnimate() || reducedMotion()) return;
     const play = el.animate([{ height: `${shown}px` }, { height: `${height}px` }], { duration: GROW_MS, easing: EASE });
     grow.current = play;
+    // 按钮行贴着下边线一起走。
+    foot.current?.animate([{ transform: `translateY(${shown - height}px)` }, { transform: "none" }], { duration: GROW_MS, easing: EASE });
     if (height > shown) {
       const started = performance.now();
       const kick = (time: number) => {
@@ -191,6 +197,7 @@ export function FoldedField({
       if (width !== state.width) follow();
       state.width = width;
       state.height = el.offsetHeight;
+      state.top = el.offsetTop;
       paint();
     }) : null;
     observer?.observe(el);
@@ -198,10 +205,10 @@ export function FoldedField({
       cancelAnimationFrame(request);
       timer?.cancel();
       observer?.disconnect();
-      const { width, height } = state;
+      const { width, height, top } = state;
       queueMicrotask(() => {
         if (svg.isConnected || !section?.isConnected || !width || !canAnimate() || reducedMotion()) return;
-        foldAway(section, svg, width, height);
+        foldAway(section, svg, width, height, top);
       });
     };
   });
@@ -244,6 +251,9 @@ export function FoldedField({
             <Jaw />
           </span>
         </span>
+      </div>
+      <div ref={foot} className="ef-fold-foot">
+        {children}
       </div>
     </div>
   );
