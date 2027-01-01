@@ -3071,15 +3071,11 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
    标题嵌在上边线里；细框外错开一副粗框，压住左上和右下两个角。打开时分四折展平，
    线条和动作在 components/FoldedField.tsx。 */
 .ef-note.is-editing { --fold-out: calc(var(--pf-note-outdent) / 2); --fold-in: var(--fold-out); }
-.ef-note { transition: background-color 320ms var(--pf-ease-snap); }
-/* 正在写的这一块换成浅灰底，上下各一条通栏的线：白纸放在里面，和前后的笔记分开。 */
+/* 正在写的这一块上下各留一截空，照旧用笔记之间的那条细线和前后分开。 */
 .ef-note.is-editing {
   padding-top: var(--pf-space-5);
   padding-bottom: var(--pf-space-8);
-  background: var(--pf-fill);
 }
-.ef-note.is-editing::before,
-.ef-note.is-editing + .ef-note::before { left: 0; right: 0; border-color: var(--pf-line-strong); }
 /* 白纸一直铺到上边线，标题压在纸上。 */
 .ef-note.is-editing > .ef-note-head { position: relative; z-index: 1; }
 .ef-note.is-editing > :is(.ef-note-head, .ef-fold) { animation: pf-note-settle 460ms var(--pf-ease-snap) backwards; }
@@ -3182,7 +3178,7 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-fold-foot .ef-edit-actions { margin: 0; padding: var(--pf-space-3) 0; border-top: var(--pf-edge); }
 @media (prefers-reduced-motion: reduce) {
   .ef-note-head h3, .ef-fold-machine, .ef-fold-rails, .ef-fold-head { transition: none; }
-  .ef-note, .ef-fold-foot { transition: none; }
+  .ef-fold-foot { transition: none; }
   .ef-note-line, .ef-note.is-editing > :is(.ef-note-head, .ef-fold) { animation: none; }
 }
 .ef-edit-actions {
@@ -7066,7 +7062,7 @@ html[data-receded] body { background: var(--pf-canvas); }
   }
   .ef-note-fold { margin-left: -12px; }
   .ef-note-head { margin-right: calc(-1 * var(--pf-space-2)); }
-  /* 窄屏外扩少，纸面往里收一点：粗边线留在灰底里面，字数不碰边框。 */
+  /* 窄屏外扩少，纸面往里收一点：粗边线不贴窗口边，字数不碰边框。 */
   .ef-note.is-editing { --fold-out: 0px; --fold-in: var(--pf-space-3); }
   .ef-note.is-editing .ef-note-head { margin-right: var(--pf-space-3); }
   .ef-fulltext summary .ef-ico { margin-left: calc(-1 * var(--pf-space-2)); }
