@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { PaperListItem } from "../lib/types";
 import { resetActivity } from "../lib/activity";
 import { repo } from "../lib/repo";
@@ -301,6 +301,9 @@ describe("PaperNav · 阅读成果统计卡与归档空态指引", () => {
 
   it("显示本周 / 本月 / 连续阅读与今年回顾，可安静关闭（本机记住）", () => {
     localStorage.removeItem("paper-field.archive-stats-dismissed");
+    // 固定在年中：元旦当天跑时，「昨天」会落到去年。
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 17, 12) });
+    onTestFinished(() => void vi.useRealTimers());
     const now = new Date();
     const daysAgo = (n: number) => {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 9);
