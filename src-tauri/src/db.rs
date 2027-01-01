@@ -9,6 +9,7 @@
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use libsqlite3_sys as ffi;
@@ -32,7 +33,14 @@ struct Pools {
 #[derive(Default)]
 pub struct Db {
     pools: tokio::sync::Mutex<Option<Pools>>,
+    /// 换回旧库之后置位：直到重启都不再打开数据库。
+    sealed: AtomicBool,
+    /// 用户在「数据库不见了」的页面上明确选择从空文库开始。
+    allow_new: AtomicBool,
 }
+
+/// 持有期间两个连接池保持关闭，要用数据库的调用都等着。
+pub struct Closed<'a>(#[allow(dead_code)] tokio::sync::MutexGuard<'a, Option<Pools>>);
 
 impl Db {
     async fn pools(&self, app: &AppHandle) -> Result<Pools, DbError> {
@@ -51,9 +59,18 @@ impl Db {
         ) {
             return Err(DbError::sql("上一次恢复没有完成，为保护数据暂不打开文库"));
         }
-        let path = crate::app_config_dir(app)
-            .map_err(DbError::sql)?
-            .join(DB_FILE);
+        if self.sealed.load(Ordering::SeqCst) {
+            return Err(DbError::sql(
+                "文库已经换回所选的备份，请重新启动 Paper Field",
+            ));
+        }
+        let dir = crate::app_config_dir(app).map_err(DbError::sql)?;
+        if !self.allow_new.load(Ordering::SeqCst) && crate::safeguard::database_lost(&dir) {
+            return Err(DbError::sql(
+                "找不到文库的数据库文件，没有新建空文库。可以从下面的备份里恢复。",
+            ));
+        }
+        let path = dir.join(DB_FILE);
         let pools = open_library(&path).await?;
         *guard = Some(pools.clone());
         Ok(pools)
@@ -91,10 +108,22 @@ impl Db {
 
     /// 关闭两个连接池：最后一个连接关闭时 SQLite 会做检查点并删掉 -wal。
     pub async fn close(&self) {
-        if let Some(pools) = self.pools.lock().await.take() {
+        drop(self.hold_closed().await);
+    }
+
+    /// 关闭连接池，并在返回值丢弃之前不让它重新打开：换数据库文件时，
+    /// 后台的读写不能在两次改名之间把文件又打开、或新建出一个空库。
+    pub async fn hold_closed(&self) -> Closed<'_> {
+        let mut guard = self.pools.lock().await;
+        if let Some(pools) = guard.take() {
             pools.writer.close().await;
             pools.reader.close().await;
         }
+        Closed(guard)
+    }
+
+    pub fn seal(&self) {
+        self.sealed.store(true, Ordering::SeqCst);
     }
 }
 
@@ -168,6 +197,10 @@ fn base_options(path: &Path) -> SqliteConnectOptions {
         .journal_mode(SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_secs(5))
         .foreign_keys(true)
+        // macOS 的 fsync 只把数据交给硬盘，不保证真的写下去，断电仍可能丢或写乱；
+        // 这两项让 SQLite 在提交和检查点时用 F_FULLFSYNC 等它写完。其他系统上不起作用。
+        .pragma("fullfsync", "1")
+        .pragma("checkpoint_fullfsync", "1")
 }
 
 async fn open_pools(path: &Path) -> Result<Pools, DbError> {
@@ -470,10 +503,12 @@ async fn vet(conn: &mut SqliteConnection, sql: &str, role: Role) -> Result<(), D
     Ok(())
 }
 
+/// 语句文本来自前端：可执行的范围由 `vet` 与授权回调限定，值一律走绑定参数。
 fn bind_all<'q>(
-    mut query: sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
+    sql: &str,
     params: &'q [Value],
-) -> sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, Sqlite, sqlx::sqlite::SqliteArguments> {
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()));
     for value in params {
         query = match value {
             Value::Null => query.bind(None::<String>),
@@ -527,9 +562,7 @@ async fn select_on(
 ) -> Result<Vec<Map<String, Value>>, DbError> {
     let mut conn = pool.acquire().await?;
     vet(&mut conn, sql, Role::Reader).await?;
-    let rows = bind_all(sqlx::query(sql), params)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows = bind_all(sql, params).fetch_all(&mut *conn).await?;
     rows.iter().map(to_json).collect()
 }
 
@@ -538,7 +571,7 @@ async fn execute_on(pool: &SqlitePool, sql: &str, params: &[Value]) -> Result<u6
     let mut conn = pool.acquire().await?;
     end_stray_transaction(&mut conn).await?;
     vet(&mut conn, sql, Role::Writer).await?;
-    Ok(bind_all(sqlx::query(sql), params)
+    Ok(bind_all(sql, params)
         .execute(&mut *conn)
         .await?
         .rows_affected())
@@ -552,7 +585,7 @@ async fn batch_on(pool: &SqlitePool, steps: &[Step]) -> Result<Vec<u64>, DbError
     for (index, step) in steps.iter().enumerate() {
         let result = async {
             vet(&mut conn, &step.sql, Role::Writer).await?;
-            let rows = bind_all(sqlx::query(&step.sql), &step.params)
+            let rows = bind_all(&step.sql, &step.params)
                 .execute(&mut *conn)
                 .await?
                 .rows_affected();
@@ -617,6 +650,20 @@ pub async fn db_close(db: State<'_, Db>) -> Result<(), DbError> {
     Ok(())
 }
 
+/// 数据库文件不见了、但目录里有过文库（见 safeguard::database_lost）。
+#[tauri::command]
+pub fn db_lost(app: AppHandle) -> Result<bool, String> {
+    Ok(crate::safeguard::database_lost(&crate::app_config_dir(
+        &app,
+    )?))
+}
+
+/// 用户明确选择从空文库开始；旧的数据库、备份和 PDF 都不动。
+#[tauri::command]
+pub fn db_start_new(db: State<'_, Db>) {
+    db.allow_new.store(true, Ordering::SeqCst);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -643,6 +690,81 @@ mod tests {
             params,
             expect,
         }
+    }
+
+    /// 3.51.3 之前的 SQLite 在多个连接同时写入和做检查点时，极少数情况下会弄坏 WAL 模式的库。
+    #[test]
+    fn bundled_sqlite_has_the_wal_reset_fix() {
+        // SAFETY: 无参数，返回编译进来的版本号。
+        assert!(unsafe { ffi::sqlite3_libversion_number() } >= 3_051_003);
+    }
+
+    /// 落盘参数要设在写连接上；pragma 被授权回调挡住，所以直接按同一份选项连一次。
+    #[tokio::test]
+    async fn commits_wait_for_the_disk_on_macos() {
+        let dir = crate::test_util::unique_temp_dir("pf-db-fullfsync");
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = base_options(&dir.join(DB_FILE));
+        let mut conn = sqlx::ConnectOptions::connect(&options).await.unwrap();
+        for (sql, want) in [
+            ("PRAGMA fullfsync", 1i64),
+            ("PRAGMA checkpoint_fullfsync", 1),
+            ("PRAGMA synchronous", 2),
+        ] {
+            let got: i64 = sqlx::query_scalar(sql).fetch_one(&mut conn).await.unwrap();
+            assert_eq!(got, want, "{sql}");
+        }
+    }
+
+    /// 换数据库文件期间，要用数据库的调用得等着，不能把文件重新打开。
+    #[tokio::test]
+    async fn nothing_can_reopen_the_library_while_it_is_held_closed() {
+        let (_dir, p) = pools("held").await;
+        let db = Db::default();
+        *db.pools.lock().await = Some(p.clone());
+        let closed = db.hold_closed().await;
+        assert!(p.writer.is_closed() && p.reader.is_closed());
+        assert!(db.pools.try_lock().is_err());
+        drop(closed);
+        assert!(db.pools.try_lock().unwrap().is_none());
+    }
+
+    /// 删除前核对内容没有变化的那条语句（src/lib/repo.ts deleteGuarded）要过得了授权回调，
+    /// 读写两边算出同样的文本，内容变了就不成立。
+    #[tokio::test]
+    async fn delete_guard_statement_runs_on_both_connections() {
+        let (_dir, p) = pools("guard").await;
+        for sql in [
+            "CREATE TABLE m (key TEXT PRIMARY KEY, value TEXT)",
+            "INSERT INTO t (v) VALUES ('一'), ('二')",
+        ] {
+            execute_on(&p.writer, sql, &[]).await.unwrap();
+        }
+        let content = "json_array((SELECT json_group_array(json_array(length(\"v\"), \"v\")) \
+                       FROM (SELECT * FROM t WHERE v IN (SELECT value FROM json_each(?)) ORDER BY rowid)))";
+        let ids = json!("[\"一\",\"二\"]");
+        let read = || async {
+            let sql = format!("SELECT {content} AS c");
+            select_on(&p.reader, &sql, &[ids.clone()]).await.unwrap()[0]["c"].clone()
+        };
+        let before = read().await;
+        let guard = || {
+            step(
+                &format!(
+                    "INSERT OR REPLACE INTO m (key, value) SELECT 'g', '1' WHERE {content} = ?"
+                ),
+                vec![ids.clone(), before.clone()],
+                Expect::One,
+            )
+        };
+        batch_on(&p.writer, &[guard()]).await.unwrap();
+        execute_on(&p.writer, "INSERT INTO t (v) VALUES ('二')", &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            batch_on(&p.writer, &[guard()]).await.unwrap_err(),
+            DbError::Conflict { step: 0 }
+        );
     }
 
     #[tokio::test]
@@ -686,7 +808,10 @@ mod tests {
                 crate::restore::SCHEMA_VERSION + 1
             ),
         ] {
-            sqlx::query(&sql).execute(&pool).await.unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&pool)
+                .await
+                .unwrap();
         }
         pool.close().await;
         path
