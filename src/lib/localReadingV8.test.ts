@@ -4,7 +4,7 @@ import { makeTestEngine, type TestEngineHandle } from "../test/helpers";
 import { capturePaperDelete, restoreDeleteUndo } from "./deleteUndo";
 import type { SqlEngine } from "./engine";
 import { flushLocalReading, markLocalReadingOpen } from "./localReadingDb";
-import { clearCorrections, getCorrections, removeCorrection, saveCorrection } from "./parseCorrections";
+import { clearCorrections, getCorrections, getStaleCorrections, removeCorrection, saveCorrection } from "./parseCorrections";
 import { loadReadingSpots, saveReadingSpot } from "./readingSpot";
 import { readNextAdd, readNextList, readNextMove, readNextRemove } from "./readNext";
 import { repo } from "./repo";
@@ -104,7 +104,7 @@ describe("第 8 版：阅读位置、「接下来读」、解析更正入库", (
     expect(loadReadingSpots()[ids[0]!]?.top).toBe(0);
   });
 
-  it("同一篇论文多个小节的更正都保留；重新解析后旧版更正作废并从库里删掉", async () => {
+  it("同一篇论文多个小节的更正都保留；重新解析后旧版更正不再套用，但仍留在库里", async () => {
     const dom = await repo.createDomain({ name: "图", code: "G-01" });
     const p = await repo.createPaper({ domainId: dom.id, title: "GCN" });
     await repo.init();
@@ -114,23 +114,30 @@ describe("第 8 版：阅读位置、「接下来读」、解析更正入库", (
     expect(getCorrections(p.id, MD)?.corrections.map((c) => c.sectionId)).toEqual(["ft-sec-1", "ft-sec-3"]);
     expect(await count("parse_corrections", "paper_id = ?", [p.id])).toBe(2);
 
-    removeCorrection(p.id, "ft-sec-1");
+    removeCorrection(p.id, "ft-sec-1", MD);
     await flushLocalReading();
     expect(await count("parse_corrections", "paper_id = ?", [p.id])).toBe(1);
 
     const reparsed = `${MD}\n\n新解析多出的一段。`;
     expect(getCorrections(p.id, reparsed)).toBeNull();
-    saveCorrection({ paperId: p.id, markdown: reparsed, sectionId: "ft-sec-2", sectionLabel: "§2", note: "b", fixed: "B" });
+    // 同一小节在新版里再更正一次：不能顶掉旧版那条。
+    saveCorrection({ paperId: p.id, markdown: reparsed, sectionId: "ft-sec-3", sectionLabel: "§3", note: "b", fixed: "B" });
     await flushLocalReading();
-    const rows = await holder.engine!.select<{ section_id: string }>(
-      "SELECT section_id FROM parse_corrections WHERE paper_id = ?",
-      [p.id],
-    );
-    expect(rows.map((row) => row.section_id)).toEqual(["ft-sec-2"]);
+    await repo.init(); // 模拟重启
+    expect(getCorrections(p.id, reparsed)?.corrections.map((c) => c.fixed)).toEqual(["B"]);
+    expect(getStaleCorrections(p.id, reparsed).map((c) => [c.sectionId, c.fixed])).toEqual([["ft-sec-3", "C"]]);
 
-    clearCorrections(p.id);
+    clearCorrections(p.id, reparsed);
     await flushLocalReading();
-    expect(await count("parse_corrections", "paper_id = ?", [p.id])).toBe(0);
+    await repo.init();
+    expect(getCorrections(p.id, reparsed)).toBeNull();
+    // 全文换回原来那一版：当时的更正重新套用，再改也不会出现两条。
+    expect(getCorrections(p.id, MD)?.corrections.map((c) => c.fixed)).toEqual(["C"]);
+    saveCorrection({ paperId: p.id, markdown: MD, sectionId: "ft-sec-3", sectionLabel: "§3", note: "c", fixed: "C2" });
+    await flushLocalReading();
+    await repo.init();
+    expect(getCorrections(p.id, MD)?.corrections.map((c) => c.fixed)).toEqual(["C2"]);
+    expect(await count("parse_corrections", "paper_id = ?", [p.id])).toBe(1);
   });
 
   it("删论文时三张表级联清理；撤销删除与领域回收站恢复都原样放回", async () => {

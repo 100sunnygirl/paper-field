@@ -113,6 +113,16 @@ function persistAll(records: ReparseRecord[]): void {
   }
 }
 
+/** 给笔记草稿腾地方：旧版全文只留在内存里，本次会话内仍可对照。 */
+export function releaseReparseStorage(): void {
+  memoryOnly = allRecords();
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // 忽略：腾不出来时由调用方再想办法。
+  }
+}
+
 function allRecords(): ReparseRecord[] {
   // localStorage 里的为准（内存副本只在持久化失败后有意义；两者由 persistAll 保持同步）。
   const stored = loadAll();
