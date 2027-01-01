@@ -95,7 +95,8 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
     let index = 0;
     let strikes = 0;
     let line: number | null = null;
-    let due = performance.now() + GROW_MS;
+    // 只用动画帧给的时间，第一帧起算。
+    let due: number | null = null;
     let frame = 0;
     let leaving: Animation | null = null;
 
@@ -163,10 +164,11 @@ export function Typewriter({ text, typed, onTyped }: { text: string | null; type
         }
       }
       // 标签页在后台时 rAF 会停：回来接着打，不补敲落下的那些。
-      due = Math.max(due + pace.every + (/[。！？；\n]/.test(struck.at(-1)!) ? PAUSE_MS : 0), now);
+      due = Math.max(due! + pace.every + (/[。！？；\n]/.test(struck.at(-1)!) ? PAUSE_MS : 0), now);
     };
 
     const tick = (now: number) => {
+      due ??= now + GROW_MS;
       if (now >= due) {
         if (index >= text.length) {
           if (calm) {

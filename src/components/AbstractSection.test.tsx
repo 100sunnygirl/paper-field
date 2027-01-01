@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { completeChat } from "../lib/settings";
 import { useTranslations } from "../lib/translate";
@@ -27,16 +27,28 @@ beforeEach(() => {
 });
 
 it("still types character by character under reduced motion, can be skipped, and folds", async () => {
-  vi.mocked(completeChat).mockResolvedValue('{"translation":"一段译文。"}');
+  const text = "一段很长的译文".repeat(20);
+  vi.mocked(completeChat).mockResolvedValue(JSON.stringify({ translation: text }));
+  // 动画帧由测试推进，起点故意和 performance.now() 不同。
+  let frame: FrameRequestCallback = () => {};
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((next) => {
+    frame = next;
+    return 1;
+  });
   show("An abstract.");
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "翻译摘要" })));
-  expect(document.querySelector(".ef-tw-pending")).toHaveTextContent("一段译文。");
-  await waitFor(() => expect(document.querySelector(".ef-tw p > span")?.textContent).toMatch(/^一段?译?文?$/));
+  const typed = () => document.querySelector(".ef-tw p > span")!.textContent!;
+  expect(typed()).toBe("");
+  for (let now = -5000; now < -4000; now += 16) frame(now);
+  expect(typed().length).toBeGreaterThan(5);
+  expect(typed().length).toBeLessThan(20);
+  expect(text.startsWith(typed())).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "直接显示" }));
-  expect(screen.getByText("一段译文。")).toBeVisible();
+  expect(screen.getByText(text)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "收起译文" }));
-  expect(screen.queryByText("一段译文。")).toBeNull();
+  expect(screen.queryByText(text)).toBeNull();
   expect(screen.getByText("An abstract.")).toBeVisible();
+  vi.restoreAllMocks();
 });
 
 it("says what went wrong and can be tried again", async () => {
