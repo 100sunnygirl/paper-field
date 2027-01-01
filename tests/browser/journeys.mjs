@@ -419,7 +419,7 @@ async function scrollAreas(page, capture) {
 }
 
 /** 入场退场是 Web Animations，jsdom 里不播：连续开合后不能留下残影、半透明或错位。 */
-async function interruptedMotion(page) {
+async function interruptedMotion(page, capture) {
   await openWorkstation(page);
   await paperList(page).getByRole("button", { name: new RegExp(LLAVA_TITLE) }).click();
   // 指针移开论文行：停在上面会按时弹出悬停标签，它的淡入不是残留。
@@ -463,6 +463,36 @@ async function interruptedMotion(page) {
       document.querySelector("#read-scroll").getBoundingClientRect().top,
   );
   if (gap > 40) throw new Error(`编辑中的笔记没有滚到顶部，差 ${Math.round(gap)}px`);
+
+  // 编辑框随内容长高：框里不滚动，写到底时按钮行仍然看得见。
+  await page.keyboard.press("Control+End");
+  for (let i = 1; i <= 30; i += 1) await page.keyboard.type(`\n第 ${i} 行`);
+  await page.waitForTimeout(900);
+  const grown = await page.evaluate(() => {
+    const field = document.querySelector(".ef-fold textarea");
+    const view = document.querySelector("#read-scroll").getBoundingClientRect();
+    const actions = document.querySelector(".ef-edit-actions").getBoundingClientRect();
+    return { hidden: field.scrollHeight - field.clientHeight, below: Math.round(actions.bottom - view.bottom) };
+  });
+  if (grown.hidden > 1 || grown.below > 0) throw new Error(`编辑框没有跟着内容长高：${JSON.stringify(grown)}`);
+  await capture("note-grown");
+
+  // 直接点另一块：上一块存好并收起，不留外框；新的一块在视线里。
+  await page.getByRole("button", { name: "编辑亮点" }).click();
+  await page.waitForTimeout(1600);
+  const moved = await page.evaluate(() => ({
+    editing: [...document.querySelectorAll(".ef-note.is-editing")].map((el) => el.id).join(),
+    ghosts: document.querySelectorAll(".ef-fold-ghost").length,
+    saved: document.querySelector("#note-summary .ef-note-text")?.textContent.includes("第 30 行"),
+    top: Math.round(
+      document.querySelector("#note-highlights").getBoundingClientRect().top -
+        document.querySelector("#read-scroll").getBoundingClientRect().top,
+    ),
+  }));
+  if (moved.editing !== "note-highlights" || moved.ghosts || !moved.saved || moved.top < 0 || moved.top > 400) {
+    throw new Error(`切换笔记后状态不对：${JSON.stringify(moved)}`);
+  }
+  await capture("note-switched");
 }
 
 /** 左侧导航栏：点领域直接切换，拖宽、收起、专注阅读，重开后记得宽度和开合。 */

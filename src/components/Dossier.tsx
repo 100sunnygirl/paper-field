@@ -75,7 +75,7 @@ import { hasUsableProvider, LLM_PRESETS } from "../lib/settings";
 import type { LlmSettings } from "../lib/types";
 import { arxivAbsUrl, arxivPdfUrl, doiUrl, normalizeArxivId, normalizeDoi, openExternal, safeHttpUrl } from "../lib/urls";
 import { formatDate, isTauri } from "../lib/util";
-import { detailsMotion, menuEntrance } from "../lib/motion";
+import { FOLD_CURVE, detailsMotion, glideToTop, menuEntrance } from "../lib/motion";
 import { diffStage, type StageField } from "../lib/readingHolds";
 import { fulltextLandmarks, fulltextMatchMarks } from "../lib/fulltextTrack";
 import { scrollTrackFor } from "../lib/scrollTrack";
@@ -100,6 +100,7 @@ import { TitlePendingBadge, titleStillFromFile } from "./PaperMatrix";
 import { announce } from "./Announcer";
 import { AbstractSection } from "./AbstractSection";
 import { GateButton, GateGroup } from "./GateCard";
+import { FoldedField } from "./FoldedField";
 import { SaveMark } from "./SaveMark";
 import { ScrollArea, useWideBlocks } from "./ScrollArea";
 import { JobSilk } from "./JobSilk";
@@ -305,7 +306,8 @@ function NoteEditor({
 
   useEffect(() => {
     if (editing) {
-      textareaRef.current?.focus();
+      // 滚到哪里由 glideToTop 决定，不让聚焦先跳一下。
+      textareaRef.current?.focus({ preventScroll: true });
       setAutosaved(false);
     } else {
       setFailed(null);
@@ -415,7 +417,9 @@ function NoteEditor({
   useRoomResize(
     sectionRef,
     editing ? "edit" : collapsed ? "folded" : value.trim() ? "text" : "empty",
-    ":scope > :not(.ef-note-head)",
+    ":scope > :not(.ef-note-head, .ef-fold, .ef-fold-ghost)",
+    0,
+    (from, to) => (from === "edit" || to === "edit" ? FOLD_CURVE : undefined),
   );
 
   return (
@@ -442,7 +446,15 @@ function NoteEditor({
           </button>
         )}
         <h3>{label.zh}</h3>
-        <span className="ef-note-move" data-tip-group>
+        {/* 编辑中标题嵌在外框的上边线里，右端写字数；排序和来源收起，写完再出现。 */}
+        {editing ? (
+          <span className="ef-note-line" aria-hidden="true">
+            <i className="ef-note-hatch" />
+            <i className="ef-note-rule" />
+            <span>{[...value.replace(/\s/g, "")].length} 字</span>
+          </span>
+        ) : null}
+        {editing ? null : <span className="ef-note-move" data-tip-group>
           <button
             type="button"
             aria-label={`上移${label.zh}`}
@@ -461,12 +473,12 @@ function NoteEditor({
           >
             <Icon name="down" />
           </button>
-        </span>
+        </span>}
         {/* Esc 收起后草稿仍在：块头常驻一枚提示，避免忘掉没写完的内容。 */}
         {hasDraft && !editing ? <span className="ef-note-draft-chip">有草稿</span> : null}
         {autosaved && !hasDraft ? <span className="ef-note-saved">已保存</span> : null}
         {/* 来源标签只对写了内容的块有意义；空块不标「手动笔记」。 */}
-        {value.trim() ? <span className={`ef-note-source is-${block.source}`}>{noteSourceLabel(block)}</span> : null}
+        {!editing && value.trim() ? <span className={`ef-note-source is-${block.source}`}>{noteSourceLabel(block)}</span> : null}
         {editing ? null : hasDraft ? (
           <button
             type="button"
@@ -489,8 +501,8 @@ function NoteEditor({
       </div>
       {editing ? (
         <>
-          <textarea
-            ref={textareaRef}
+          <FoldedField
+            textareaRef={textareaRef}
             value={value}
             onChange={(e) => setNoteDraft(paper.id, kind, e.target.value)}
             onKeyDown={onEditorKeyDown}
@@ -2607,7 +2619,12 @@ export function ReadingStage({
     if (useField.getState().drafts[paper.id]?.[kind] === undefined) {
       setNoteDraft(paper.id, kind, fromProse ?? paper.notes[kind].content);
     }
-    requestAnimationFrame(() => jump(`note-${kind}`));
+    requestAnimationFrame(() => {
+      const note = scrollRef.current?.querySelector<HTMLElement>(`#note-${kind}`);
+      if (note) glideToTop(note);
+      setActiveSection(`note-${kind}`);
+      if (contextOpen) onToggleContext();
+    });
   }
 
   /** ⌘Enter 保存成功后：跳到当前块之后的下一块空笔记（写完的块不再打扰）。 */

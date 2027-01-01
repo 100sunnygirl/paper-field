@@ -154,7 +154,7 @@ export function useListMotion(ref: RefObject<HTMLElement | null>, options: ListO
 const LIST: ListOptions = {};
 
 /** 同一个块换内容（token 变化）时，高度从旧值走到新值。content 选出随后淡入的部分。 */
-export function useRoomResize(ref: RefObject<HTMLElement | null>, token: string, content: string, stagger = 0): void {
+export function useRoomResize(ref: RefObject<HTMLElement | null>, token: string, content: string, stagger = 0, curveFor?: (from: string, to: string) => { ms: number; css: string } | undefined): void {
   const last = useRef<{ el: HTMLElement; token: string; height: number } | null>(null);
   const observer = useRef<ResizeObserver | null>(null);
   useLayoutEffect(() => {
@@ -167,7 +167,7 @@ export function useRoomResize(ref: RefObject<HTMLElement | null>, token: string,
     const now = { el, token, height: el.offsetHeight };
     last.current = now;
     if (before?.el === el) {
-      if (before.token !== token) resizeRoom(el, before.height, el.querySelectorAll(content), stagger);
+      if (before.token !== token) resizeRoom(el, before.height, el.querySelectorAll(content), stagger, curveFor?.(before.token, token));
       return;
     }
     observer.current?.disconnect();

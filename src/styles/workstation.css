@@ -46,7 +46,7 @@
   --pf-silk-sage: #ced2c5;
   --pf-silk-moss: #7d8274;
   --pf-silk-ink: #1c1e1a;
-  --pf-halo: 0 0 0 3px color-mix(in srgb, var(--pf-accent) 20%, transparent);
+  --pf-halo: 4px 4px 0 var(--pf-fill-hover);
   --pf-signal: #fffa00;
   --pf-success: #27724c;
   --pf-danger: #ab342d;
@@ -358,7 +358,7 @@ select {
   padding-right: 28px !important;
   text-overflow: ellipsis;
 }
-/* 所有输入控件共用一种聚焦：描边变色加一圈浅晕。 */
+/* 所有输入控件共用一种聚焦：描边变黑，右下错开一道底边。 */
 :is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus-visible {
   outline: none;
   border-color: var(--pf-accent);
@@ -3067,24 +3067,108 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
     background: var(--pf-hover-quiet);
   }
 }
-.ef-note textarea {
-  display: block;
-  min-height: 160px;
-  width: 100%;
-  border: 1px solid var(--pf-control-border);
-  padding: var(--pf-space-3);
-  color: var(--pf-body);
+/* ---- 笔记编辑框 ----
+   标题嵌在上边线里；细框外错开一副粗框，压住左上和右下两个角。打开时分四折展平，
+   线条和动作在 components/FoldedField.tsx。 */
+.ef-note.is-editing { --fold-out: calc(var(--pf-note-outdent) / 2); }
+.ef-note.is-editing::before { border-color: transparent; }
+.ef-note.is-editing + .ef-note::before { border-color: transparent; }
+.ef-note.is-editing .ef-note-head { min-height: 60px; perspective: 700px; }
+.ef-note-head h3 { transform-origin: 0 50%; transition: scale 320ms var(--pf-ease-snap); }
+.ef-note.is-editing .ef-note-head h3 { scale: 1.5; margin-right: 1.2em; }
+.ef-note-line {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--pf-space-3);
+  min-width: 0;
+  font-size: var(--pf-fs-caption);
+  font-weight: 600;
+  color: var(--pf-ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transform-origin: 50% 100%;
+  animation: pf-note-line 460ms var(--pf-ease-snap) backwards;
+}
+.ef-note-hatch {
+  flex: none;
+  width: 42px;
+  height: 12px;
+  background: repeating-linear-gradient(120deg, var(--pf-ink) 0 3.5px, transparent 3.5px 8px);
+}
+.ef-note-rule { flex: 1; height: 1.5px; background: var(--pf-ink); }
+@keyframes pf-note-line { from { transform: rotateX(92deg); } }
+.ef-fold { position: relative; margin: 0 calc(-1 * var(--fold-out)); }
+.ef-fold-frame { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; }
+.ef-fold-frame .is-face { fill: var(--pf-surface); }
+.ef-fold-frame .is-pleat { fill: var(--pf-ink); }
+.ef-fold-frame .is-thin { stroke: var(--pf-ink); stroke-width: 1.5; }
+.ef-fold-frame .is-heavy { stroke: var(--pf-ink); stroke-width: 5; }
+/* 收起时留在原处折回去的外框：不盖住底下的正文。 */
+.ef-fold-ghost { position: absolute; top: 52px; height: 1px; left: calc(var(--pf-note-outdent) / 2); right: calc(var(--pf-note-outdent) / 2); pointer-events: none; }
+.ef-fold-ghost .is-face { fill: none; }
+/* 影子文本和 textarea 叠在同一格，由它撑出高度：空笔记 4 行，之后随内容长高。 */
+.ef-fold-field {
+  position: relative;
+  display: grid;
+  margin: 0 var(--fold-out);
+  padding: var(--pf-space-3) 0;
+  transform-origin: 0 0;
   font-size: var(--pf-body-size);
-  resize: vertical;
-  border-radius: var(--pf-radius);
-  transition: border-color var(--pf-motion), box-shadow var(--pf-motion);
-  background: var(--pf-surface);
   line-height: var(--pf-body-leading);
 }
-.ef-note textarea:focus {
-  outline: none;
-  border-color: var(--pf-accent);
-  box-shadow: var(--pf-halo);
+.ef-fold-field > textarea,
+.ef-fold-mirror {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: calc(4 * var(--pf-body-leading) * 1em);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ef-fold-mirror { visibility: hidden; pointer-events: none; }
+.ef-fold-field > textarea {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  resize: none;
+  color: var(--pf-body);
+  background: transparent;
+}
+.ef-fold-field > textarea:focus-visible { box-shadow: none; }
+/* 两条细轨夹住光标所在的行，夹头跟着光标。 */
+.ef-fold-machine {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--pf-body-leading) * 1em);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 140ms cubic-bezier(.23, 1, .32, 1), opacity 120ms;
+}
+.ef-fold-field > textarea:focus ~ .ef-fold-machine { opacity: 1; }
+.ef-fold[data-folding] .ef-fold-machine { opacity: 0; }
+.ef-fold-rails {
+  position: absolute;
+  inset: 0;
+  border-block: 1px solid var(--pf-edge-color);
+  transform-origin: left;
+  transition: transform 320ms cubic-bezier(.23, 1, .32, 1);
+}
+.ef-fold[data-folding] .ef-fold-rails { transform: scaleX(0); }
+.ef-fold-head { position: absolute; inset: 0 auto 0 0; width: 0; transition: transform 70ms cubic-bezier(.23, 1, .32, 1); }
+.ef-fold-jaw { position: absolute; top: -2px; left: -9px; overflow: visible; }
+.ef-fold-jaw + .ef-fold-jaw { top: auto; bottom: -2px; transform: scaleY(-1); }
+.ef-fold-cell { position: absolute; height: calc(var(--pf-body-leading) * 1em); opacity: 0; background: var(--pf-fill-hover); pointer-events: none; }
+.ef-note .ef-fold + .ef-edit-actions { margin-top: var(--pf-space-6); }
+@media (prefers-reduced-motion: reduce) {
+  .ef-note-head h3, .ef-fold-machine, .ef-fold-rails, .ef-fold-head { transition: none; }
+  .ef-note-line { animation: none; }
 }
 .ef-edit-actions {
   display: flex;
@@ -5251,6 +5335,8 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
   box-shadow: var(--pf-halo);
 }
 .ef-field textarea { min-height: 96px; resize: vertical; line-height: var(--pf-lh-ui); }
+/* 多行输入框随内容长高；引擎不支持时照旧可以拖。 */
+:is(.ef-field, .ef-draft-style, .ef-correction-editor) textarea { field-sizing: content; max-height: 50vh; }
 
 /* ---- 选择类控件 ----
    开关：当场生效的开与关。分段控件：少量短选项摊开选一个。单选组：每项带一行说明。
