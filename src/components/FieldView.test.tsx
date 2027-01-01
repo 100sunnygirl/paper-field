@@ -320,7 +320,9 @@ describe("PaperNav · 阅读成果统计卡与归档空态指引", () => {
     expect(card?.textContent).toContain("本周已读");
     expect(card?.textContent).toContain("本月已读");
     expect(card?.textContent).toContain("连续阅读 2 天");
-    expect(card?.textContent).toContain("今年已读 2 篇");
+    // 1 月 1 日跑时，昨天那篇算去年的。
+    const thisYear = [daysAgo(0), daysAgo(1)].filter((at) => at.startsWith(`${now.getFullYear()}-`)).length;
+    expect(card?.textContent).toContain(`今年已读 ${thisYear} 篇`);
     expect(card?.textContent).toContain("最常读 多模态");
     expect(card?.querySelectorAll(".ef-stats-spark i")).toHaveLength(12);
 

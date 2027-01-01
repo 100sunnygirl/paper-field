@@ -46,6 +46,7 @@ import {
   applyCorrections,
   clearCorrections,
   getCorrections,
+  getStaleCorrections,
   removeCorrection,
   saveCorrection,
 } from "../lib/parseCorrections";
@@ -693,6 +694,8 @@ function FulltextDoc({
     () => applyCorrections(paper.parsedMarkdown, correctionRecord),
     [paper.parsedMarkdown, correctionRecord],
   );
+  // 针对以前版本全文的更正：不再套用，但用户写的内容要看得到、复制得走。
+  const staleCorrections = useMemo(() => getStaleCorrections(paper.id, paper.parsedMarkdown), [paper.id, paper.parsedMarkdown]);
   // 编辑中的校正（小节锚点 + 草稿）。
   const [editingCorrection, setEditingCorrection] = useState<{ sectionId: string; note: string; fixed: string } | null>(null);
 
@@ -718,11 +721,11 @@ function FulltextDoc({
     });
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
-    setFlash({ tone: "ok", text: "已保存更正。重新解析后会失效。" });
+    setFlash({ tone: "ok", text: "已保存更正。重新解析后不再套用，但仍可查看。" });
   }
 
   function deleteCorrection(sectionId: string) {
-    removeCorrection(paper.id, sectionId);
+    removeCorrection(paper.id, sectionId, paper.parsedMarkdown);
     setCorrectionRecord(getCorrections(paper.id, paper.parsedMarkdown));
     setEditingCorrection(null);
     setFlash({ tone: "ok", text: "已删除这条更正。" });
@@ -912,7 +915,7 @@ function FulltextDoc({
             size="sm"
             variant="text"
             onClick={() => {
-              clearCorrections(paper.id);
+              clearCorrections(paper.id, paper.parsedMarkdown);
               setCorrectionRecord(null);
               setFlash({ tone: "ok", text: "已放弃全部更正。" });
             }}
@@ -920,6 +923,20 @@ function FulltextDoc({
             放弃全部更正
           </Button>
         </p>
+      ) : null}
+      {staleCorrections.length ? (
+        <details className="ef-corrections-stale">
+          <summary>旧版全文的更正 {staleCorrections.length} 处，没有套用到现在的全文</summary>
+          <ul>
+            {staleCorrections.map((item) => (
+              <li key={`${item.sectionId}:${item.fulltextChars}`}>
+                <b>{item.sectionLabel}</b>
+                {item.note ? <span>{item.note}</span> : null}
+                {item.fixed ? <pre>{item.fixed}</pre> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       {/* 校正编辑器：从下方小节菜单进入，针对一个小节记录「哪里错 + 正确内容」。 */}
       {editingCorrection ? (

@@ -42,7 +42,7 @@ vi.mock("./lib/repo", () => ({
     saveParsedMarkdown: vi.fn(async () => undefined),
     applyPreparedMeta: vi.fn(async () => undefined),
     papersForExport: vi.fn(async () => []),
-    deleteDomain: vi.fn(async () => undefined),
+    deleteDomain: vi.fn(async () => ({ papers: 0, undo: null })),
     createDomain: vi.fn(),
   },
 }));
@@ -246,7 +246,7 @@ beforeEach(async () => {
   vi.mocked(repo.saveParsedMarkdown).mockReset().mockResolvedValue(undefined);
   vi.mocked(repo.applyPreparedMeta).mockReset().mockResolvedValue("committed");
   vi.mocked(repo.papersForExport).mockReset().mockResolvedValue([]);
-  vi.mocked(repo.deleteDomain).mockReset().mockResolvedValue(undefined);
+  vi.mocked(repo.deleteDomain).mockReset().mockResolvedValue({ papers: 0, undo: null });
   vi.mocked(repo.createDomain).mockReset();
   vi.mocked(saveMineru).mockReset().mockResolvedValue(DEFAULT_MINERU);
   vi.mocked(mineruProbe).mockReset().mockResolvedValue([]);
@@ -732,7 +732,7 @@ describe("领域管理的通知触达", () => {
 
   it("创建 / 删除领域成功各有通知：删除带「撤销删除」、创建带「添加第一篇论文」（原缺口已由限时撤销与新手上手补上）", async () => {
     useField.setState({ selectedDomainId: "d-1" });
-    vi.mocked(repo.deleteDomain).mockResolvedValue(undefined);
+    vi.mocked(repo.deleteDomain).mockResolvedValue({ papers: 0, undo: null });
     vi.mocked(repo.listDomains).mockResolvedValue([]);
     vi.mocked(repo.createDomain).mockResolvedValue(domainOf("d-2"));
 

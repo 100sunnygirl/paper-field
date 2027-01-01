@@ -19,13 +19,13 @@ vi.mock("./lib/repo", () => ({
     movePapers: vi.fn(async () => undefined),
     applyTagsToPapers: vi.fn(async () => undefined),
     paperIdsInDomain: vi.fn(async () => [] as string[]),
-    deleteDomain: vi.fn(async () => undefined),
+    deleteDomain: vi.fn(async () => ({ papers: 0, undo: null })),
     searchStructured: vi.fn(async () => [] as import("./lib/types").PaperListItem[]),
     setReadingStatus: vi.fn(async () => undefined),
     setMineruState: vi.fn(async () => undefined),
     resetMineru: vi.fn(async () => undefined),
     activeJobIds: vi.fn(async () => []),
-    deletePapers: vi.fn(async () => undefined),
+    deletePapers: vi.fn(async () => null),
   },
 }));
 
@@ -466,7 +466,7 @@ describe("批量选择与批量删除（batchMode / deleteCheckedPapers）", () 
 
     await useField.getState().deleteCheckedPapers();
 
-    expect(repo.deletePapers).toHaveBeenCalledWith(["a", "b"]);
+    expect(repo.deletePapers).toHaveBeenCalledWith(["a", "b"], { drafts: { a: { summary: "草稿" } } });
     const state = useField.getState();
     expect(state.batchMode).toBe(false);
     expect(state.checkedPaperIds).toEqual([]);

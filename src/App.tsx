@@ -33,12 +33,18 @@ import { PremigrateList } from "./components/PremigrateList";
 import { RestoreNotice } from "./components/RestoreNotice";
 import { Button } from "./components/ui";
 import { useDelayedFlag } from "./components/useDelayedFlag";
-import { revealAppDataDir } from "./lib/premigrate";
+import { databaseLost, revealAppDataDir, startNewLibrary } from "./lib/premigrate";
 import { useField } from "./store";
 
 function StorageSelfRescue({ error }: { error: string }) {
   const [actionError, setActionError] = useState("");
   const desktop = isTauri();
+  const [lost, setLost] = useState(false);
+  const init = useField((s) => s.init);
+
+  useEffect(() => {
+    if (desktop) void databaseLost().then((value) => setLost(value === true)).catch(() => undefined);
+  }, [desktop]);
 
   return (
     <div className="empty" style={{ padding: 48, maxWidth: 760, margin: "0 auto", textAlign: "left" }}>
@@ -60,9 +66,24 @@ function StorageSelfRescue({ error }: { error: string }) {
             >
               打开应用数据目录
             </Button>
+            {lost ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setActionError("");
+                  void (async () => {
+                    if (await startNewLibrary()) await init();
+                  })().catch((err) => {
+                    setActionError(err instanceof Error ? err.message : String(err));
+                  });
+                }}
+              >
+                新建空文库
+              </Button>
+            ) : null}
           </div>
           {actionError ? <p role="status">操作失败：{actionError}</p> : null}
-          <PremigrateList allowDelete={false} heading="升级前的备份" />
+          <PremigrateList allowDelete={false} kinds={["auto", "replaced", "upgrade"]} />
         </div>
       ) : null}
     </div>

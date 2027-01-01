@@ -447,7 +447,10 @@ mod tests {
                     crate::restore::SCHEMA_VERSION + 1
                 ),
             ] {
-                sqlx::query(&sql).execute(&pool).await.unwrap();
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .execute(&pool)
+                    .await
+                    .unwrap();
             }
             pool.close().await;
         });
@@ -488,7 +491,10 @@ mod tests {
                     crate::restore::SCHEMA_VERSION + 1
                 ),
             ] {
-                sqlx::query(&sql).execute(&pool).await.unwrap();
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .execute(&pool)
+                    .await
+                    .unwrap();
             }
             // 连接还开着时拷走库和 -wal / -shm：等同于进程在检查点之前崩溃。
             for suffix in ["", "-wal", "-shm"] {

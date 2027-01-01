@@ -287,6 +287,8 @@ pub fn migration_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
                 // 跨进程互斥：拿不到锁说明另一个进程正在使用这个文库，恢复与路径改写都不做，
                 // 数据库层也拒绝打开（见 db.rs），避免两个进程同时改写同一份数据。
                 if crate::instance::acquire(&dir) {
+                    // 先于清理：准备好的新库是一个会被清掉的临时文件。
+                    crate::safeguard::finish_interrupted_swap(&dir);
                     crate::backup::cleanup_backup_snapshots(&dir);
                     crate::restore::apply_pending_restore(&dir);
                     if matches!(

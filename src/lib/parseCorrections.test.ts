@@ -52,10 +52,10 @@ describe("更正", () => {
     saveCorrection({ paperId: "p1", markdown: MD, sectionId: "ft-sec-2", sectionLabel: "§2", note: "a", fixed: "a1" });
     saveCorrection({ paperId: "p1", markdown: MD, sectionId: "ft-sec-2", sectionLabel: "§2", note: "b", fixed: "b1" });
     expect(getCorrections("p1", MD)?.corrections).toHaveLength(1);
-    removeCorrection("p1", "ft-sec-2");
+    removeCorrection("p1", "ft-sec-2", MD);
     expect(getCorrections("p1", MD)).toBeNull();
     saveCorrection({ paperId: "p1", markdown: MD, sectionId: "ft-sec-2", sectionLabel: "§2", note: "c", fixed: "c1" });
-    clearCorrections("p1");
+    clearCorrections("p1", MD);
     expect(getCorrections("p1", MD)).toBeNull();
   });
 

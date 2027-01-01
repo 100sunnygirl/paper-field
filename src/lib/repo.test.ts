@@ -1248,17 +1248,45 @@ describe("论文回收站（app_meta 快照）", () => {
     expect((await repo.getPaper(paper.id))?.domainId).toBe(d);
   });
 
-  it("彻底删除后不能恢复；超过 30 天的在启动时清掉，没到期的留着", async () => {
+  it("彻底删除后不能恢复；到期的先留 7 天再清，没到期的留着", async () => {
     const d = await makeDomain();
     const [x, old, recent] = await Promise.all(["x", "old", "recent"].map((title) => repo.createPaper({ domainId: d, title })));
     for (const paper of [x!, old!, recent!]) await repo.deletePaper(paper.id);
     await repo.purgeTrashedPapers([x!.id]);
     await age(old!.id, 31);
-    await age(recent!.id, 29);
-    await repo.init();
-    expect((await repo.listTrashedPapers()).map((row) => row.id)).toEqual([recent!.id]);
-    const keys = await holder.engine!.select<{ key: string }>("SELECT key FROM app_meta WHERE key LIKE 'paper-trash:%'");
-    expect(keys.map((row) => row.key)).toEqual([`paper-trash:${recent!.id}`]);
+    const start = Date.now();
+    const openAfter = async (days: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: start + days * 86_400_000 });
+      await repo.init();
+      return (await repo.listTrashedPapers()).map((row) => row.id).sort();
+    };
+    try {
+      const both = [old!.id, recent!.id].sort();
+      expect(await openAfter(0)).toEqual(both);
+      expect((await repo.listTrashedPapers()).find((row) => row.id === old!.id)?.daysLeft).toBe(1);
+      expect(await openAfter(6)).toEqual(both);
+      expect(await openAfter(8)).toEqual([recent!.id]);
+      const keys = await holder.engine!.select<{ key: string }>("SELECT key FROM app_meta WHERE key LIKE 'paper-trash:%'");
+      expect(keys.map((row) => row.key)).toEqual([`paper-trash:${recent!.id}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("时钟忽然拨快、又拨回来：回收站不会被清空", async () => {
+    const d = await makeDomain();
+    const paper = await repo.createPaper({ domainId: d, title: "x" });
+    await repo.deletePaper(paper.id);
+    const start = Date.now();
+    try {
+      for (const days of [0, 400, 401, 1, 2, 800, 1200]) {
+        vi.useFakeTimers({ toFake: ["Date"], now: start + days * 86_400_000 });
+        await repo.init();
+        expect((await repo.listTrashedPapers()).map((row) => row.id)).toEqual([paper.id]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

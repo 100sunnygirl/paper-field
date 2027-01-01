@@ -5,7 +5,7 @@ import type { NoteKind } from "./types";
  * 删除的限时撤销（先软删除）：删除前把论文（或整个领域）连同笔记、解析、作者关联、
  * 作业历史做一份应用层快照存进 localStorage（限时缓冲）；超时未撤销即丢弃快照——
  * 之后仍可从回收站恢复（30 天，见 repo.ts）。这份快照多带作业历史和未保存草稿。撤销按行
- * 原样回插（INSERT OR REPLACE，主键即原主键），笔记、关联与解析全部原样恢复。
+ * 原样回插（主键即原主键，已经在库里的行不覆盖），笔记、关联与解析全部原样恢复。
  *
  * 缓冲只在应用层，不进数据库，因此不需要改 schema.ts。
  */
@@ -25,7 +25,7 @@ export interface TableSnapshot {
 }
 
 export interface DeleteUndoData {
-  /** kind = "domain" 时的领域行。 */
+  /** 这些论文所属的领域行（可能不止一个）：撤销之前领域被删掉或合并时用它重建。 */
   domain?: TableSnapshot;
   papers: TableSnapshot;
   authors: TableSnapshot;
@@ -96,14 +96,23 @@ export async function capturePaperDelete(paperIds: string[], label: string): Pro
     `SELECT domain_id FROM papers WHERE id = ?`,
     [paperIds[0]!],
   );
+  const data = await snapshotPapers(paperIds);
+  const idColumn = data.papers.columns.indexOf("id");
   return {
     kind: "papers",
     label,
     at: Date.now(),
-    paperIds: [...paperIds],
+    paperIds: data.papers.rows.map((row) => String(row[idColumn])),
     domainId: rows[0]?.domain_id ?? "",
     drafts: {},
-    data: await snapshotPapers(paperIds),
+    data: {
+      domain: await snapshotTable(
+        `SELECT * FROM domains WHERE id IN (SELECT domain_id FROM papers WHERE id IN (${inClause(paperIds)}))`,
+        paperIds,
+        "domains",
+      ),
+      ...data,
+    },
   };
 }
 
@@ -163,6 +172,30 @@ function readStored(): DeleteUndoEntry[] {
   }
 }
 
+let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 过期的快照带着整篇解析全文，留在 localStorage 里会挤得笔记草稿存不下：到期就清掉。 */
+function scheduleSweep(): void {
+  if (sweepTimer !== null) clearTimeout(sweepTimer);
+  sweepTimer = null;
+  if (!memoryEntries.length) return;
+  const oldest = Math.min(...memoryEntries.map((entry) => entry.at));
+  sweepTimer = setTimeout(sweepDeleteUndo, Math.max(0, oldest + DELETE_UNDO_TTL_MS - Date.now()) + 50);
+}
+
+/** 丢掉过期的快照，包括上次运行留下的。 */
+export function sweepDeleteUndo(): void {
+  memoryEntries = liveEntries();
+  writeStored(memoryEntries);
+  scheduleSweep();
+}
+
+/** 给笔记草稿腾地方：撤销快照只留在内存里，本次会话内照常能撤销。 */
+export function releaseDeleteUndoStorage(): void {
+  memoryEntries = liveEntries();
+  writeStored([]);
+}
+
 function liveEntries(): DeleteUndoEntry[] {
   return (memoryEntries.length ? memoryEntries : readStored()).filter(entryAlive);
 }
@@ -172,6 +205,7 @@ export function saveDeleteUndo(entry: DeleteUndoEntry): string {
   const id = entry.id ?? crypto.randomUUID();
   memoryEntries = [...liveEntries().filter((item) => item.id !== id), { ...entry, id }];
   writeStored(memoryEntries);
+  scheduleSweep();
   return id;
 }
 
@@ -181,6 +215,7 @@ export function takeDeleteUndo(id?: string): DeleteUndoEntry | null {
   const taken = id === undefined ? entries[entries.length - 1] : entries.find((entry) => entry.id === id);
   memoryEntries = entries.filter((entry) => entry !== taken);
   writeStored(memoryEntries);
+  scheduleSweep();
   return taken ?? null;
 }
 
@@ -194,6 +229,7 @@ export function peekDeleteUndo(): DeleteUndoEntry | null {
 export function clearDeleteUndo(): void {
   memoryEntries = [];
   writeStored([]);
+  scheduleSweep();
 }
 
 /** 按行原样回插：领域 → 作者 → 论文 → 关联 → 笔记 → 解析 → 作业，一个事务完成；extra 是同一事务里的附加语句。 */
@@ -215,12 +251,21 @@ export async function restoreDeleteUndo(entry: DeleteUndoEntry, extra: BatchStep
   if (entry.data.corrections) order.push(entry.data.corrections);
   const steps: BatchStep[] = order.flatMap((snapshot) =>
     snapshot.rows.map((row) => ({
-      sql: `INSERT OR REPLACE INTO "${snapshot.table}" (${snapshot.columns
+      // 不用 REPLACE：旧库的表带级联外键，替换领域或作者行会连带删掉后来加进去的论文和署名。
+      sql: `INSERT OR IGNORE INTO "${snapshot.table}" (${snapshot.columns
         .map((col) => `"${col}"`)
         .join(", ")}) VALUES (${snapshot.columns.map(() => "?").join(", ")})`,
       params: row,
     })),
   );
+  // 论文必须真的回到一个看得见的领域里，否则整批回滚，回收站那份留着。
+  for (const id of entry.paperIds) {
+    steps.push({
+      sql: "UPDATE papers SET id = id WHERE id = ? AND domain_id IN (SELECT id FROM domains)",
+      params: [id],
+      expect: "one",
+    });
+  }
   steps.push(...extra);
   if (steps.length) await engine.batch(steps);
 }

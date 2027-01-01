@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/plugin-process", () => ({
 const sampleSnapshots = [
   {
     name: "paper-field.db.premigrate-v6-to-v7-1760000000000",
+    kind: "upgrade",
     fromVersion: 6,
     toVersion: 7,
     createdMs: 1760000000000,
@@ -18,6 +19,7 @@ const sampleSnapshots = [
   },
   {
     name: "paper-field.db.premigrate-1750000000000",
+    kind: "upgrade",
     fromVersion: null,
     toVersion: null,
     createdMs: 1750000000000,
@@ -27,6 +29,7 @@ const sampleSnapshots = [
   },
   {
     name: "paper-field.db.premigrate-v98-to-v99-1770000000000",
+    kind: "upgrade",
     fromVersion: 98,
     toVersion: 99,
     createdMs: 1770000000000,
@@ -124,11 +127,34 @@ describe("PremigrateList · 升级前的备份列表", () => {
       return undefined;
     });
 
-    render(<PremigrateList allowDelete={false} heading="升级前的备份" />);
+    render(<PremigrateList allowDelete={false} />);
     await waitFor(() => {
       expect(screen.getByText("升级前的备份")).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: /删除快照/ })).toBeNull();
     expect(screen.getByRole("button", { name: /恢复到/ })).toBeInTheDocument();
+  });
+
+  it("自动备份与换下来的旧数据各成一组；旧数据只在自救页列出，且不给删除", async () => {
+    const core = await import("@tauri-apps/api/core");
+    const base = { fromVersion: null, toVersion: null, bytes: 1024, schemaVersion: 8 };
+    vi.mocked(core.invoke).mockImplementation(async (cmd: string) =>
+      cmd === "list_premigrate_backups"
+        ? [
+            { ...base, name: "paper-field.db.auto-v8-p7-1760000000000", kind: "auto", createdMs: 1760000000000, papers: 7 },
+            { ...base, name: "pre-restore-1750000000000", kind: "replaced", createdMs: 1750000000000, papers: 5 },
+          ]
+        : undefined,
+    );
+    const { unmount } = render(<PremigrateList />);
+    await screen.findByRole("heading", { name: "自动备份" });
+    expect(screen.queryByText("换下来的旧数据")).toBeNull();
+    expect(screen.getByRole("button", { name: /^删除备份/ })).toBeInTheDocument();
+    unmount();
+
+    render(<PremigrateList kinds={["auto", "replaced", "upgrade"]} />);
+    await screen.findByRole("heading", { name: "换下来的旧数据" });
+    expect(screen.getByRole("button", { name: "恢复到 pre-restore-1750000000000" })).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: /^删除备份/ })).toHaveLength(1);
   });
 });
