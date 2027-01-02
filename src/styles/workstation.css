@@ -2802,68 +2802,43 @@ button.ef-domain-picker:focus-visible .ef-domain-select .ef-ico {
 .ef-abstract-head > .ef-btn { flex: none; margin-block: calc(-1 * var(--pf-space-2)); }
 
 /* ---- 译文打字机 ----
-   一条带齿的导轨横在当前行下面，墨色打印头沿轨走；撞针上抬，字先印成墨块再显出来。
-   位移写在元素的 transform 上（components/Typewriter.tsx），这里只管样子和进场。 */
+   两条细轨夹住当前行，上下两个夹头沿轨走，合一下压出一个字。
+   位移和动作写在 components/Typewriter.tsx。 */
 .ef-translation { margin-top: var(--pf-space-5); }
 .ef-abstract .ef-translation-error { color: var(--pf-danger); font-size: var(--pf-fs-ui); }
 .ef-retranslate { margin-top: var(--pf-space-2); margin-left: calc(-1 * var(--pf-space-3)); }
-.ef-tw { position: relative; font-size: var(--pf-body-size); }
+.ef-tw { position: relative; isolation: isolate; font-size: var(--pf-body-size); }
 .ef-tw p { white-space: pre-line; }
 .ef-tw-pending { visibility: hidden; }
+/* 高度是正文的一行。 */
 .ef-tw-machine {
   position: absolute;
   inset: 0 0 auto;
-  height: 0;
+  height: 1.75em;
   pointer-events: none;
   transition: transform 0ms cubic-bezier(.23, 1, .32, 1);
 }
-/* 与开打后的位置对齐：行高 1.75 里字框下面约有 .27em 的空。 */
-.ef-tw.is-waiting .ef-tw-machine { top: calc(100% - .27em); }
-/* 上沿实线，下面每 8px 一个齿。 */
-.ef-tw-rail {
+.ef-tw-rails {
   position: absolute;
-  inset: 5px 0 auto;
-  height: 6px;
-  border-top: 1px solid var(--pf-ink);
-  border-inline: 1px solid var(--pf-ink);
-  background: repeating-linear-gradient(90deg, transparent 0 7px, var(--pf-line-strong) 7px 8px);
+  inset: -2px 0;
+  border-block: 1px solid var(--pf-line-strong);
   transform-origin: left;
-  animation: pf-tw-rail 260ms cubic-bezier(.23, 1, .32, 1) both;
+  animation: pf-tw-rails 320ms cubic-bezier(.23, 1, .32, 1);
 }
 .ef-tw-head {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0 auto 0 0;
   width: 0;
   transition: transform 0ms cubic-bezier(.23, 1, .32, 1);
 }
-.ef-tw-pin {
-  position: absolute;
-  left: -5px;
-  top: 0;
-  width: 10px;
-  height: 6px;
-  border-top: 2px solid var(--pf-ink);
-  background: linear-gradient(var(--pf-ink), var(--pf-ink)) center / 2px 100% no-repeat;
-}
-/* 中间一道亮缝对准正在打的字。 */
-.ef-tw-body {
-  position: absolute;
-  left: -15px;
-  top: 4px;
-  width: 30px;
-  height: 9px;
-  background: linear-gradient(var(--pf-surface), var(--pf-surface)) center / 2px 5px no-repeat var(--pf-ink);
-}
-.ef-tw-plate {
-  position: absolute;
-  top: 0;
-  left: 0;
-  opacity: 0;
-  background: var(--pf-ink);
-  pointer-events: none;
-}
-@keyframes pf-tw-rail { from { transform: scaleX(0); } }
+.ef-tw-jaw { position: absolute; top: -3px; left: -11px; overflow: visible; }
+.ef-tw-jaw + .ef-tw-jaw { top: auto; bottom: -3px; transform: scaleY(-1); }
+/* 刚压出的字和它底下的黄格，都盖在正文里的同一个字上。 */
+.ef-tw-ink,
+.ef-tw-cell { position: absolute; opacity: 0; pointer-events: none; }
+.ef-tw-ink { color: #000; font-weight: 700; text-align: center; white-space: pre; }
+.ef-tw-cell { z-index: -1; background: var(--pf-signal); }
+@keyframes pf-tw-rails { from { transform: scaleX(0); } }
 .ef-notes-heading {
   display: flex;
   gap: var(--pf-space-2);

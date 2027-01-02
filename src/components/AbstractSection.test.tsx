@@ -19,19 +19,36 @@ beforeEach(() => {
   configured.on = true;
   localStorage.clear();
   useTranslations.setState({ byPaper: {} });
-  // 减少动态效果：不打字，直接给全文。
+  // 减少动态效果：jsdom 没有 Element.animate，走不带动画的那条路。
   window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView = () => {};
+  // jsdom 不排版：没有字框，只验证文字逐步出现。
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 
-it("shows the whole translation at once under reduced motion, and folds it", async () => {
-  vi.mocked(completeChat).mockResolvedValue('{"translation":"一段译文。"}');
+it("still types character by character under reduced motion, can be skipped, and folds", async () => {
+  const text = "一段很长的译文".repeat(20);
+  vi.mocked(completeChat).mockResolvedValue(JSON.stringify({ translation: text }));
+  // 动画帧由测试推进，起点故意和 performance.now() 不同。
+  let frame: FrameRequestCallback = () => {};
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((next) => {
+    frame = next;
+    return 1;
+  });
   show("An abstract.");
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "翻译摘要" })));
-  expect(screen.getByText("一段译文。")).toBeVisible();
+  const typed = () => document.querySelector(".ef-tw p > span")!.textContent!;
+  expect(typed()).toBe("");
+  for (let now = -5000; now < -4000; now += 16) frame(now);
+  expect(typed().length).toBeGreaterThan(5);
+  expect(typed().length).toBeLessThan(20);
+  expect(text.startsWith(typed())).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "直接显示" }));
+  expect(screen.getByText(text)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "收起译文" }));
-  expect(screen.queryByText("一段译文。")).toBeNull();
+  expect(screen.queryByText(text)).toBeNull();
   expect(screen.getByText("An abstract.")).toBeVisible();
+  vi.restoreAllMocks();
 });
 
 it("says what went wrong and can be tried again", async () => {
@@ -59,8 +76,8 @@ it("explains why it is unavailable without an AI service", () => {
 it("keeps long abstracts within the time limit and never splits a character", () => {
   for (const length of [1, 80, 400, 3000]) {
     const { every, chars } = typingPace(length);
-    expect((length / chars) * every).toBeLessThanOrEqual(10_001);
-    expect(every).toBeGreaterThanOrEqual(31.9);
+    expect((length / chars) * every).toBeLessThanOrEqual(16_001);
+    expect(every).toBeGreaterThanOrEqual(47.9);
   }
   expect(strikeEnd("好。下一句", 0, 4)).toBe(2);
   expect(strikeEnd("𝑥y", 0, 1)).toBe(2);
