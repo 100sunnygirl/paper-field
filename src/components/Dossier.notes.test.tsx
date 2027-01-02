@@ -257,6 +257,18 @@ describe("ReadingStage · 笔记块折叠与显示顺序（本机记忆）", () 
     expect(document.querySelector("#note-remarks .ef-note-collapsed-hint")).toBeTruthy();
   });
 
+  it("编辑中标题旁写字数，排序按钮收起；写完恢复", async () => {
+    useField.setState({ mode: "field", paper: paper({ summary: "已写 内容" }), selectedPaperId: "p1" });
+    renderStage();
+    fireEvent.click(screen.getByRole("button", { name: "编辑总结" }));
+    expect(screen.getByText("4 字")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "下移总结" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("总结内容"), { target: { value: "改成六个字了" } });
+    expect(screen.getByText("6 字")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect(screen.getByRole("button", { name: "下移总结" })).toBeInTheDocument();
+  });
+
   it("编辑中不显示折叠开关", () => {
     useField.setState({ mode: "field", paper: paper({ summary: "内容" }), selectedPaperId: "p1" });
     renderStage();

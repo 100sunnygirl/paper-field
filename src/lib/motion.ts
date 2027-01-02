@@ -254,10 +254,11 @@ function reserveScroll(el: HTMLElement, grow: number, animation: Animation): voi
   animation.finished.then(release, release);
 }
 
+// 收起时还没合拢的那一段空（正的下边距）也算它的，折回去的外框画在里面。
 const roomFrame = ([margin, clip]: readonly number[]): Keyframe => ({
   marginBottom: `${margin}px`,
   // 左右和上沿放开：折叠按钮、焦点环、悬停底色本来就伸出栏外。
-  clipPath: `inset(-20px -100vw ${clip}px -100vw)`,
+  clipPath: `inset(-20px -100vw ${clip - Math.max(0, margin)}px -100vw)`,
 });
 
 // ---- 退场节点 ----
@@ -320,7 +321,7 @@ function takeOver(el: HTMLElement): { pose: Pose | null; opacity: number | null;
 
 // ---- 内容跟随 ----
 
-function follow(items: Iterable<Element>, { x = 0, y = 0, dim = 0, stagger = 0, lag = FOLLOW_LAG, curve }: { x?: number; y?: number; dim?: number; stagger?: number; lag?: number; curve: Curve }): void {
+function follow(items: Iterable<Element>, { x = 0, y = 0, dim = 0, stagger = 0, lag = FOLLOW_LAG, curve }: { x?: number; y?: number; dim?: number; stagger?: number; lag?: number; curve: { ms: number; css: string } }): void {
   let index = 0;
   for (const item of items) {
     if (!(item instanceof HTMLElement) || item.classList.contains(LEAVING)) continue;
@@ -739,13 +740,18 @@ export function detailsMotion(details: HTMLDetailsElement | null): void | (() =>
 }
 
 /** 同一个块换了内容：高度从旧的走到新的，后面的块一起移动，新内容随后淡入。 */
-export function resizeRoom(el: HTMLElement, previousHeight: number, content: Iterable<Element>, stagger = 0): void {
+export function resizeRoom(
+  el: HTMLElement,
+  previousHeight: number,
+  content: Iterable<Element>,
+  stagger = 0,
+  curve: { ms: number; css: string } = kindCurve("section"),
+): void {
   if (!canAnimate()) return;
   if (reducedMotion()) {
     for (const item of content) if (item instanceof HTMLElement) fade(item, 0, 1, 140);
     return;
   }
-  const curve = kindCurve("section");
   const margin = current(el, "room")?.[0];
   const last = tracks.get(el)?.room?.to[0] ?? 0;
   tracks.get(el)?.room?.animation.cancel();
@@ -756,6 +762,68 @@ export function resizeRoom(el: HTMLElement, previousHeight: number, content: Ite
     run(el, "room", [from, Math.max(0, grow)], [from + grow, 0], curve, roomFrame);
   }
   follow(content, { y: -readToken(MOTION.section.offset), lag: readToken(MOTION.section.stagger), stagger, curve });
+}
+
+/** 笔记编辑框折开、折回的节奏；同一块的高度跟着它走。 */
+export const FOLD_CURVE = { ms: 460, css: "cubic-bezier(0.6, 0, 0.12, 1)" };
+
+// ---- 滚动 ----
+
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  let box = el.parentElement;
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  return box;
+}
+
+/** 刚移完还要守一会儿：上一块笔记可能才开始收起。 */
+const GLIDE_HOLD = 700;
+let stopGlide: (() => void) | null = null;
+
+/**
+ * 把元素移到滚动区顶部。每一帧按它此刻的位置算，所以上面的内容同时在收起或展开也停得准。
+ * 用户自己滚动、按下指针或翻页，立刻让出来。
+ */
+export function glideToTop(el: HTMLElement): void {
+  stopGlide?.();
+  const scroller = scrollerOf(el);
+  if (!scroller) return;
+  const gap = Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+  const offset = () => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - gap;
+  const from = offset();
+  const ms = reducedMotion() ? 0 : FOLD_CURVE.ms;
+  const started = performance.now();
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const type of GLIDE_BREAKS) scroller.removeEventListener(type, stop);
+    window.removeEventListener("keydown", onKey, true);
+    if (stopGlide === stop) stopGlide = null;
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (/^(Page|Home|End|Arrow)/.test(event.key)) stop();
+  };
+  const tick = () => {
+    const passed = performance.now() - started;
+    if (!el.isConnected || passed > ms + GLIDE_HOLD) return stop();
+    const progress = ms ? Math.min(1, passed / ms) : 1;
+    const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (2 - 2 * progress) ** 3 / 2;
+    const delta = offset() - from * (1 - eased);
+    if (Math.abs(delta) >= 0.5) scroller.scrollTop += delta;
+    frame = requestAnimationFrame(tick);
+  };
+  for (const type of GLIDE_BREAKS) scroller.addEventListener(type, stop, { passive: true });
+  window.addEventListener("keydown", onKey, true);
+  stopGlide = stop;
+  tick();
+}
+const GLIDE_BREAKS = ["wheel", "touchmove", "pointerdown"] as const;
+
+/** 元素的下沿被滚动区挡住时，往上移到刚好看见。 */
+export function keepInView(el: HTMLElement): void {
+  const scroller = scrollerOf(el);
+  if (!scroller || stopGlide || !el.isConnected) return;
+  const hidden = el.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+  if (hidden > 0) scroller.scrollBy({ top: hidden, behavior: reducedMotion() ? "auto" : "smooth" });
 }
 
 // ---- 不卸载、只切换 hidden / display 的浮层 ----
