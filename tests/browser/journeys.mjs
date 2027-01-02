@@ -465,7 +465,8 @@ async function interruptedMotion(page, capture) {
   if (gap > 40) throw new Error(`编辑中的笔记没有滚到顶部，差 ${Math.round(gap)}px`);
 
   // 编辑框随内容长高：框里不滚动，写到底时按钮行仍然看得见。
-  await page.keyboard.press("Control+End");
+  // macOS 上 Control+End 不移动 textarea 的光标，在 Windows 与 Linux 上移动；macOS 用 ⌘↓。
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
   for (let i = 1; i <= 30; i += 1) await page.keyboard.type(`\n第 ${i} 行`);
   await page.waitForTimeout(900);
   const grown = await page.evaluate(() => {
