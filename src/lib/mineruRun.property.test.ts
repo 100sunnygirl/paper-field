@@ -66,7 +66,11 @@ const operations = {
   },
   remove: async (paperId: string) => {
     await forgetPapers([paperId]);
-    await repo.deletePapers([paperId]);
+    // 内容一直在变时，删除重试几次后会放弃并请用户稍后再删。这是正常结果：
+    // 论文还在，后面的一致性检查照样适用。别的错误仍然算失败。
+    await repo.deletePapers([paperId]).catch((err: unknown) => {
+      if (!(err instanceof Error) || err.message !== "论文内容还在更新，请稍后再删") throw err;
+    });
   },
 };
 
